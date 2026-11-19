@@ -1,7 +1,9 @@
 //! Middleware infrastructure for RuPost.
 //!
-//! Provides hooks for intercepting requests before execution
-//! and responses after execution.
+//! Provides hooks for intercepting requests before execution.
+//! （登记簿 D1：after_response 钩子已移除——唯一消费者（cookie 逐响应落盘）
+//! 改为按文件粒度持久化后，两实现均为空操作；若未来插件需要响应钩子，
+//! 以 Middleware 实现形式重新引入）
 
 mod cookie;
 pub mod routing;
@@ -15,20 +17,15 @@ use std::sync::Arc;
 
 use crate::Result;
 use crate::http::request::Request;
-use crate::http::response::Response;
 
 /// Boxed future type for dyn-compatible async middleware hooks.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Middleware trait for intercepting HTTP requests and responses.
+/// Middleware trait for intercepting HTTP requests.
 pub trait Middleware: Send + Sync {
     /// Called before an HTTP request is executed.
     /// Can modify the request (e.g., add headers, cookies).
     fn before_request<'a>(&'a self, req: &'a mut Request) -> BoxFuture<'a, Result<()>>;
-
-    /// Called after an HTTP response is received.
-    /// Can process the response (e.g., extract cookies).
-    fn after_response<'a>(&'a self, resp: &'a Response) -> BoxFuture<'a, Result<()>>;
 }
 
 /// Ordered pipeline of dyn-compatible middleware layers.
@@ -70,14 +67,6 @@ impl MiddlewarePipeline {
         }
         Ok(())
     }
-
-    /// Execute `after_response` hooks in insertion order, short-circuiting on error.
-    pub async fn run_after_response(&self, resp: &Response) -> Result<()> {
-        for layer in &self.layers {
-            layer.after_response(resp).await?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -85,7 +74,6 @@ mod tests {
     use super::*;
     use crate::RupostError;
     use std::sync::Mutex;
-    use std::time::Duration;
 
     struct RecordingMiddleware {
         name: &'static str,
@@ -106,32 +94,10 @@ mod tests {
                 Ok(())
             })
         }
-
-        fn after_response<'a>(&'a self, _resp: &'a Response) -> BoxFuture<'a, Result<()>> {
-            Box::pin(async move {
-                self.log
-                    .lock()
-                    .unwrap()
-                    .push(format!("after:{}", self.name));
-                Ok(())
-            })
-        }
     }
 
     fn dummy_request() -> Request {
         Request::new("GET", "http://localhost/test").unwrap()
-    }
-
-    fn dummy_response() -> Response {
-        Response::new(
-            200,
-            reqwest::header::HeaderMap::new(),
-            String::new(),
-            Duration::from_millis(1),
-            Duration::from_millis(1),
-            Duration::ZERO,
-        )
-        .unwrap()
     }
 
     #[tokio::test]
@@ -155,18 +121,8 @@ mod tests {
         let cloned = pipeline.clone();
         let mut req = dummy_request();
         cloned.run_before_request(&mut req).await.unwrap();
-        let resp = dummy_response();
-        cloned.run_after_response(&resp).await.unwrap();
 
-        assert_eq!(
-            *log.lock().unwrap(),
-            vec![
-                "before:first",
-                "before:second",
-                "after:first",
-                "after:second"
-            ]
-        );
+        assert_eq!(*log.lock().unwrap(), vec!["before:first", "before:second"]);
 
         // Short-circuit on before_request error
         log.lock().unwrap().clear();

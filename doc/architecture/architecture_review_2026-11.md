@@ -118,7 +118,7 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | # | 行动 | 状态 | 修正后工作量 |
 |---|---|---|---|
 | 1 | 删 runner→reporter 孤儿 shim（runner/mod.rs:36，零消费者） | ✅ 销案（随桶装行整批删除，commit `2c46af77`） | — |
-| 2 | 删 `after_response` 空钩子 + sse_runner 假 Response 仪式 | 🔵 **立即决策 D1**（对抗复审定案）：plugin/web/importer **零**中间件引用、ws_runner 从不调 after_response（协议执行器已用脚投票）、两实现均 `Ok(())`——删除处方经受住"功能扩张期拆扩展点"的最强反对攻击；真需要响应钩子时以 Middleware 实现重新引入（YAGNI）。保留 `before_request`（双消费者 + 真实逻辑） | ~1 小时 |
+| 2 | ~~删 `after_response` 空钩子 + sse_runner 假 Response 仪式~~ | ✅ **销案（2026-11-20，D1 执行完毕）**：trait 方法 + `run_after_response` + Cookie/Routing 空实现 + http_runner 调用点 + sse_runner 假 Response 仪式与死参数全部移除（`grep after_response src/` 仅登记簿注释零代码残留）；pipeline 单测改写为 before_request 语义；cookie_test 两用例迁移至 `save()` 显式语义。行为回归：mock 路由重写（before_request）与 cookie per-file 持久化全绿 | — |
 | 3 | `save_batch_snapshot` DTO 化 | 🟣 **触发门控 G1**（对抗复审**推翻**初评"优先级上调"）：incident.rs 组合 TestResult 是产品功能（事件包），持久化模块认识其持久化对象不构成伤害——初评用违规计数替代了伤害证明；DTO 化反而制造与 TestResult 的平行事实来源（违反 SSOT，与本档 §1 path_guard 判例自相矛盾）。触发条件：history 拆独立 crate / TestResult 序列化格式需独立演进 / 第三个跨模块持久化消费者出现 | — |
 | 4 | feature flags（tui/mock/ws/web） | 🟣 **触发门控 G3**（对抗复审推翻初评）：CLI 二进制 14.8MB 无分发压力、default-off 构建产生组合测试盲区、构建耗时大头在 reqwest/tokio 而非 axum/ratatui——对二进制 crate 开 library 的药。触发条件：最小 CI 镜像需求或库消费者出现 | — |
 | 5 | CI 加 `clippy::await_holding_lock` | ✅ 销案（对抗复审实测推翻初评）：/tmp 探针证实该 lint **默认告警**（`on by default`），当前 clippy 全绿即"锁不跨 await"约定已被编译期守护——初评"无编译期保障"说法有误，更正 | — |
@@ -169,7 +169,7 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 
 | 问题（登记项） | 自动化守护 | 手动测试指引 | 变红时成因与处置 |
 |---|---|---|---|
-| **D1** after_response 空钩子（待删除） | 删除动作由编译器守护（trait 方法移除 → 残留调用点编译失败）；行为面由全量测试守护 | ① `cargo test` 全绿；② `rupost mock examples/<mock 文档> --port 9000` 起服务，`rupost t` 打一发请求——确认路由重写仍生效（before_request 保留路径）；③ `grep -rn after_response src/` 应为零残留 | 变红 = 删除遗漏了某处调用或 pipeline 单测未同步改写。成因：钩子唯一消费者（cookie 逐响应落盘）在 Phase 3 粒度调整后消失，trait 未随行为收缩；SSE 假 Response 仪式性调用掩盖了空转 |
+| **D1** after_response 钩子（✅ 已删除 2026-11-20） | 编译器守护（trait 方法移除后任何重建调用点编译失败）+ 全量回归 | 手动：`rupost mock <doc> --port 9000` 起服务 + `rupost t` 打请求——路由重写（before_request 保留路径）与 cookie per-file 持久化均应正常；`grep -rn after_response src/` 仅登记簿注释零代码残留 | 复发成因与处置同前：唯一消费者消失后未收缩接口 + 假 Response 仪式掩盖空转；若未来插件需要响应钩子，以 Middleware 实现重新引入（重新登记，勿静默加回） |
 | **G1** DTO 化（门控） | fitness `gated_edges_stay_within_registered_files`——history→runner 出现在 {incident, recorder, snapshot_io} 之外即变红 | 测试变红后：读失败消息中的文件路径，人工判定是否"第三个跨模块持久化消费者"，按 §10 流程升级为立即决策——**禁止直接加 allowlist 消音** | 变红 = 触发条件成立（快照域有了新的事实消费者）。成因：incident.rs 在功能交付压力下直接组合 TestResult，持久化域缺自有 DTO 约定，后续消费者沿最短依赖链跟随 |
 | **G2/G3/G4/G5**（门控项） | G4 由 fitness 文件级锁守护；G2/G3/G5 为结构触发，无独立测试 | 各自触发条件出现时（改 Runner::run 签名 / 最小镜像需求 / crate 拆分 / 第四协议立项），**门开启的前置条件是先写对应测试**（RunParams 收敛回归 / per-feature `cargo check` 矩阵 / 断言套件跨 crate 迁移 / 协议分发全量回归） | 成因：均为"需求未至"的预留项，初评误把预留当待办 |
 | **N1** 错误体系棘轮 | fitness `error_ratchet_only_decreases`（Other ≤ 59 / `Result<_,String>` ≤ 42，2026-11-19 基线） | `cargo test --test architecture_fitness_test`。变红 = 新增了 Other(String) / String 错误通道 | 处置：定义结构化变体或映射为 `RupostError`，**禁止上调基线**（上调 = 棘轮失效，如需豁免必须像 #13 那样在 CI/登记簿写明理由）。成因：MVP 期"先跑通"姿态 + 新模块复用最省事错误通道 |

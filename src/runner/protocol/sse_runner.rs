@@ -173,7 +173,6 @@ impl SseRunner {
         source: Option<String>,
         request_snapshot: RequestSnapshot,
         probe_result: Option<(Duration, Duration)>,
-        middlewares: crate::middleware::MiddlewarePipeline,
         observer: std::sync::Arc<dyn crate::runner::observer::ExecutionObserver>,
     ) -> TestResult {
         let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
@@ -201,23 +200,6 @@ impl SseRunner {
         let max_bytes = 5 * 1024 * 1024; // 5MB limit
         let status_code = response.status().as_u16();
         let headers = response.headers().clone();
-
-        // [Middleware] after_response hook (best effort)
-        let handshake_response_tmp = Response::new(
-            status_code,
-            headers.clone(),
-            String::new(),
-            ttfb,
-            ttfb,
-            Duration::from_millis(0),
-        )
-        .unwrap();
-        let _ = middlewares
-            .run_after_response(&handshake_response_tmp)
-            .await
-            .map_err(|e| {
-                error!("Middleware error: {}", e);
-            });
 
         let mut assertion_results = Vec::new();
         // 逐事件捕获的失败信息；同一 capture 在每个事件上重复失败时去重后再呈现

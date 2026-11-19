@@ -8,7 +8,6 @@ use crate::runner::observer::ExecutionObserver;
 use crate::runner::types::TestResult;
 use crate::variable::{VariableContext, VariableResolver, capture::VariableCapture};
 use std::time::{Duration, Instant};
-use tracing::error;
 
 pub struct HttpRunner;
 
@@ -132,7 +131,6 @@ impl HttpRunner {
                         source,
                         request_snapshot,
                         probe_result,
-                        middlewares.clone(),
                         observer.clone(),
                     )
                     .await);
@@ -172,14 +170,6 @@ impl HttpRunner {
                     diagnose_report = Some(report.clone());
                     response_obj = response_obj.with_diagnose_report(report);
                 }
-
-                // 遍历调用中间件的 after_response 钩子
-                let _ = middlewares
-                    .run_after_response(&response_obj)
-                    .await
-                    .map_err(|e| {
-                        error!("Middleware after_response error: {}", e);
-                    });
 
                 // [History] 异步保存历史记录 (Best Effort)
                 observer.on_record_history(request_snapshot.clone(), &response_obj, source);

@@ -276,7 +276,6 @@ async fn test_cookie_expiration() {
 
 #[tokio::test]
 async fn test_session_and_persistent_cookies() {
-    use rupost::middleware::Middleware;
     use tempfile::tempdir;
 
     let dir = tempdir().unwrap();
@@ -305,9 +304,8 @@ async fn test_session_and_persistent_cookies() {
             store.insert_raw(&persistent_cookie, &url).unwrap();
         }
 
-        // Trigger persistence via public middleware interface
-        let dummy_resp = rupost::http::Response::error("".to_string());
-        middleware.after_response(&dummy_resp).await.unwrap();
+        // 显式持久化（按文件粒度；D1 移除 after_response 钩子后无逐响应落盘）
+        middleware.save().unwrap();
     }
 
     // 2. Load again and verify both cookies exist
@@ -361,7 +359,6 @@ fn test_cookie_file_corruption_recovery() {
 
 #[tokio::test]
 async fn test_concurrent_cookie_access() {
-    use rupost::middleware::Middleware;
     use std::sync::Arc;
     use tempfile::tempdir;
 
@@ -386,8 +383,7 @@ async fn test_concurrent_cookie_access() {
                     .build();
                 store.insert_raw(&cookie, &url).unwrap();
             }
-            let dummy_resp = rupost::http::Response::error("".to_string());
-            middleware.after_response(&dummy_resp).await.unwrap();
+            middleware.save().unwrap();
         });
         handles.push(handle);
     }

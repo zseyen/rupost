@@ -1,6 +1,5 @@
 use crate::Result;
 use crate::http::Request;
-use crate::http::Response;
 use crate::middleware::{BoxFuture, Middleware};
 use std::collections::HashMap;
 
@@ -61,9 +60,5 @@ impl Middleware for RoutingMiddleware {
             }
             Ok(())
         })
-    }
-
-    fn after_response<'a>(&'a self, _resp: &'a Response) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move { Ok(()) })
     }
 }

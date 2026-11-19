@@ -1,9 +1,9 @@
 # RuPost 技术架构审查与改进项跟踪 (Architecture Review & Improvement Tracking)
 
-> **审查快照**: 2026-11-17 初评 → 同日复核改进项落地状态
+> **审查快照**: 2026-11-17 初评 → 同日复核 → **2026-11-19 对抗性复审**（假定全部处方错误，寻找推翻证据后重定级）
 > **方法**: 以 [directory_structure.md](directory_structure.md) 宣称的 Clean Architecture 三层为基准，模块依赖矩阵实测（grep `crate::` 引用边）+ 抽象使用核查 + 错误体系盘点；改进项跟踪以 file:line 证据逐项销案或确认
-> **总体评级**: **B+** —— 抽象真实、测试扎实、并发正确；债务集中在模块粒度与错误体系稀释，无架构性腐烂
-> **文档定位**: 本文档是架构审查发现的**单一事实来源（SSOT）跟踪文档**：初评结论、复核状态、行动清单随演进滚动更新，销案项保留证据链
+> **总体评级**: **B+** —— 抽象真实、测试扎实、并发正确；债务集中在模块粒度与错误体系稀释，无架构性腐烂。**评级仅覆盖分层维度**：插件隔离边界 / Web 攻击面 / 资源生命周期未审，见 §11
+> **文档定位**: 本文档是架构审查发现的**单一事实来源（SSOT）跟踪文档**：初评结论、复核状态、决策登记簿随演进滚动更新，销案项保留证据链
 
 ---
 
@@ -118,13 +118,13 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | # | 行动 | 状态 | 修正后工作量 |
 |---|---|---|---|
 | 1 | 删 runner→reporter 孤儿 shim（runner/mod.rs:36，零消费者） | ✅ 销案（随桶装行整批删除，commit `2c46af77`） | — |
-| 2 | 删 `after_response` 空钩子 + sse_runner 假 Response 仪式 | ❌ 待办（新抽象下更干净） | ~1 小时 |
-| 3 | `save_batch_snapshot` DTO 化 | ❌ 待办，**优先级上调**（incident.rs 正在扩大耦合面） | ~半天 |
-| 4 | feature flags（tui/mock/ws/web，默认全开） | ❌ 待办 | ~半天 |
-| 5 | CI 加 `clippy::await_holding_lock` | ❌ 待办 | ~10 分钟 |
-| 6 | `__default_scheme` 改显式 ExecutionContext 参数 | ❌ 待办（13 处引用，趁早） | ~1 小时 |
+| 2 | 删 `after_response` 空钩子 + sse_runner 假 Response 仪式 | 🔵 **立即决策 D1**（对抗复审定案）：plugin/web/importer **零**中间件引用、ws_runner 从不调 after_response（协议执行器已用脚投票）、两实现均 `Ok(())`——删除处方经受住"功能扩张期拆扩展点"的最强反对攻击；真需要响应钩子时以 Middleware 实现重新引入（YAGNI）。保留 `before_request`（双消费者 + 真实逻辑） | ~1 小时 |
+| 3 | `save_batch_snapshot` DTO 化 | 🟣 **触发门控 G1**（对抗复审**推翻**初评"优先级上调"）：incident.rs 组合 TestResult 是产品功能（事件包），持久化模块认识其持久化对象不构成伤害——初评用违规计数替代了伤害证明；DTO 化反而制造与 TestResult 的平行事实来源（违反 SSOT，与本档 §1 path_guard 判例自相矛盾）。触发条件：history 拆独立 crate / TestResult 序列化格式需独立演进 / 第三个跨模块持久化消费者出现 | — |
+| 4 | feature flags（tui/mock/ws/web） | 🟣 **触发门控 G3**（对抗复审推翻初评）：CLI 二进制 14.8MB 无分发压力、default-off 构建产生组合测试盲区、构建耗时大头在 reqwest/tokio 而非 axum/ratatui——对二进制 crate 开 library 的药。触发条件：最小 CI 镜像需求或库消费者出现 | — |
+| 5 | CI 加 `clippy::await_holding_lock` | ✅ 销案（对抗复审实测推翻初评）：/tmp 探针证实该 lint **默认告警**（`on by default`），当前 clippy 全绿即"锁不跨 await"约定已被编译期守护——初评"无编译期保障"说法有误，更正 | — |
+| 6 | `__default_scheme` 改显式 ExecutionContext 参数 | 🟣 **触发门控 G2**（对抗复审）：单独手术 = 在 9 参数 Runner::run 上做两遍。触发条件：下一次修改 Runner::run 签名时并入 RunParams 一次性收敛（当前 13 处引用） | — |
 | 7 | `RupostError::Other` 结构化 + 新模块错误体系把关 | ❌ 待办（59 处，随业务演进逐步） | 持续 |
-| 8 | assertion → http 边治理（`impl AssertTarget for Response` 移到 http 侧） | ❌ 待办 | ~半小时 |
+| 8 | assertion → http 边治理（`impl AssertTarget for Response` 移到 http 侧） | 🟣 **触发门控 G4**（对抗复审）：同 crate 内 impl 位置无编译期效应，纯组织学。触发条件：crate 拆分（Core 需独立编译时） | — |
 | 9 | rupost-ai 孤儿 | ✅ 销案 | — |
 | 10 | TUI state.rs 拆分 | ✅ 销案 | — |
 | 11 | is_supported_file 归位 / SSOT | ✅ 销案 | — |
@@ -136,5 +136,51 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | 18 | mock 插件测试 DSL 协议零文档：未知指令静默跳过（`_ => {}`）、stdin 单次消耗、分段数不一（split_once/splitn(4)/splitn(3)）——8 个测试文件共用，新测试已三踩 | ❌ 待办（同上，证据：tests/common/mock_plugin.rs:172 起；三踩记录见 plugin_pipeline/plugin_dod 测试注释） | fail-loud + 指令表 ~2h |
 | 15 | mock 生命周期三写归口（web/mock_manager.rs 576 行 × tui/integrations.rs 325 行各自实现启停/端口/流量环 → 抽宿主无关 `mock/session.rs`） | ❌ 待办（第二审查新增） | ~1 天 |
 
-> **维护约定**：每完成一项，在本表更新状态并保留销案证据（file:line）；新发现按 §1–§8 归类后入表，禁止口头跟踪。
+> **维护约定（v2，对抗复审后）**：本登记簿只允许三种状态流转——✅ 销案（带证据）/ 🔵 立即决策（证据充分、直接执行）/ 🟣 触发门控（写明触发条件，无触发不动）。**"待办"不是合法的停留状态**：新发现要么直接归入三类之一，要么先补齐证据再入表。细粒度处方的半衰期在快速演进的代码库上不足两天（本表实证：初评 12 项中 4 项 48 小时内被代码库自身演化解决），因此长期项目一律门控而非排队。
 > **交叉引用**：2026-11-17 第二次接手成本审查（命名/上手路径/性能三路）的完整报告在会话交付中；其架构级发现已按本约定并入 §10（#13–#15），性能类（TUI 合帧/插件 spawn 串行/CI 平台期望表）与文档治理类不在本表范围，见各自台账。
+
+### 对抗复审误判复盘（保留供方法论迭代）
+
+| 初评处方 | 被推翻的证据 | 教训 |
+|---|---|---|
+| DTO 化"优先级上调" | 用违规计数替代伤害证明——问"今天什么会坏"答案是"什么都不坏"；DTO 化反而制造与 TestResult 的平行事实来源（自相矛盾于 §1 的 SSOT 判例） | 方向违规 ≠ 实际伤害；单 crate 内"层"是组织学不是编译事实 |
+| "await_holding_lock 无编译期保障，需 CI 显式配置" | /tmp 探针实测：该 lint 默认告警 | 处方前先验证平台默认行为，别凭记忆开药 |
+| feature flags 列入行动清单 | 对二进制 crate 开 library 的药；default-off 组合测试盲区成本 > 收益 | 先问制品形态（二进制 vs 库），再套通用最佳实践 |
+| 细粒度处方排队执行 | 12 项中 4 项 48 小时内被代码库自身演化解决，2 项实测冗余/过时 | 高演进速率下"跟踪 + 门控"优于"排队"，与 #13 的豁免-触发式销案同构 |
+
+## 11. 未审查面声明（方法论边界）
+
+初评的依赖矩阵覆盖**分层方向**，对以下真实风险面**零覆盖**，B+ 评级不含对这些维度的判断：
+
+- **插件隔离边界**：`src/plugin/` 执行第三方代码（子进程），秘密透传豁免（P1-1）属安全修复——攻击面与最小权限审查未做
+- **Web 工作台攻击面**：`src/web/` 运行 HTTP 服务，鉴权 / 输入校验 / CORS / 会话管理未审
+- **资源生命周期**：新模块的连接池、子进程回收、临时文件与快照的磁盘清理未审
+- **矩阵时效**：§1 矩阵为 2026-11-17 快照，不含彼时新增的 9 个顶层模块（ai/plugin/web/importer/exporter/diagnostics/report/security/platform）
+
+> 上述四项应在下一个里程碑做**专项审查**（隔离边界 + 资源 + 安全），作为对分层审查的方法论补全——对这个"执行第三方代码、跑 HTTP 服务、持久化秘密"的工具，隔离边界的审查权重高于分层纯度。
+
+## 12. 守护手段索引（每个问题 → 自动化守护 + 手动指引 + 变红成因与处置）
+
+> 2026-11-19 落地。原则（AGENTS.md §7/§9）：每个登记项必须有可执行的守护手段；
+> 每条守护测试都经过**反假守护检验**——反转或绕过生产逻辑必须确定性变红。
+> 三个守护套件：`tests/architecture_fitness_test.rs`（4）、
+> `tests/resource_lifecycle_test.rs`（2）、`tests/web_security_test.rs`（3）。
+> 手动指引中的命令均已对照当前 CLI（`rupost --help`）核验。
+
+| 问题（登记项） | 自动化守护 | 手动测试指引 | 变红时成因与处置 |
+|---|---|---|---|
+| **D1** after_response 空钩子（待删除） | 删除动作由编译器守护（trait 方法移除 → 残留调用点编译失败）；行为面由全量测试守护 | ① `cargo test` 全绿；② `rupost mock examples/<mock 文档> --port 9000` 起服务，`rupost t` 打一发请求——确认路由重写仍生效（before_request 保留路径）；③ `grep -rn after_response src/` 应为零残留 | 变红 = 删除遗漏了某处调用或 pipeline 单测未同步改写。成因：钩子唯一消费者（cookie 逐响应落盘）在 Phase 3 粒度调整后消失，trait 未随行为收缩；SSE 假 Response 仪式性调用掩盖了空转 |
+| **G1** DTO 化（门控） | fitness `gated_edges_stay_within_registered_files`——history→runner 出现在 {incident, recorder, snapshot_io} 之外即变红 | 测试变红后：读失败消息中的文件路径，人工判定是否"第三个跨模块持久化消费者"，按 §10 流程升级为立即决策——**禁止直接加 allowlist 消音** | 变红 = 触发条件成立（快照域有了新的事实消费者）。成因：incident.rs 在功能交付压力下直接组合 TestResult，持久化域缺自有 DTO 约定，后续消费者沿最短依赖链跟随 |
+| **G2/G3/G4/G5**（门控项） | G4 由 fitness 文件级锁守护；G2/G3/G5 为结构触发，无独立测试 | 各自触发条件出现时（改 Runner::run 签名 / 最小镜像需求 / crate 拆分 / 第四协议立项），**门开启的前置条件是先写对应测试**（RunParams 收敛回归 / per-feature `cargo check` 矩阵 / 断言套件跨 crate 迁移 / 协议分发全量回归） | 成因：均为"需求未至"的预留项，初评误把预留当待办 |
+| **N1** 错误体系棘轮 | fitness `error_ratchet_only_decreases`（Other ≤ 59 / `Result<_,String>` ≤ 42，2026-11-19 基线） | `cargo test --test architecture_fitness_test`。变红 = 新增了 Other(String) / String 错误通道 | 处置：定义结构化变体或映射为 `RupostError`，**禁止上调基线**（上调 = 棘轮失效，如需豁免必须像 #13 那样在 CI/登记簿写明理由）。成因：MVP 期"先跑通"姿态 + 新模块复用最省事错误通道 |
+| **N2** 魔法键 SSOT | fitness `dunder_keys_have_single_source_of_truth`——任一 `__` 键字面量多点定义即变红 | ① `cargo test --test architecture_fitness_test`；② 手动验证通道活性：`rupost t <file> --var __default_scheme=https` 观察协议切换（当前已知行为，G2 收敛的参照） | 变红 = 同一键字面量出现在第二个文件（或新增键未走 const 单点）。成因：VariableContext 被当万能运行时参数袋，`__` 前缀是补丁式命名空间 |
+| **§11 插件隔离** | `plugin_driver_test` 10 用例：超时杀进程组 / env 白名单 / drop guard / stdin 上限 / stdout 10MB 不 SigPipe / stderr 防死锁 | 真机抽查：构造恶意插件（慢退出 / 巨型输出 / 尝试读传入 secrets），经 `rupost plugin`/`ast` 管道运行，`ps` + `lsof` 确认无孤儿进程、env 无 `RUPOST_*` 秘密 | 手动发现异常 = P1 系列回归。成因：插件能力先于威胁模型落地，隔离靠事故驱动修补（P1-1）——专项安全审查仍排期中 |
+| **§11 Web 攻击面** | `web_security_test` 3 探针：未知路由 404 无泄漏 / 畸形 JSON 4xx 非 5xx / `../../` 穿越拒绝且响应无 `root:` | `rupost web` 启动后：`curl -i --path-as-is 'http://127.0.0.1:<port>/api/v1/file?path=../../etc/passwd'`；`curl -i -X POST .../api/v1/save -H 'content-type: application/json' -d '{bad'`——预期 4xx、无构建路径/panic 泄漏 | 变红（或手动 curl 得 2xx）= **沙箱被绕过的真实漏洞**，立即降级为安全事件而非技术债。成因：回环绑定 + `--dev` 才开 CORS 是已知设计，但输入校验底线此前无守护 |
+| **§11 资源生命周期** | `resource_lifecycle_test` 2 用例：mock 停止后端口 2 秒内释放 + 同端口可重启；GC 年龄边界（过期清理 / 新鲜幸存 / 幂等 / 缺目录空操作） | Web UI 反复启停 mock 后 `lsof -i :<port>` 确认无残留监听；手工往 `.rupost/logs/` 放旧文件跑一次 GC 观察边界 | 端口变红 = 关停信号丢失或泄漏（注意：shutdown 是异步信号，测试轮询是让出式等待，单线程 runtime 直接阻塞 bind 会误报——测试注释已说明）。成因：mock 生命周期 web/tui 双写（#15），GC 后挂 TUI——多前端共享服务层缺位 |
+| **§11 矩阵时效** | fitness `no_dependency_edges_outside_allowed_set`——**矩阵即代码**，新边未入登记簿即变红 | 测试变红后按消息指引先入登记簿 §10（分类为销案/立即决策/门控），再决定是否允许该边 | 变红 = 新依赖边未评审。成因（已消亡）：文档矩阵是快照、代码在动——测试化后此问题结构性消失 |
+
+### 落地验证记录（2026-11-19）
+
+- 9 个守护测试全绿；反假守护实测：向 `src/parser/scanner.rs` 注入 `parser→runner` 边、向 `src/history/model.rs` 注入未注册的 `history→runner` 边 → 两条规则确定性变红且错误消息指向登记簿处置流程，回滚后恢复全绿
+- mock 端口测试首跑失败为测试设计问题（shutdown 是异步信号 + 默认单线程 runtime 阻塞饿死关停分支），修正为让出式轮询并注明——非产品泄漏
+- 路径穿越探针实测结果为拒绝（4xx），未发现沙箱绕过

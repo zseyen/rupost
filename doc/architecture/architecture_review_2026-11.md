@@ -158,6 +158,8 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 - **矩阵时效**：§1 矩阵为 2026-11-17 快照，不含彼时新增的 9 个顶层模块（ai/plugin/web/importer/exporter/diagnostics/report/security/platform）
 
 > 上述四项应在下一个里程碑做**专项审查**（隔离边界 + 资源 + 安全），作为对分层审查的方法论补全——对这个"执行第三方代码、跑 HTTP 服务、持久化秘密"的工具，隔离边界的审查权重高于分层纯度。
+>
+> **2026-11-20 更新**：专项审查已立项，执行清单见 [2026-11-20-security-audit-plugin-web.md](../plans/2026-11-20-security-audit-plugin-web.md)（S1–S10，取证阶段已完成——含 3 项预判修正：信任门与 Web 三层栈已存在，审计角色 = 验证 + 找洞）；根因分析提炼的七条防线纪律（威胁模型先行/输入分级/边界检查点/TOCTOU/资源上限/安全测试化/审计触发）已固化进 [development_standards.md §13](../dev/development_standards.md)。
 
 ## 12. 守护手段索引（每个问题 → 自动化守护 + 手动指引 + 变红成因与处置）
 

@@ -98,3 +98,57 @@ async fn path_traversal_on_file_read_is_rejected() {
         "响应体包含穿越目标内容——沙箱已被绕过"
     );
 }
+
+/// §11 专项安全审计（S5，2026-11-23）：Host 守卫覆盖面锁定。
+/// 取证（手册 F7）：host_guard_middleware 挂在外层合并 router 的 `.layer` 上，
+/// 覆盖 /api/v1 全部 24 条嵌套路由（含 /ws/bridge 的 upgrade 请求）与静态资产。
+/// 本组测试锁"覆盖无缺口"——守卫一旦被移到内层 router，两用例同时变红。
+
+/// 可控 Host 的 oneshot 发送（None = 不带 Host 头，验证缺头拒绝分支）
+async fn send_with_host(
+    app: axum::Router,
+    method: &str,
+    uri: &str,
+    host: Option<&str>,
+) -> (StatusCode, String) {
+    let mut builder = Request::builder().uri(uri).method(method);
+    if let Some(h) = host {
+        builder = builder.header("host", h);
+    }
+    finish(app, builder, None).await
+}
+
+/// WebSocket upgrade 路由也在 Host 层内（中间件先于 upgrade 处理器执行）
+#[tokio::test]
+async fn host_guard_covers_ws_upgrade_route() {
+    let app = create_web_router(WebServerConfig::default());
+    let (status, body) = send_with_host(app, "GET", "/api/v1/ws/bridge", None).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "缺 Host 的 upgrade 请求必须 400（RFC 9112 契约，杜绝 HTTP/1.0 绕过）"
+    );
+    assert_no_leak(&body);
+
+    let app = create_web_router(WebServerConfig::default());
+    let (status, body) = send_with_host(app, "GET", "/api/v1/ws/bridge", Some("evil.com")).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "白名单外 Host 的 upgrade 请求必须 403"
+    );
+    assert_no_leak(&body);
+}
+
+/// 静态资产路由（/ 与 /{*path}）也在 Host 层内
+#[tokio::test]
+async fn host_guard_covers_static_assets() {
+    let app = create_web_router(WebServerConfig::default());
+    let (status, body) = send_with_host(app, "GET", "/", Some("evil.com")).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "静态资产路由必须受 Host 层保护"
+    );
+    assert_no_leak(&body);
+}

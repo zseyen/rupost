@@ -208,11 +208,11 @@ fn test_validate_warns_on_clap_alias_shadowing() {
     );
 }
 
-/// §11 专项安全审计（S2，2026-11-23）：manifest 注入面行为锁。
-/// 本组三条均为**行为锁定测试**（锁现状，非守护修复）——未来若收紧校验，
-/// 必须同提交有意翻转断言并写明裁决，禁止静默变更。
-/// （interpreter 路径逃逸不在此组：S1c 已在 tests/plugin_security_test.rs
-/// 以守护测试处置，勿重复。）
+// §11 专项安全审计（S2，2026-11-23）：manifest 注入面行为锁。
+// 本组三条均为**行为锁定测试**（锁现状，非守护修复）——未来若收紧校验，
+// 必须同提交有意翻转断言并写明裁决，禁止静默变更。
+// （interpreter 路径逃逸不在此组：S1c 已在 tests/plugin_security_test.rs
+// 以守护测试处置，勿重复。）
 
 /// name 含穿越字符 → 现状放行。依据：name 仅作指令/命令路由键
 /// （registry.rs register_manifest 的 commands/hooks 键），从不拼接文件路径；

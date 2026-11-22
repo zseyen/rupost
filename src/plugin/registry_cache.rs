@@ -1,4 +1,11 @@
 //! 插件注册表磁盘缓存（~/.rupost/registry.json）的指纹校验与原子写回（03-plugin-spi-and-degradation.md §3.2 / §10.3）。
+//!
+//! TOCTOU 边界（§11 专项审计 S3 裁决，2026-11-23）：manifest 指纹是**缓存正确性**
+//! 功能——manifest 可被改写而 mtime 不变（同 mtime 换包/亚秒攻击），指纹保证缓存
+//! 不吞掉磁盘上的新内容；可执行文件本体**有意不做**指纹校验：spawn 每次都读现文件、
+//! 不存在"缓存旧 exe"问题，而"discover 与 invoke 之间被本地写权限替换"的攻击前提
+//! 已被目录级信任校验（load 时 is_owner_only/is_trusted_dir 复核）覆盖更强威胁——
+//! 登记为 residual risk（RR-1，见架构登记簿 §11 归档），禁止静默加回指纹。
 
 use super::types::PluginManifest;
 use crate::Result;

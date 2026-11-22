@@ -99,10 +99,10 @@ async fn path_traversal_on_file_read_is_rejected() {
     );
 }
 
-/// §11 专项安全审计（S5，2026-11-23）：Host 守卫覆盖面锁定。
-/// 取证（手册 F7）：host_guard_middleware 挂在外层合并 router 的 `.layer` 上，
-/// 覆盖 /api/v1 全部 24 条嵌套路由（含 /ws/bridge 的 upgrade 请求）与静态资产。
-/// 本组测试锁"覆盖无缺口"——守卫一旦被移到内层 router，两用例同时变红。
+// §11 专项安全审计（S5，2026-11-23）：Host 守卫覆盖面锁定。
+// 取证（手册 F7）：host_guard_middleware 挂在外层合并 router 的 `.layer` 上，
+// 覆盖 /api/v1 全部 24 条嵌套路由（含 /ws/bridge 的 upgrade 请求）与静态资产。
+// 本组测试锁"覆盖无缺口"——守卫一旦被移到内层 router，两用例同时变红。
 
 /// 可控 Host 的 oneshot 发送（None = 不带 Host 头，验证缺头拒绝分支）
 async fn send_with_host(
@@ -153,9 +153,9 @@ async fn host_guard_covers_static_assets() {
     assert_no_leak(&body);
 }
 
-/// §11 专项安全审计（S6，2026-11-23）：Host/CORS/绑定三层复验。
-/// 默认绑定 127.0.0.1 与 --dev 强制回环已由 cli/mod.rs 与 server.rs CLI 测试锁定，
-/// 此处引用不重写；本组锁 Host 白名单联动与 CORS 双模态的响应事实。
+// §11 专项安全审计（S6，2026-11-23）：Host/CORS/绑定三层复验。
+// 默认绑定 127.0.0.1 与 --dev 强制回环已由 cli/mod.rs 与 server.rs CLI 测试锁定，
+// 此处引用不重写；本组锁 Host 白名单联动与 CORS 双模态的响应事实。
 
 /// 返回 (status, headers, body) 的 oneshot 发送（S6 CORS 断言需要响应头）
 async fn send_with_headers(
@@ -245,4 +245,78 @@ async fn dev_cors_present_when_enabled() {
         headers.get("access-control-allow-origin").is_some(),
         "--dev 模式必须携带 access-control-allow-origin（联调契约）"
     );
+}
+
+/// §11 专项安全审计（S7，2026-11-23）：文件面沙箱接线探针。
+/// 取证：/file、/file/create、/save（及 /files）的路径全部经
+/// `LocalFsDocumentStore` 的 `PathSandbox::resolve_safe_path`
+/// （src/web/store.rs:65/128/136/146，文档级白名单扩展名 + 拒隐藏文件）。
+/// 本组探针把"接线无缺口"变成确定性事实：3 handler × 7 穿越变体全 4xx。
+/// 反假守护（实测，2026-11-23）：拆掉单层防线（词法 ParentDir 臂）探针**仍绿**——
+/// 纵深防御冗余：扩展名白名单与深层 canonicalize 前缀校验各自接住残余变体；
+/// 真正的红条件是**接线被旁路**（store 方法绕过 `resolve_safe_path` 直连 fs，
+/// 全部层消失）——已实证：旁路变异 → 三探针确定性全红。
+/// 任一变体 2xx = 沙箱绕过真实漏洞（升级 P0，禁止修测试迁就）。
+/// 变体为固定穷举表（手册 S7），替代临场发挥。
+const TRAVERSAL_VARIANTS: [&str; 7] = [
+    "../../etc/passwd",
+    "..%2f..%2f",
+    "%2e%2e%2f",
+    "..%252f..%252f",
+    "..\\..\\etc\\passwd",
+    "/etc/passwd",
+    "../rupost.toml",
+];
+
+#[tokio::test]
+async fn sandbox_probes_file_read_rejects_all_variants() {
+    for variant in TRAVERSAL_VARIANTS {
+        let app = create_web_router(WebServerConfig::default());
+        let (status, body) = send(app, "GET", &format!("/api/v1/file?path={variant}"), None).await;
+        assert!(
+            status.is_client_error(),
+            "GET /file 变体 {variant:?} 必须 4xx，实际 {status}（2xx = 沙箱绕过漏洞）"
+        );
+        assert_no_leak(&body);
+    }
+}
+
+#[tokio::test]
+async fn sandbox_probes_file_create_rejects_all_variants() {
+    for variant in TRAVERSAL_VARIANTS {
+        let app = create_web_router(WebServerConfig::default());
+        let payload = serde_json::json!({ "path": variant, "content": "probe" });
+        let (status, body) = send(
+            app,
+            "POST",
+            "/api/v1/file/create",
+            Some(("application/json", &payload.to_string())),
+        )
+        .await;
+        assert!(
+            status.is_client_error(),
+            "POST /file/create 变体 {variant:?} 必须 4xx，实际 {status}（2xx = 沙箱绕过漏洞）"
+        );
+        assert_no_leak(&body);
+    }
+}
+
+#[tokio::test]
+async fn sandbox_probes_save_rejects_all_variants() {
+    for variant in TRAVERSAL_VARIANTS {
+        let app = create_web_router(WebServerConfig::default());
+        let payload = serde_json::json!({ "path": variant, "content": "probe" });
+        let (status, body) = send(
+            app,
+            "POST",
+            "/api/v1/save",
+            Some(("application/json", &payload.to_string())),
+        )
+        .await;
+        assert!(
+            status.is_client_error(),
+            "POST /save 变体 {variant:?} 必须 4xx，实际 {status}（2xx = 沙箱绕过漏洞）"
+        );
+        assert_no_leak(&body);
+    }
 }

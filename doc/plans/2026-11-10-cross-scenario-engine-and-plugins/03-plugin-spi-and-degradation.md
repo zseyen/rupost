@@ -295,6 +295,8 @@ Content-Type: application/json
 
 内核在内存中维持请求对象的不可变性，每个插件通过标准 Stdio IPC 接收当前流转的 Context，并输出增量 `PluginPatch`：
 
+> **隐私边界（§11 专项审计 S4 裁决，2026-11-23）**：IPC 输入的 `request.headers` / `request.body` / `variables` **全量携带请求态**——`Authorization` 头与 `@capture` 捕获的 token 原样进入第三方子进程。这是 hook 插件改写请求的功能前提（契约，非缺陷）；内核在插件**首次真实 spawn** 时告警一行（`emit_disclosure_notice_once`，每进程每插件一次）。脱敏选项经裁决不做（env 通道的最小暴露是因为 env 无需请求上下文，两通道语义不同）；行为锁定测试 `test_plugin_stdin_receives_full_request_state` 防静默变更，作者侧说明见 plugin_and_extensibility.md 隐私边界节。
+
 ```rust
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginPatch {

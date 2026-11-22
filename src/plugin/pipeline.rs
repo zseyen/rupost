@@ -1,5 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -276,6 +276,31 @@ enum HookInvokeStep {
     Break,
 }
 
+/// S4（§11 专项审计，发现 N-A）：插件 stdin 全量携带请求态的披露提示。
+/// 信任模型内插件需要请求上下文是设计使然（改写请求的功能前提），但凭据
+/// 离开进程边界必须可感知——首次真实 spawn 某插件时告警一行，每进程每插件
+/// 仅一次（SuiteHookCache 命中的后续请求不再重复，降级跳过的也不算数）。
+/// 脱敏选项经裁决**不做**（见执行手册 S4 预裁决），本提示 + 契约文档是边界。
+static DISCLOSURE_NOTIFIED: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::new();
+
+/// 去重判定（独立纯函数，便于单测锁定"每插件仅首用一次"）
+fn should_emit_disclosure_notice(plugin: &str, notified: &mut HashSet<String>) -> bool {
+    notified.insert(plugin.to_string())
+}
+
+fn emit_disclosure_notice_once(plugin: &str) {
+    let set = DISCLOSURE_NOTIFIED.get_or_init(|| std::sync::Mutex::new(HashSet::new()));
+    let mut guard = match set.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if should_emit_disclosure_notice(plugin, &mut guard) {
+        tracing::warn!(
+            "插件 '{plugin}' 可读取完整请求头（含凭据）与捕获变量——隐私边界见 doc/architecture/features/plugin_and_extensibility.md"
+        );
+    }
+}
+
 /// 插件生命周期管线调度器 (Pipeline Dispatcher)
 #[derive(Debug, Clone, Default)]
 pub struct PluginPipeline;
@@ -546,6 +571,9 @@ impl PluginPipeline {
         })
         .to_string();
 
+        // S4：凭据离开进程边界的可感知性——首次真实 spawn 前披露一次
+        emit_disclosure_notice_once(&directive.name);
+
         let env_overrides = build_plugin_env_overrides(&options.plugin_env);
         let invocation =
             match invoke_plugin(exe_path, &payload, options.plugin_timeout, &env_overrides).await {
@@ -631,6 +659,16 @@ impl PluginPipeline {
 
 #[cfg(test)]
 mod tests {
+
+    /// S4：披露提示去重——每插件仅首用一次（第二个插件独立计数）
+    #[test]
+    fn test_disclosure_notice_dedup_per_plugin() {
+        let mut set = HashSet::new();
+        assert!(super::should_emit_disclosure_notice("a", &mut set));
+        assert!(!super::should_emit_disclosure_notice("a", &mut set));
+        assert!(super::should_emit_disclosure_notice("b", &mut set));
+        assert!(!super::should_emit_disclosure_notice("b", &mut set));
+    }
 
     /// 批三-2（审查漏项 3）：IPC payload 的 params key 顺序确定性——
     /// 同一键集无论以何种插入顺序进入 HashMap，序列化字节必须一致。

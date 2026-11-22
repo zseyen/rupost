@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Fixed
 
+- **插件 stdin 凭据面首次披露告警**（§11 专项审计 S4/N-A 收口）：hook 插件的 IPC stdin 全量携带请求态（含 Authorization 头与 `@capture` 捕获变量）——信任模型内是改写请求的功能前提（契约，裁决不提供脱敏选项），但凭据离开进程边界此前零提示；现插件**首次真实 spawn** 时告警一行（每进程每插件一次，`emit_disclosure_notice_once`），隐私边界写入作者指南（plugin_and_extensibility.md §3.3）与协议档案（03 §5.3），行为锁定测试 `test_plugin_stdin_receives_full_request_state` 防契约静默变更。
 - **manifest `runtime.interpreter` 裸名限定**（§11 专项审计 S1c）：manifest 此前可声明含路径分隔符或 `..` 的解释器——经 `explicit_interpreter_candidates` 按声明原样定位可执行文件，把代码执行权扩大到 `allow_project_plugins` 同意的 `./.rupost/plugins` 目录之外；现注册期与缓存命中复核**双入口**拒绝（裸名如 `python3` 经 PATH 解析保持放行，空串与 `preflight_runtime` 一致视为未声明；守护套件 `tests/plugin_security_test.rs` 5 用例，反假守护经"校验缺失→2 用例确定性变红"实证）。
 - **on-failure 钩子异常事实报告可审计**（#13 尾巴·实证缺口）：钩子超时/非零退出此前仅裸 `eprintln!` 到 stderr——存活产物（`--report json`）零痕迹，CI 消费报告无法审计钩子健康度（同 run 对照：trace 头缺失走 warnings 有痕迹、钩子失败走 eprintln 无痕迹）；现两事实均进 `TestResult.warnings` 随报告/快照落盘（守护测试 `test_json_report_carries_on_failure_hook_warning`）。
 - **走查 #6c 契约补齐 + 死测试复活**：批三-6 提交将 `#[test]` 属性错位（`test_corrupt_toml_warns_consistently_across_three_paths` 重复悬挂、`test_try_load_config_file_classifies_missing_vs_corrupt` 丢失属性成死代码）——复活后暴露 `try_load_config_file` 解析失败臂只报根因不带后果；现与 schema 失配臂同口径补齐"环境变量配置未加载，请修复 rupost.toml 后重试"（clippy 双警告清零）。

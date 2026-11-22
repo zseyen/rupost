@@ -132,6 +132,15 @@ rupost "$RUPOST_BIN" ast suite.http        # → AstDocument JSON v1.0（stdout 
 
 **社区扩展方向参考**（2026-11-13 范围裁决移交社区）：OpenAPI 导入（建议命令名 `openapi2md`）与 k6 场景草稿（`k6gen`）——设计骨架（WP-P3a/P3b 暂缓节、importer/exporter 字段与变量插值语义）、承载能力评估与 AST 桥使用方案/版本协调原文见 git 历史（2026-11-19 治理归档），结论存档 `executed_plans_digest.md` §2.3。
 
+### 3.3 隐私边界（§11 专项审计 S4，2026-11-23）
+
+编写 hook 型插件前必须知晓：**插件每次被调用时，内核经 stdin 交付的是完整请求态**——全部请求头（含 `Authorization` 等凭据）、请求体，以及此前所有 `@capture` 捕获到的变量。这是改写请求类插件（签名/注入/代理）的功能前提，不是可以申请豁免的"数据泄露"。
+
+- **作者义务**：不得将凭据写入日志、不得外发到插件声明的服务端之外；`requires_env` 声明机制只管环境变量放行告警，stdin 凭据不经过它。
+- **用户可见性**：内核在插件首次真实 spawn 时告警一行"可读取完整请求头（含凭据）与捕获变量"（每进程每插件一次）。
+- **裁决**：不提供 stdin 脱敏选项（请求态是 hook 插件的输入本身，脱敏等于禁用功能）；env 通道的 `env_clear` + 双 allowlist 最小暴露语义不同——env 变量本就无需请求上下文。
+- 协议原文与行为锁定测试：`03-plugin-spi-and-degradation.md` §5.3 / `tests/plugin_security_test.rs::test_plugin_stdin_receives_full_request_state`。
+
 ## 4. 登记不做项（P2/生态期，有裁决背书）
 
 `@pipeline`/`@use` 语法、在线插件市场、热重载、MCP Server、RLIMIT 配额、`plugin sync --regenerate`、plugin doctor（交互式诊断；勘误 2026-11-14：validate 已交付，见 §3）、TUI/Web 的 `@` 补全、`fallback.builtin` 降级链、Windows shebang 透明代理。

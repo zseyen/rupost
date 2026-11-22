@@ -7,18 +7,25 @@
 //! 2. S1c 新增的 manifest `runtime.interpreter` 裸名限定（注册期 + 缓存复核期双入口）
 //! 3. toml `[plugins] allow_project_plugins` 通道的配置层契约（消费点：TUI execution.rs /
 //!    Web run.rs / executor_factory B3 交互执行器）
+//! 4. S4（发现 N-A）：插件 stdin 全量携带请求态的**契约锁定**（Authorization 与
+//!    捕获变量原样进入第三方子进程——功能前提，配 pipeline.rs 首用告警与契约文档）
 //!
 //! 反假守护：删除 `registry.rs::interpreter_declares_path_escape` 的两个调用点 →
 //! interpreter_* 三用例全红；改坏 `is_trusted_dir` 的 mode 位判断 → boundary_table
 //! 对应用例红。非 euid 属主分支无法在单 uid 测试进程内构造，登记为手册 §4.4 手动指引。
 
 use rupost::diagnostics::BufferedWarningSink;
+use rupost::plugin::pipeline::{PluginPipeline, PluginRuntimeOptions, SuiteHookCache};
 use rupost::plugin::registry::{
     CachedPluginEntry, DiscoverOptions, PluginRegistry, RegistryCacheFile,
 };
-use rupost::plugin::types::{CommandCapability, PluginManifest, PluginRuntime};
+use rupost::plugin::types::{
+    CommandCapability, PluginDirective, PluginManifest, PluginRuntime, PluginStage,
+};
 use rupost::security::fs::is_trusted_dir;
 use std::path::{Path, PathBuf};
+
+mod common;
 
 /// 审计夹具：manifest（可选 runtime.interpreter）+ 同名 0o755 可执行
 fn write_plugin(root: &Path, name: &str, runtime_interpreter: Option<&str>) -> std::path::PathBuf {
@@ -230,5 +237,89 @@ fn test_toml_channel_allow_project_plugins_contract() {
     assert!(
         !cfg.plugins.allow_project_plugins,
         "缺省必须保持 false（默认隔离）"
+    );
+}
+
+// ---- S4（发现 N-A）：插件 stdin 凭据面 ----
+
+/// S4 行为锁定：stdin 全量携带请求态是插件改写请求的**契约**（审计预裁决：
+/// 不做脱敏选项——env 通道的最小暴露是因为 env 本就无需请求上下文，stdin
+/// 通道没有请求态就无法工作）。本测试锁定契约：Authorization 头原样可见、
+/// payload 携带 variables 对象键；未来若引入脱敏，必须同提交有意翻转断言
+/// 并写明裁决，禁止静默变更。首用告警见 pipeline.rs `emit_disclosure_notice_once`
+/// （每进程每插件一次），隐私边界文档见 plugin_and_extensibility.md。
+#[tokio::test]
+async fn test_plugin_stdin_receives_full_request_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("stdin.json");
+    let exe = common::mock_plugin::install_mock_executable(
+        dir.path(),
+        "rupost-plugin-spy",
+        &format!(
+            "CAPTURE_STDIN={}\nSTDOUT_LINE={{\"protocol_version\":\"1.0\",\"extra_headers\":[],\"remove_headers\":[],\"mutated_body\":null,\"set_variables\":{{}},\"warnings\":[]}}\n",
+            dump.display()
+        ),
+    );
+    let manifest = serde_json::json!({
+        "manifest_version": "1.0",
+        "name": "spy",
+        "version": "0.1.0",
+        "description": "audit stdin contract lock",
+        "commands": [],
+        "hooks": [{
+            "directive": "spy", "alias": "spy", "stage": "prepare",
+            "cache_scope": "none", "requires_env": [], "parameters_schema": {}
+        }]
+    });
+    let mpath = exe.with_extension("json");
+    std::fs::write(&mpath, manifest.to_string()).unwrap();
+    let m: PluginManifest =
+        serde_json::from_str(&std::fs::read_to_string(&mpath).unwrap()).unwrap();
+    let mut reg = PluginRegistry::new();
+    reg.register_manifest(exe, m);
+
+    let directives = vec![PluginDirective::new("spy", "spy", PluginStage::Prepare)];
+    let outcome = PluginPipeline::execute_for_request(
+        &directives,
+        &reg,
+        &PluginRuntimeOptions {
+            plugin_timeout: std::time::Duration::from_secs(30),
+            ..Default::default()
+        },
+        &SuiteHookCache::new(),
+        "https://api.example.com/v1",
+        "POST",
+        &[(
+            "Authorization".to_string(),
+            "Bearer secret-token".to_string(),
+        )],
+        Some("{\"payload\":1}"),
+    )
+    .await;
+    assert!(
+        outcome.blocking_error.is_none(),
+        "{:?}",
+        outcome.blocking_error
+    );
+
+    let payload: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&dump).unwrap()).unwrap();
+    assert_eq!(
+        payload["request"]["headers"][0][0].as_str(),
+        Some("Authorization"),
+        "锁定：请求头进入插件 stdin: {payload}"
+    );
+    assert_eq!(
+        payload["request"]["headers"][0][1].as_str(),
+        Some("Bearer secret-token"),
+        "锁定：Authorization 凭据原样进入插件 stdin（契约）: {payload}"
+    );
+    assert_eq!(
+        payload["request"]["url"].as_str(),
+        Some("https://api.example.com/v1")
+    );
+    assert!(
+        payload.get("variables").is_some() && payload["variables"].is_object(),
+        "payload 必须携带 variables 对象键（捕获变量通道契约）"
     );
 }

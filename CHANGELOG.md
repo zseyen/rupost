@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Fixed
 
+- **WebSocket 桥并发上限**（§11 专项审计 S9）：`/ws/bridge` 此前无连接数上限——恶意网页可向本机端口发起连接洪泛（CSRF/DNS 重绑定场景）；现升级前并发闸门 64 上限（超限 429 + 明确错误文案，升级成功回调内计数增减零泄漏）。取证同时确认 mock 实例上限（8）与 runner 并发 Semaphore 已存在，无需补建。守护：`ws_bridge_admission` 纯函数判定表单测 + 满载 429 接线锁定测试（变异实证）。
 - **插件 stdin 凭据面首次披露告警**（§11 专项审计 S4/N-A 收口）：hook 插件的 IPC stdin 全量携带请求态（含 Authorization 头与 `@capture` 捕获变量）——信任模型内是改写请求的功能前提（契约，裁决不提供脱敏选项），但凭据离开进程边界此前零提示；现插件**首次真实 spawn** 时告警一行（每进程每插件一次，`emit_disclosure_notice_once`），隐私边界写入作者指南（plugin_and_extensibility.md §3.3）与协议档案（03 §5.3），行为锁定测试 `test_plugin_stdin_receives_full_request_state` 防契约静默变更。
 - **manifest `runtime.interpreter` 裸名限定**（§11 专项审计 S1c）：manifest 此前可声明含路径分隔符或 `..` 的解释器——经 `explicit_interpreter_candidates` 按声明原样定位可执行文件，把代码执行权扩大到 `allow_project_plugins` 同意的 `./.rupost/plugins` 目录之外；现注册期与缓存命中复核**双入口**拒绝（裸名如 `python3` 经 PATH 解析保持放行，空串与 `preflight_runtime` 一致视为未声明；守护套件 `tests/plugin_security_test.rs` 5 用例，反假守护经"校验缺失→2 用例确定性变红"实证）。
 - **on-failure 钩子异常事实报告可审计**（#13 尾巴·实证缺口）：钩子超时/非零退出此前仅裸 `eprintln!` 到 stderr——存活产物（`--report json`）零痕迹，CI 消费报告无法审计钩子健康度（同 run 对照：trace 头缺失走 warnings 有痕迹、钩子失败走 eprintln 无痕迹）；现两事实均进 `TestResult.warnings` 随报告/快照落盘（守护测试 `test_json_report_carries_on_failure_hook_warning`）。

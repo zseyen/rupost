@@ -18,6 +18,21 @@ pub struct WsBridgeQuery {
     pub url: String,
 }
 
+/// S9（§11 专项审计）：活动 WebSocket 桥并发上限。
+/// 恶意网页可向本机端口发起连接洪泛（CSRF/DNS 重绑定）；每桥持有一条上游
+/// ws 连接。上限 64 与 mock 实例上限（MAX_MANAGED_MOCK_SERVERS = 8）同量级。
+/// 接纳判定为纯函数（表驱动单测锁定）；handler 在 upgrade 前接线（升级
+/// 资源分配之前拒绝），计数在升级成功回调内增减（升级失败零泄漏）。
+const MAX_WS_BRIDGES: usize = 64;
+
+fn ws_bridge_admission(current: usize) -> Result<(), &'static str> {
+    if current >= MAX_WS_BRIDGES {
+        Err("Maximum concurrent WebSocket bridges reached")
+    } else {
+        Ok(())
+    }
+}
+
 /// WebSocket 实时调试桥（只读模式禁止，且受 SSRF 护栏保护）
 pub async fn ws_bridge_handler(
     State(state): State<AppState>,
@@ -34,6 +49,17 @@ pub async fn ws_bridge_handler(
             .into_response();
     }
 
+    // S9：升级前并发闸门（放最前——洪泛防线不做 SSRF 的异步探测工作）
+    if let Err(reason) =
+        ws_bridge_admission(state.ws_bridges.load(std::sync::atomic::Ordering::SeqCst))
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(ApiResponse::<()>::err(reason)),
+        )
+            .into_response();
+    }
+
     if let Err(reason) =
         validate_outbound_url(&query.url, &["ws", "wss"], &state.allowed_hosts).await
     {
@@ -46,7 +72,12 @@ pub async fn ws_bridge_handler(
     };
 
     let target_url = query.url;
-    ws.on_upgrade(move |socket| handle_ws_bridge(socket, target_url))
+    let bridges = state.ws_bridges.clone();
+    ws.on_upgrade(move |socket| async move {
+        bridges.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        handle_ws_bridge(socket, target_url).await;
+        bridges.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    })
 }
 
 async fn handle_ws_bridge(mut client_ws: WebSocket, target_url: String) {
@@ -128,4 +159,24 @@ async fn handle_ws_bridge(mut client_ws: WebSocket, target_url: String) {
     }
 
     let _ = client_ws.close().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// S9：桥接纳判定表（0 / 上限-1 放行，上限 / 上限+1 拒绝）。
+    /// 反假守护：判定改 `>=` 为 `>` → 上限位用例红；
+    /// handler 接线由 tests/web_security_test.rs::ws_bridge_admission_429_when_counter_at_cap
+    /// 锁定（满载状态直接打 upgrade 请求 → 429，删接线调用即红）。
+    #[test]
+    fn test_ws_bridge_admission_table() {
+        assert!(ws_bridge_admission(0).is_ok());
+        assert!(ws_bridge_admission(MAX_WS_BRIDGES - 1).is_ok());
+        assert_eq!(
+            ws_bridge_admission(MAX_WS_BRIDGES),
+            Err("Maximum concurrent WebSocket bridges reached")
+        );
+        assert!(ws_bridge_admission(MAX_WS_BRIDGES + 1).is_err());
+    }
 }

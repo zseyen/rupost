@@ -63,6 +63,8 @@ pub struct AppState {
     pub incident_root: PathBuf,
     /// Web 托管 Mock 服务生命周期管理器
     pub mock_manager: Arc<WebMockManager>,
+    /// S9（§11 专项审计）：活动 WebSocket 桥并发计数（连接洪泛防线，64 上限）
+    pub ws_bridges: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// 检查 Host 标头是否属于安全白名单（本地基础名单 + 用户自定义名单，防御 DNS Rebinding）
@@ -126,6 +128,7 @@ pub fn create_web_router(config: WebServerConfig) -> Router {
         sessions: Arc::new(WebSessionStore::default()),
         incident_root,
         mock_manager: Arc::new(WebMockManager::default()),
+        ws_bridges: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
     };
 
     let api_router = Router::new()

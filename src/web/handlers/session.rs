@@ -68,6 +68,7 @@ mod tests {
             sessions: Arc::new(WebSessionStore::default()),
             incident_root: PathBuf::from(".rupost/incidents"),
             mock_manager: Arc::new(WebMockManager::default()),
+            ws_bridges: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         };
 
         let handle = state.sessions.load_or_create(None);

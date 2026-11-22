@@ -320,3 +320,54 @@ async fn sandbox_probes_save_rejects_all_variants() {
         assert_no_leak(&body);
     }
 }
+
+/// §11 专项安全审计（S9，2026-11-23）：资源上限接线锁定。
+/// 取证修正：mock 实例上限**已存在**（mock_manager.rs:21 MAX_MANAGED_MOCK_SERVERS=8，
+/// :113 满载报错），runner 并发已有 Semaphore（parallel.rs:112）——本组只补
+/// ws/bridge 缺口：并发闸门接线在 upgrade 前（洪泛防线先于 SSRF 异步探测）。
+/// 反假守护：删除 handler 内 admission 接线调用 → 本用例红（纯函数判定表另由
+/// src/web/handlers/ws.rs 单测锁定）。
+#[tokio::test]
+async fn ws_bridge_admission_429_when_counter_at_cap() {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    let state = rupost::web::server::AppState {
+        store: Arc::new(rupost::web::store::LocalFsDocumentStore::new(".")),
+        assets: Arc::new(rupost::web::assets::EmbeddedAssetProvider),
+        readonly: false,
+        working_dir: PathBuf::from("."),
+        default_env: None,
+        allowed_hosts: Vec::new(),
+        sessions: Arc::new(rupost::web::session::WebSessionStore::default()),
+        incident_root: PathBuf::from(".rupost/incidents"),
+        mock_manager: Arc::new(rupost::web::mock_manager::WebMockManager::default()),
+        // 满载：计数已到上限
+        ws_bridges: Arc::new(AtomicUsize::new(64)),
+    };
+    let app = axum::Router::new()
+        .route(
+            "/ws",
+            axum::routing::get(rupost::web::handlers::ws::ws_bridge_handler),
+        )
+        .with_state(state);
+
+    // upgrade 形态请求（ws extractor 可通过 → 到达 admission 闸门）
+    let req = Request::builder()
+        .uri("/ws?url=ws%3A%2F%2F127.0.0.1%3A1%2Fx")
+        .method("GET")
+        .header("host", "127.0.0.1")
+        .header("connection", "Upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-version", "13")
+        .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "满载状态的 upgrade 请求必须 429（连接洪泛防线，升级前拒绝）"
+    );
+}

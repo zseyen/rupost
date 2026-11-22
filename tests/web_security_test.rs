@@ -152,3 +152,97 @@ async fn host_guard_covers_static_assets() {
     );
     assert_no_leak(&body);
 }
+
+/// §11 专项安全审计（S6，2026-11-23）：Host/CORS/绑定三层复验。
+/// 默认绑定 127.0.0.1 与 --dev 强制回环已由 cli/mod.rs 与 server.rs CLI 测试锁定，
+/// 此处引用不重写；本组锁 Host 白名单联动与 CORS 双模态的响应事实。
+
+/// 返回 (status, headers, body) 的 oneshot 发送（S6 CORS 断言需要响应头）
+async fn send_with_headers(
+    app: axum::Router,
+    method: &str,
+    uri: &str,
+    host: &str,
+    origin: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let mut builder = Request::builder()
+        .uri(uri)
+        .method(method)
+        .header("host", host);
+    if let Some(o) = origin {
+        builder = builder.header("origin", o);
+    }
+    let req = builder.body(Body::empty()).unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    (status, headers, String::from_utf8_lossy(&body).to_string())
+}
+
+/// 恶意 Host 打 API 路由 → 403（与 S5 的 ws/static 变体互补，锁 API 主路径）
+#[tokio::test]
+async fn host_allowlist_rejects_foreign_hosts() {
+    let app = create_web_router(WebServerConfig::default());
+    let (status, _headers, body) =
+        send_with_headers(app, "GET", "/api/v1/meta", "evil.com", None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "白名单外 Host 必须 403");
+    assert_no_leak(&body);
+}
+
+/// 用户显式 --allowed-hosts 联动：名单内 Host 放行进入路由（不 403）
+#[tokio::test]
+async fn allowed_hosts_custom_value_passes() {
+    let app = create_web_router(WebServerConfig {
+        allowed_hosts: vec!["test.example".to_string()],
+        ..Default::default()
+    });
+    let (status, _headers, body) =
+        send_with_headers(app, "GET", "/api/v1/meta", "test.example", None).await;
+    assert_ne!(
+        status,
+        StatusCode::FORBIDDEN,
+        "名单内 Host 不得被 Host 层拒绝（实际 {status}）"
+    );
+    assert_no_leak(&body);
+}
+
+/// 非 dev 模式响应无 CORS 头（浏览器跨域读写防线默认在场）
+#[tokio::test]
+async fn no_cors_headers_by_default() {
+    let app = create_web_router(WebServerConfig::default());
+    let (status, headers, body) = send_with_headers(
+        app,
+        "POST",
+        "/api/v1/save",
+        "127.0.0.1",
+        Some("http://evil.com"),
+    )
+    .await;
+    assert!(
+        headers.get("access-control-allow-origin").is_none(),
+        "非 dev 模式必须无 access-control-allow-origin（status={status}）"
+    );
+    assert_no_leak(&body);
+}
+
+/// --dev 模式 CORS 在场（宽松联调契约；回环强制由 CLI 层锁，此处只锁响应头事实）
+#[tokio::test]
+async fn dev_cors_present_when_enabled() {
+    let app = create_web_router(WebServerConfig {
+        dev: true,
+        ..Default::default()
+    });
+    let (_status, headers, _body) = send_with_headers(
+        app,
+        "POST",
+        "/api/v1/save",
+        "127.0.0.1",
+        Some("http://localhost:5173"),
+    )
+    .await;
+    assert!(
+        headers.get("access-control-allow-origin").is_some(),
+        "--dev 模式必须携带 access-control-allow-origin（联调契约）"
+    );
+}

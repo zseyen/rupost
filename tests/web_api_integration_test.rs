@@ -1637,3 +1637,94 @@ async fn test_web_mock_routes_and_server_lifecycle_guards() {
     let stop_res = rw_app.oneshot(stop_req).await.unwrap();
     assert_eq!(stop_res.status(), StatusCode::OK);
 }
+
+// §11 专项安全审计（S8，2026-11-23）：执行面注入探针。
+// 8.3（PluginOverrides 启用未注册插件）**销案**：overrides 结构体
+// （web/types.rs PluginOverrides）只含配置旋钮（timeout/env/strict/旗标），
+// 无插件选择字段——前提不成立，无可测攻击面。
+
+/// 8.1 CRLF 注入：变量值携带 \r\n 进入 header 值 → 请求构建期被拒
+/// （insert_header 已 Result 化），请求**不发出**——注入头不可能到达线上。
+/// 反假守护：若 insert_header 重新放行 CRLF，本用例红（请求将真实发出且命中>0）。
+#[tokio::test]
+async fn crlf_in_header_variable_is_rejected_before_send() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+
+    let app = create_web_router(WebServerConfig::default());
+    let payload = RunBlockRequest {
+        file_path: "case.http".to_string(),
+        raw_block: "GET {{base}}/crlf\nAuthorization: Bearer {{token}}\n".to_string(),
+        env: None,
+        extra_variables: Some([("token".to_string(), "x\r\nX-Injected: yes".to_string())].into()),
+        plugin_overrides: None,
+    };
+    let req = Request::builder()
+        .uri("/api/v1/run/block")
+        .method("POST")
+        .header("host", "127.0.0.1")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&payload).unwrap()))
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let run_res: ApiResponse<RunBlockResponse> = serde_json::from_slice(&body).unwrap();
+    let data = run_res.data.unwrap();
+    assert!(
+        data.error.is_some() || !data.success,
+        "CRLF header 值必须在构建期被拒绝（error={:?} success={}）",
+        data.error,
+        data.success
+    );
+    let hits = server.received_requests().await.unwrap_or_default();
+    assert!(
+        hits.is_empty(),
+        "构建失败的请求不得发出（注入面关闭，实际命中 {}）",
+        hits.len()
+    );
+}
+
+/// 8.2 反向验证：绝对 URL 变量是**合法用法**（Phase 2 修 `://` 误判的契约面）——
+/// 守护"过度矫正"回归：若有人把 scheme 检测收紧到拒绝绝对 URL 变量，本用例红。
+#[tokio::test]
+async fn absolute_url_variable_remains_legal_usage() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/ok"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("fine"))
+        .mount(&server)
+        .await;
+
+    let app = create_web_router(WebServerConfig::default());
+    let payload = RunBlockRequest {
+        file_path: "case.http".to_string(),
+        raw_block: "GET {{base}}/ok\n".to_string(),
+        env: None,
+        extra_variables: Some([("base".to_string(), server.uri())].into()),
+        plugin_overrides: None,
+    };
+    let req = Request::builder()
+        .uri("/api/v1/run/block")
+        .method("POST")
+        .header("host", "127.0.0.1")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&payload).unwrap()))
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+    let run_res: ApiResponse<RunBlockResponse> = serde_json::from_slice(&body).unwrap();
+    let data = run_res.data.unwrap();
+    assert_eq!(
+        data.status,
+        Some(200),
+        "绝对 URL 变量必须合法可达（error={:?}）",
+        data.error
+    );
+    let hits = server.received_requests().await.expect("received");
+    assert_eq!(hits.len(), 1, "合法用法恰好一次真实命中");
+}

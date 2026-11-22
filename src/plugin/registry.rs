@@ -121,6 +121,24 @@ fn has_reserved_stage(manifest: &PluginManifest) -> bool {
         .any(|h| matches!(h.stage, PluginStage::PostResponse | PluginStage::OnFailure))
 }
 
+/// S1c（§11 专项安全审计）：manifest `runtime.interpreter` 仅允许裸运行时名。
+///
+/// 发现旗标的同意范围是 `./.rupost/plugins` 目录本身——含路径分隔符或 `..` 的
+/// 解释器声明会经 `explicit_interpreter_candidates` 按声明原样定位可执行文件，
+/// 等于把代码执行权扩大到同意范围之外。裸名（python3/node）经 PATH 解析，
+/// PATH 来自用户 env 白名单，语义安全。空串与 `preflight_runtime` 一致视为未声明。
+fn interpreter_declares_path_escape(manifest: &PluginManifest) -> bool {
+    manifest
+        .runtime
+        .as_ref()
+        .and_then(|r| r.interpreter.as_deref())
+        .map(str::trim)
+        .is_some_and(|interp| {
+            !interp.is_empty()
+                && (interp.contains('/') || interp.contains('\\') || interp.contains(".."))
+        })
+}
+
 fn parse_and_validate_manifest(
     root_canon: &Path,
     manifest_path: &Path,
@@ -177,6 +195,12 @@ fn parse_and_validate_manifest(
         return Err((
             Some(manifest.name),
             format!("不支持的 manifest_version: {}", manifest.manifest_version),
+        ));
+    }
+    if interpreter_declares_path_escape(&manifest) {
+        return Err((
+            Some(manifest.name.clone()),
+            "manifest runtime.interpreter 含路径分隔符或 '..'——仅允许裸运行时名（如 python3/node，经 PATH 解析）；目录内可执行入口请遵循 rupost-plugin-<name> 同名契约".to_string(),
         ));
     }
     // P2-9（review，03-plugin-spi-and-degradation.md §6.4）：description ≤80 字符——渲染净化上限，
@@ -268,6 +292,10 @@ pub fn validate_manifest_file(
 
 fn validate_cached_entry(entry: &CachedPluginEntry) -> bool {
     if entry.manifest.manifest_version != "1.0" || has_reserved_stage(&entry.manifest) {
+        return false;
+    }
+    // S1c：缓存命中复核与注册期同一套 interpreter 语义（对齐保留字阶段的复核方式）
+    if interpreter_declares_path_escape(&entry.manifest) {
         return false;
     }
     let manifest_path = Path::new(&entry.manifest_path);

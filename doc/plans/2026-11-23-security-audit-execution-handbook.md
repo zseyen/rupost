@@ -4,6 +4,7 @@
 > **上游文档**: 执行清单 [2026-11-20-security-audit-plugin-web.md](2026-11-20-security-audit-plugin-web.md)（回答"审什么/为什么"）；纪律规范 [development_standards.md §13](../dev/development_standards.md)
 > **本手册回答**: "每一步具体怎么做、遇到分支怎么选、什么情况必须停下来上报"
 > **验收标准**: 执行者完成后，强模型能在 ~10 分钟内凭产出物复核全部结论——因此所有产出必须**填空式落盘**（§4 模板）并附证据命令输出
+> **执行勘误（2026-11-23）**: S9 取证推翻本手册两处预判——mock 实例上限**已存在**（mock_manager.rs:21 `MAX_MANAGED_MOCK_SERVERS=8`）、run 并发已有 runner Semaphore；实际缺口仅 ws/bridge（已修复 `850a509e`）。终局事实表与三态结论以 [architecture_review §11](../architecture/architecture_review_2026-11.md) 为准
 
 ---
 

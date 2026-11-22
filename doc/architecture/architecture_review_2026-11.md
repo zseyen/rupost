@@ -135,6 +135,9 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | 17 | ConfigLoader 16 pub fn：同一 rupost.toml 三条加载路径三种损坏策略（redaction→builtin / plugins→default / variables→None+warning），新人无从选择 | ❌ 待办（同上，证据：variable/config.rs:88/140/165） | 收口 ~1 天 |
 | 18 | mock 插件测试 DSL 协议零文档：未知指令静默跳过（`_ => {}`）、stdin 单次消耗、分段数不一（split_once/splitn(4)/splitn(3)）——8 个测试文件共用，新测试已三踩 | ❌ 待办（同上，证据：tests/common/mock_plugin.rs:172 起；三踩记录见 plugin_pipeline/plugin_dod 测试注释） | fail-loud + 指令表 ~2h |
 | 15 | mock 生命周期三写归口（web/mock_manager.rs 576 行 × tui/integrations.rs 325 行各自实现启停/端口/流量环 → 抽宿主无关 `mock/session.rs`） | ❌ 待办（第二审查新增） | ~1 天 |
+| 19 | §11 审计·插件面：S1c interpreter 裸名限定（修复带测试）；S2 manifest 语义行为锁（name=路由键/未知字段忽略/exe 文件名契约）；S3 exe swap 指纹缺位 → **RR-1**；S4 stdin 脱敏不做 + 首用告警落地 → **RR-2** | ✅ 销案 + 🟣 RR-1/RR-2（复核条件：共享插件目录 / 多用户需求出现） | `0aea1476`/`d3a64c64`/`d9f9d5a3`/`241a3c60` |
+| 20 | §11 审计·Web 面：S5 Host 守卫覆盖全部 26 路由无缺口（含 upgrade/静态资产）；S6 Host 白名单联动 + CORS 双模态；S7 沙箱 21 探针（旁路变异实证红条件）；S8 CRLF 构建期零发出 / 绝对 URL 反向锁 / PluginOverrides 前提不成立 | ✅ 销案（全部带测试 + 变异实证） | `cc24d9da`/`4f5ae787`/`f7602c10`/`e96f8b4e` |
+| 21 | §11 审计·资源面：S9 mock 实例上限(8)与 runner Semaphore **已存在**（取证修正手册预判，免建）；ws bridge 无上限 → 64 上限修复（429 + 升级前闸门 + 回调内计数零泄漏）；RR-3 真实 64 连接洪泛无集成测试 | ✅ 销案（修复带测试）+ RR-3（复核条件：CI 资源允许） | `850a509e` |
 
 > **维护约定（v2，对抗复审后）**：本登记簿只允许三种状态流转——✅ 销案（带证据）/ 🔵 立即决策（证据充分、直接执行）/ 🟣 触发门控（写明触发条件，无触发不动）。**"待办"不是合法的停留状态**：新发现要么直接归入三类之一，要么先补齐证据再入表。细粒度处方的半衰期在快速演进的代码库上不足两天（本表实证：初评 12 项中 4 项 48 小时内被代码库自身演化解决），因此长期项目一律门控而非排队。
 > **交叉引用**：2026-11-17 第二次接手成本审查（命名/上手路径/性能三路）的完整报告在会话交付中；其架构级发现已按本约定并入 §10（#13–#15），性能类（TUI 合帧/插件 spawn 串行/CI 平台期望表）与文档治理类不在本表范围，见各自台账。
@@ -150,23 +153,74 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 
 ## 11. 未审查面声明（方法论边界）
 
-初评的依赖矩阵覆盖**分层方向**，对以下真实风险面**零覆盖**，B+ 评级不含对这些维度的判断：
+> **2026-11-23 状态变更：本节从"未审查面"升级为"已审查结论"**。S1–S10 专项审计执行完毕（执行记录见 [2026-11-23-security-audit-execution-handbook.md](../plans/2026-11-23-security-audit-execution-handbook.md)，提交链 0aea1476→850a509e），威胁模型：**本地单用户 + 浏览器网页攻击者（localhost CSRF / DNS rebinding / 恶意仓库克隆）**；多用户/远程部署明确超出边界。
 
-- **插件隔离边界**：`src/plugin/` 执行第三方代码（子进程），秘密透传豁免（P1-1）属安全修复——攻击面与最小权限审查未做
-- **Web 工作台攻击面**：`src/web/` 运行 HTTP 服务，鉴权 / 输入校验 / CORS / 会话管理未审
-- **资源生命周期**：新模块的连接池、子进程回收、临时文件与快照的磁盘清理未审
-- **矩阵时效**：§1 矩阵为 2026-11-17 快照，不含彼时新增的 9 个顶层模块（ai/plugin/web/importer/exporter/diagnostics/report/security/platform）
+### 11.1 审计结论总表（S1–S10 三态归位）
 
-> 上述四项应在下一个里程碑做**专项审查**（隔离边界 + 资源 + 安全），作为对分层审查的方法论补全——对这个"执行第三方代码、跑 HTTP 服务、持久化秘密"的工具，隔离边界的审查权重高于分层纯度。
->
-> **2026-11-20 更新**：专项审查已立项，执行清单见 [2026-11-20-security-audit-plugin-web.md](../plans/2026-11-20-security-audit-plugin-web.md)（S1–S10，取证阶段已完成——含 3 项预判修正：信任门与 Web 三层栈已存在，审计角色 = 验证 + 找洞）；根因分析提炼的七条防线纪律（威胁模型先行/输入分级/边界检查点/TOCTOU/资源上限/安全测试化/审计触发）已固化进 [development_standards.md §13](../dev/development_standards.md)。
+| S 项 | 结论 | 证据/提交 |
+|---|---|---|
+| S1 插件信任链 | ✅ 修复（S1c interpreter 裸名限定）+ 已有防线引用 | `0aea1476`；gate 双向/symlink/属主/权限/指纹既有覆盖（plugin_registry_test 19 用例引用不重复） |
+| S2 manifest 注入面 | 行为锁（name=路由键不进路径、未知字段忽略、exe 由文件名契约） | `d3a64c64` + `03ec4b66` |
+| S3 缓存 TOCTOU | manifest swap 已有指纹重校验（既有用例锁定）；exe swap 接受 RR-1 | `d9f9d5a3` 模块注释 |
+| S4 插件 stdin 凭据面 | 首用告警落地 + 契约文档双落盘；脱敏选项**接受不做**（RR-2） | `241a3c60` |
+| S5 鉴权矩阵 | host_guard 外层覆盖全部 26 路由（含 upgrade 与静态资产），无缺口 | `cc24d9da` |
+| S6 三层复验 | Host 白名单联动 / CORS 双模态四锁全绿；默认绑定与 --dev 回环引用既有测试 | `4f5ae787` |
+| S7 沙箱接线 | 21 探针（3 handler × 7 变体）全 4xx；旁路变异实证红条件 | `f7602c10` |
+| S8 执行面注入 | CRLF 构建期拒绝零发出；绝对 URL 变量合法（反向锁）；8.3 销案（前提不成立） | `e96f8b4e` |
+| S9 资源上限 | ws bridge 64 上限落地（429）；mock 上限(8)与 runner Semaphore **已存在**（取证修正手册预判） | `850a509e` |
+| S10 归档 | 本节 + 登记簿 + progress_summary 勘误 | 本提交 |
+
+### 11.2 Web 鉴权矩阵（26 路由 × 风险列，2026-11-23 实测）
+
+host_guard 在外层合并 router（server.rs `.layer`）统一覆盖下表全部路由：缺失 Host→400 / 畸形→400 / 白名单外→403；`DefaultBodyLimit 10MB` 同层覆盖全部 POST。会话层（WebSessionStore）只承担 cookie 桥与捕获变量，**不承担鉴权**——Host 层 + 127.0.0.1 默认绑定是唯一门。
+
+| # | 路由 | 方法 | 类别 | 会话相关 | 资源上限 |
+|---|---|---|---|---|---|
+| 1 | /api/v1/files | GET | 读 | 否 | — |
+| 2 | /api/v1/file | GET | 读（沙箱） | 否 | — |
+| 3 | /api/v1/file/create | POST | 写（沙箱） | 否 | BodyLimit |
+| 4 | /api/v1/http/parse | POST | 读 | 否 | BodyLimit |
+| 5 | /api/v1/envs | GET | 读 | 否 | — |
+| 6 | /api/v1/meta | GET | 读 | 否 | — |
+| 7 | /api/v1/save | POST | 写（沙箱） | 否 | BodyLimit |
+| 8 | /api/v1/export | POST | 读 | 否 | BodyLimit |
+| 9 | /api/v1/run/block | POST | 触发执行 | **是** | runner Semaphore |
+| 10 | /api/v1/run/suite | POST | 触发执行 | **是** | runner Semaphore |
+| 11 | /api/v1/mock/simulate | POST | 触发执行（本地） | 否 | BodyLimit |
+| 12–14 | /api/v1/mock/{routes,servers,traffic} | GET | 读 | 否 | — |
+| 15 | /api/v1/mock/start | POST | 写+触发执行 | 否 | **上限 8** |
+| 16 | /api/v1/mock/reload | POST | 写 | 否 | — |
+| 17 | /api/v1/mock/stop | POST | 写 | 否 | — |
+| 18–19 | /api/v1/import{,/curl} | POST | 读 | 否 | BodyLimit |
+| 20 | /api/v1/markdown/render | POST | 读 | 否 | BodyLimit |
+| 21 | /api/v1/session | GET | 读 | **是** | — |
+| 22–23 | /api/v1/history{,/{id}} | GET | 读 | 否 | — |
+| 24 | /api/v1/diagnose | POST | 触发执行（外连） | 否 | BodyLimit |
+| 25 | /api/v1/ws/bridge | GET | 触发执行（长连接外连） | 否 | **上限 64（S9）** |
+| 26 | / 与 /{*path} | GET | 读（静态资产） | 否 | — |
+
+### 11.3 residual risk 清单（接受带理由 + 复核条件）
+
+- **RR-1 插件 exe 本体无指纹校验**（S3）：spawn 每次读现文件，不存在"缓存旧 exe"；攻击前提 = discover 与 invoke 之间获本地写权限（信任模型内），目录级信任校验在缓存加载时复核覆盖更强威胁。复核条件：引入远程/共享插件目录时重开。
+- **RR-2 插件 stdin 不做脱敏选项**（S4）：请求态是 hook 插件的输入本身，脱敏等于禁用功能；首用告警 + 契约文档为边界。复核条件：共享机器/多用户需求出现时重开。
+- **RR-3 ws 桥上限的真实 64 连接洪泛无集成测试**（S9）：接线由满载 429 锁定测试覆盖（构造 AppState 计数器至上限），真实 64 连接并发未测（flake 成本 > 收益）。复核条件：CI 资源允许时补真实连接矩阵。
+- **手动指引**：is_trusted_dir "非 euid 属主"分支无法单 uid 测试进程构造（真机 `sudo -u nobody` 探针）；默认绑定 `lsof -iTCP -sTCP:LISTEN` 确认仅 127.0.0.1。
+
+### 11.4 新增守护套件（并入 §12 索引）
+
+`tests/plugin_security_test.rs`（6：is_trusted_dir 边界表 / interpreter 双入口 / toml 通道 / stdin 契约锁）、`tests/web_security_test.rs` 扩至 13（Host 覆盖面 ws+静态 / Host 白名单联动 / CORS 双模态 / 21 沙箱探针 / ws 满载 429）、`tests/web_api_integration_test.rs` 扩至 30（CRLF 零发出 / 绝对 URL 反向锁）、`src/web/handlers/ws.rs` 单测（admission 判定表）。全部经反假守护变异实证（§0.1 六步），SIG9 偶发两例按既有记录处置（单套件重跑绿）。
+
+### 11.5 原声明存档
+
+初评的依赖矩阵覆盖**分层方向**，对以下风险面零覆盖（2026-11-20 立项专项审查，2026-11-23 完成）：**插件隔离边界 / Web 工作台攻击面 / 资源生命周期 / 矩阵时效**（四项逐一处置见 11.1）。七条防线纪律已固化进 [development_standards.md §13](../dev/development_standards.md)。
 
 ## 12. 守护手段索引（每个问题 → 自动化守护 + 手动指引 + 变红成因与处置）
 
 > 2026-11-19 落地。原则（AGENTS.md §7/§9）：每个登记项必须有可执行的守护手段；
 > 每条守护测试都经过**反假守护检验**——反转或绕过生产逻辑必须确定性变红。
-> 三个守护套件：`tests/architecture_fitness_test.rs`（4）、
-> `tests/resource_lifecycle_test.rs`（2）、`tests/web_security_test.rs`（3）。
+> 守护套件：`tests/architecture_fitness_test.rs`（4）、
+> `tests/resource_lifecycle_test.rs`（2）、`tests/web_security_test.rs`（13，2026-11-23 扩容）、
+> `tests/plugin_security_test.rs`（6，2026-11-23 新建）。
 > 手动指引中的命令均已对照当前 CLI（`rupost --help`）核验。
 
 | 问题（登记项） | 自动化守护 | 手动测试指引 | 变红时成因与处置 |
@@ -180,6 +234,7 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | **§11 Web 攻击面** | `web_security_test` 3 探针：未知路由 404 无泄漏 / 畸形 JSON 4xx 非 5xx / `../../` 穿越拒绝且响应无 `root:` | `rupost web` 启动后：`curl -i --path-as-is 'http://127.0.0.1:<port>/api/v1/file?path=../../etc/passwd'`；`curl -i -X POST .../api/v1/save -H 'content-type: application/json' -d '{bad'`——预期 4xx、无构建路径/panic 泄漏 | 变红（或手动 curl 得 2xx）= **沙箱被绕过的真实漏洞**，立即降级为安全事件而非技术债。成因：回环绑定 + `--dev` 才开 CORS 是已知设计，但输入校验底线此前无守护 |
 | **§11 资源生命周期** | `resource_lifecycle_test` 2 用例：mock 停止后端口 2 秒内释放 + 同端口可重启；GC 年龄边界（过期清理 / 新鲜幸存 / 幂等 / 缺目录空操作） | Web UI 反复启停 mock 后 `lsof -i :<port>` 确认无残留监听；手工往 `.rupost/logs/` 放旧文件跑一次 GC 观察边界 | 端口变红 = 关停信号丢失或泄漏（注意：shutdown 是异步信号，测试轮询是让出式等待，单线程 runtime 直接阻塞 bind 会误报——测试注释已说明）。成因：mock 生命周期 web/tui 双写（#15），GC 后挂 TUI——多前端共享服务层缺位 |
 | **§11 矩阵时效** | fitness `no_dependency_edges_outside_allowed_set`——**矩阵即代码**，新边未入登记簿即变红 | 测试变红后按消息指引先入登记簿 §10（分类为销案/立即决策/门控），再决定是否允许该边 | 变红 = 新依赖边未评审。成因（已消亡）：文档矩阵是快照、代码在动——测试化后此问题结构性消失 |
+| **§11 审计守护（2026-11-23 扩容）** | plugin_security_test 6 用例（is_trusted_dir 边界表 / interpreter 双入口 / toml 通道 / stdin 契约锁）+ web_security_test 扩至 13（Host 覆盖面 / 白名单联动 / CORS 双模态 / 21 沙箱探针 / ws 满载 429）+ ws.rs admission 判定表 + web_api 2（CRLF 零发出 / 绝对 URL 反向锁） | interpreter 校验删除 → 3 用例红；host allowlist 短路 → 2 用例红；CORS 无条件化 → 1 用例红；store 旁路 → 21 探针红；admission 禁用 → 429 探针红（全部变异实证） | 变红 = 对应防线被移动/删除；处置按 §11.1 三态表回溯，禁止直接改测试迁就 |
 
 ### 落地验证记录（2026-11-19）
 

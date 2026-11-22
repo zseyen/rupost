@@ -207,3 +207,75 @@ fn test_validate_warns_on_clap_alias_shadowing() {
         "alias 遮蔽必须在 validate 处置名道姓警告: {stdout}"
     );
 }
+
+/// §11 专项安全审计（S2，2026-11-23）：manifest 注入面行为锁。
+/// 本组三条均为**行为锁定测试**（锁现状，非守护修复）——未来若收紧校验，
+/// 必须同提交有意翻转断言并写明裁决，禁止静默变更。
+/// （interpreter 路径逃逸不在此组：S1c 已在 tests/plugin_security_test.rs
+/// 以守护测试处置，勿重复。）
+
+/// name 含穿越字符 → 现状放行。依据：name 仅作指令/命令路由键
+/// （registry.rs register_manifest 的 commands/hooks 键），从不拼接文件路径；
+/// 可执行入口由 manifest 文件名 stem 契约派生，与 name 字段无关
+fn write_legal_with_overrides(
+    dir: &std::path::Path,
+    name_value: &str,
+    extra: serde_json::Value,
+) -> std::path::PathBuf {
+    std::fs::write(dir.join("rupost-plugin-named"), b"#!/bin/sh\n").unwrap();
+    let mut manifest = serde_json::json!({
+        "manifest_version": "1.0",
+        "name": name_value,
+        "version": "0.1.0",
+        "description": "audit injection lock",
+        "commands": [{
+            "name": "named", "usage": "rupost named", "description": "demo"
+        }],
+        "hooks": []
+    });
+    if let (Some(obj), Some(extra_obj)) = (manifest.as_object_mut(), extra.as_object()) {
+        for (k, v) in extra_obj {
+            obj.insert(k.clone(), v.clone());
+        }
+    }
+    let path = dir.join("rupost-plugin-named.json");
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn test_validate_name_traversal_chars_locks_routing_key_semantics() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_legal_with_overrides(dir.path(), "../evil", serde_json::json!({}));
+    let out = run_validate(&path);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "现状锁：name 是路由键不进路径，穿越字符放行（stderr: {}）",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn test_validate_ignores_unknown_top_level_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    // 未知字段（含攻击者惯用的伪 executable 声明）被 from_value 默认忽略——
+    // manifest 无法指定可执行路径，入口始终是文件名同名契约
+    let path = write_legal_with_overrides(
+        dir.path(),
+        "named",
+        serde_json::json!({
+            "x_inject": true,
+            "executable": "../../escape-target"
+        }),
+    );
+    let out = run_validate(&path);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "未知顶层字段（含伪 executable）必须忽略而非报错（stderr: {}）",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("✓ ready"), "{stdout}");
+}

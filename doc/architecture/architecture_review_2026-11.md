@@ -153,7 +153,7 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 
 ## 11. 未审查面声明（方法论边界）
 
-> **2026-11-23 状态变更：本节从"未审查面"升级为"已审查结论"**。S1–S10 专项审计执行完毕（执行记录见 [2026-11-23-security-audit-execution-handbook.md](../plans/2026-11-23-security-audit-execution-handbook.md)，提交链 0aea1476→850a509e），威胁模型：**本地单用户 + 浏览器网页攻击者（localhost CSRF / DNS rebinding / 恶意仓库克隆）**；多用户/远程部署明确超出边界。
+> **2026-11-23 状态变更：本节从"未审查面"升级为"已审查结论"**。S1–S10 专项审计执行完毕（执行清单与手册原文已归档，方法论结论见 [executed_plans_digest §8](executed_plans_digest.md)，提交链 0aea1476→850a509e），威胁模型：**本地单用户 + 浏览器网页攻击者（localhost CSRF / DNS rebinding / 恶意仓库克隆）**；多用户/远程部署明确超出边界。
 
 ### 11.1 审计结论总表（S1–S10 三态归位）
 

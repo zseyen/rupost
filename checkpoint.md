@@ -9,26 +9,16 @@
 
 * **项目定位**: 基于文档（`.http` 与 `.md`）驱动的极简高性能 API 测试、回归与排障引擎。
 * **分支与代码基线**:
-  * **主干分支**: `main`（PR #17 已合流；本地新增 Mock 加固、性能优化、Clean Imports 与 Web/TUI 对齐原子提交序列，待推进 `main` 书签）。
-  * **最新专题交付（2026-11-16/17）**: 完成 Mock 核心引擎加固（`TrieNode::upsert`、`EvalContext` 单次解析、`extract_route_path` 词法路径提取、SSE `\n\n` 帧切分、404 安全序列化）、TUI `MockTrafficEvent` 实时流量视图与 `AbortOnDrop` RAII 守卫、Web 工作台对齐（`mock/simulate` 路由统一、`mock/reload` 原地热重载、`mock/traffic` 流量观测、`history/{id}` 脱敏详情），以及 `HistoryStorage::tail` $O(N)$ 逆向 Seek 与 `VariableResolver` fast-path 性能优化。
-  * **下一步待办与未执行归档**: 全部未执行内容已统一归档至 [`doc/plans/future_backlog.md`](doc/plans/future_backlog.md)（重点包括 `2026-11-16-unified-services-and-config-plan.md` Wave 0–3 基础服务与统一配置收口、流式 runner `source_line` 回填及暂缓生态项）。
+  * **主干分支**: `main`（jj default @ `5682eadc`，工作副本干净；本地提交待推进 `main` 书签时随 PR 一并处理）。
+  * **最新专题交付（2026-11-23）**: §11 专项安全审计 S1–S10 执行完毕——修复 2（插件 interpreter 裸名限定 / ws bridge 64 连接上限）+ 行为锁与探针 5 批 + 取证裁决 2 + 契约收口 1（stdin 首用告警与隐私边界），10 项全部三态归位（总表见 [architecture_review §11.1](doc/architecture/architecture_review_2026-11.md)；方法论结论见 [executed_plans_digest §8](doc/architecture/executed_plans_digest.md)）。
+  * **下一步工作入口**: ①架构登记簿 [architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md) 三态台账（G1–G5 触发门控项与 RR-1~3 复核条件——**无触发不动**）；②[future_backlog.md](doc/plans/future_backlog.md) 统一待办池（含 2026-11-23 回收登记节）；③现行规范契约系列 `doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`（02/03 为代码引用锚点 SSOT）。
 * **质量保障金字塔**:
-  * **单元测试**: 590+ 个核心库单测（`cargo test -p rupost --lib`）**100% PASS**（0 失败、0 忽略）。
-  * **集成冒烟测试**: `tests/verify_features.sh` 涵盖 14 个核心特性（脱敏扩展性、Mock 变体、网络诊断瀑布条、DAG 拓扑、AI 机械降级、cURL 导入等）全部通过。
-  * **真实端到端回归**: `examples/run_all.sh` 涵盖 15 套真实复杂场景（变量级联、SSE 流式、WebSocket 握手）全绿。
-  * **Web 前端单元测试**: `tests/web/app_test.mjs` 基于原生 `node --test` + Micro-DOM 打桩（零 npm 依赖）5 测试全绿。
-  * **代码质量与工具链**: Rust MSRV 1.89，`cargo clippy --workspace --all-targets -- -D warnings` 零告警，`cargo fmt` 零格式漂移。
-  * **近期重大交付**:
-    * `核心引擎保真与快照黑匣子演进 (Engine Fidelity & Snapshot Schema v2)`：请求体零分配嗅探（`IgnoredAny`，根除加签字典序洗牌）；快照全量强类型网络错误录制（`ExecutionErrorDetail`，Schema v2 平滑兼容）。
-    * `全链路测试基建闭环 (Testing Baseline & Guard Suites)`：`ResponseFormatter` Fluent Builder 表驱动单测、TUI 关键动作与守卫直测（`tests/tui_key_actions_test.rs` + `TestBackend`）、Web 原生前端单测。
-    * `凭据脱敏扩展性与合规治理 (Redaction Extensibility & Compliance Guard)`：`RedactionPolicy`、R3硬键护栏、TOML级联装配、`@sensitive` / `@no-redact` 指令、stderr审计清单Footer、变量名安全清洗。
-    * `脱敏引擎同构复用与快照回放对称语义纠偏 (Redaction Reuse & Replay Parity)`：提炼 `redact_key_value_pairs` 统一同构引擎（彻底解决 URL Fragment 键值脱敏并杜绝锚点误杀）；修正快照网络错误对称回放比对逻辑；快照异常信息深度脱敏（含 `BARE_AUTH` 正则覆盖孤立 Token）；代码生成接线脱敏策略及配置加载 DRY 统一。
-    * `分支深度审查加固与核心缺陷闭环 (Branch Review Hardening & Core Defect Fixes)`：
-      * **P0-1 复合 URL 凭据明文泄露封堵**：重构 `variabilize_url` 与 `variabilize_query_pairs`，废除互斥分支，引入正交解构模型（主体 Query 与 Hash SPA Query 双侧独立脱敏并重组）；
-      * **P0-2 `--no-history` 全局分派顶层下沉**：在 `dispatch` 最外层统一禁用录制，消除 TUI/Web/Inline 旁路泄露风险；
-      * **P1-4 诊断 TLS 阶段数据保留**：`probe_after_connect` 引入 `lenient` 参数，在 HTTP TTFB 超时或 0 字节 EOF 时完整保留 TLS 耗时与证书实体；
-      * **P1-5 重放引擎 `--target` 路径前缀支持**：复用 `join_paths` 支持含上下文路径的目标 URL 重放；
-      * **DRY 协议规范化治理**：`UrlTemplatizer` 统一管理 WebSocket URL 规范化（RFC 6455 剥离 `#fragment`）与 origin 模板化。
+  * **全量回归**: `cargo test --workspace` **1375 测试 0 失败**（2026-11-23 审计终局门禁；79+ 套件，25+ 安全守护用例全部反假守护变异实证）。
+  * **集成冒烟测试**: `tests/verify_features.sh` 15 步核心特性全通过（含插件体系 Stdio IPC 冒烟）。
+  * **真实端到端回归**: `examples/run_all.sh` 17 套真实复杂场景（变量级联、SSE 流式、WebSocket 握手、插件管线）全绿（唯一 TLS 探针，发版前必跑）。
+  * **Web 前端单元测试**: `tests/web/app_test.mjs` 基于原生 `node --test` + Micro-DOM 打桩（零 npm 依赖）全绿。
+  * **代码质量与工具链**: Rust MSRV 1.89，`cargo clippy --workspace --all-targets -- -D warnings` 零告警，`cargo fmt` 零格式漂移，CI eprintln 棘轮基线 7。
+  * **近期重大交付流水**: → [progress_summary.md](doc/plans/progress_summary.md) 进度表（唯一台账，本文件不再重复罗列）。
 
 ---
 

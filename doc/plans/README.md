@@ -2,8 +2,9 @@
 
 本目录承载 RuPost 的现行规划事实源与演进追溯索引。
 
-> **2026-11-19 文档治理**：已完成执行的 PRD/实施计划/评估报告与历史归档（原 `archive/` 85 篇 + 根目录 12 篇 + dev/architecture 化石层 18 篇）已删除；其架构决策、需求要点、规范与未落地设想的**结论存档**见 [`doc/architecture/executed_plans_digest.md`](../architecture/executed_plans_digest.md)，原文一律以 git 历史为准（`git log --diff-filter=D --name-only` 可列出全部删除清单）。
-> §2 追溯矩阵中的历史文件名即 git 历史中的路径。`active/` 尚未逐份复审，按 2026-10-26 普查的"设想文档生命周期"制度，建议下次批次为其补挂状态横幅（已落地的标 Completed 并入存档）。
+> **2026-11-19 文档治理（第一批）**：已完成执行的 PRD/实施计划/评估报告与历史归档（原 `archive/` 85 篇 + 根目录 12 篇 + dev/architecture 化石层 18 篇）已删除；其架构决策、需求要点、规范与未落地设想的**结论存档**见 [`doc/architecture/executed_plans_digest.md`](../architecture/executed_plans_digest.md)，原文一律以 git 历史为准（`git log --diff-filter=D --name-only` 可列出全部删除清单）。
+> **2026-11-23 文档治理（第二批）**：§11 安全审计执行清单与手册（2 篇）、`active/` 全部 10 篇（Web 工作台/里程碑/插件架构/解耦提案/导入器统一等，逐份复审判定已交付或被取代）归档完毕——审计批次结论入存档 §8、active 批次结论入 §9，未落地设想回收至 [future_backlog](future_backlog.md)「2026-11-23 文档治理回收登记」节；`active/` 目录已移除，现行规划仅余长青三件 + cross-scenario 契约系列。
+> §2 追溯矩阵中的历史文件名即 git 历史中的路径。
 
 ---
 
@@ -102,8 +103,7 @@
 doc/plans/
 ├── README.md                      # [本文档] 演进总纲与交叉引用索引枢纽
 ├── progress_summary.md            # [长青 SSOT] 项目唯一的进度事实来源
-├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19 回收登记 E/F 节）
+├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19/23 回收登记节）
 ├── rupost_product_strategy.md     # [长青战略] 产品战略与竞争定位
-├── active/                        # [未复审] 设计评审中的方案集（10 篇，建议下批补状态横幅）
 └── 2026-11-10-cross-scenario-engine-and-plugins/  # [规范] 插件/快照契约系列（代码引用锚点，见 ci.yml 守护）
 ```

@@ -82,7 +82,7 @@
 
 ---
 
-## 📌 2026-11-08 解耦提案审查登记（来源：[解耦提案 §6 范围外清单](active/2026-11-08-codebase-decoupling-and-monolith-refactoring-proposal.md)）
+## 📌 2026-11-08 解耦提案审查登记（来源：解耦提案 §6 范围外清单——原文 2026-11-23 归档至 git 历史，结论见 [executed_plans_digest §9](../architecture/executed_plans_digest.md)）
 
 ### 同体量巨石文件（本期解耦四靶点之外，按需立项）
 
@@ -148,3 +148,23 @@
 ### F. 流程与方向性（低频触发）
 *   **`make audit`**（cargo audit 发版前仪式，安全评估流程建议）。
 *   **统一"会话资产"抽象**（token/cookie/变量单一 session store）与**黄金样本变更检测实践**（replay-reuse 方向性登记）——R 系与 B-2/B-5 前提已满足，真实需求出现再立项。
+
+---
+
+## 📌 2026-11-23 文档治理回收登记（第二批：来源 active/ 10 篇复审萃取，结论存档见 [executed_plans_digest §9](../architecture/executed_plans_digest.md)，原文见 git 历史）
+
+### G. 功能设想（有完整设计存档，排期时取回 git 原文）
+*   **`$body` 上下文注入 + URL→Body→Headers 求值序**（Milestones 1-3 M2 核心，全场景 roadmap 画像 4 同源）：现行求值序 URL→Headers→Body 且无 `$body` 注入，**移动端加签场景 `{{$hmac_sha256(secret, ts + body)}}` 在 Header 中实质不可表达**——M2 带体加签业务目标未闭合，本批最高价值单项。
+*   **变量解析器 M2 残卷**（同文档）：递归平衡词法扫描器 `substitute_balanced`（嵌套 `{{a{{b}}}}`、深度 10 上限）、`\{{` 转义、单请求时钟冻结（同请求多次 `{{$timestamp_ms}}` 应相等）。
+*   **HarImporter / PostmanImporter 真实解析器**（Web 工作台两份文档重复承诺）：`src/importer/mod.rs` 已留 ImportFormat 枚举与嗅探位，现落入 Raw 回退警告分支；原文含强类型 HAR 模型、伪头过滤、Postman 递归 max_depth=32 防爆栈设计。
+*   **Faker 宏扩展**：`$random_string` / `$random_email` / `$random_phone` / `$md5`（resolver 分发表现仅 hmac_sha256/sha256/random_int）。
+*   **Web 保存冲突保护**（md-editor PRD R6）：mtime/内容哈希校验 + 409 拒绝——现 `/save` 后写覆盖无冲突检测。
+*   **multipart/form-data 文件上传**（`FormPart`/`@file:` 语法）、**HTML/DOM 标签断言**（extractor 现 JSON-only）、**Web 工作台 DAG 拓扑执行**、**TS Fetch/Axios SDK 脚手架**（全场景 roadmap Phase 3/画像缺口，均首次登记）。
+*   **RunEvent 广播事件通道 + SSE 实时执行视图**（`/api/v1/events/stream`）：现行同步 REST `run/suite` + `/ws/bridge` 形态；若裁决同步 REST 已满足需求则销案。
+*   **Mock 服务器原生 WebSocket 服务端**（场景 C 以 Axum Test Double 过渡，测试资产不牵引内核扩面纪律维持）。
+*   **插件输出统一脱敏出口**（插件架构 v2 §0.2.3：extra_headers/warnings/error 统一经 redactor）——现行由 stdin 凭据面告警 + 快照层掩码分散承担，立项前先与 §11 审计结论对表。
+*   **`rupost web --readonly` 是否禁用插件调用**（插件架构 v2 §0.2.2 悬置决策）：现行 readonly 仅拦写路径，`run/block` 仍接受 PluginOverrides——需一笔显式裁决（禁用 or 销案），建议随下次安全登记簿复核处理。
+*   **Web 端 AI 编辑辅助**（R8）与**导入弹窗文件拖拽**（低优先级）。
+
+### H. 显式裁决记录（销案，不立项）
+*   `rupost report` 独立子命令（`--report` 旗标已覆盖）、CodeMirror 6 编辑器升级（textarea 为 PRD 允许兜底形态）、Web `--write`/`--token` 写开关姿态（已反转为默认可写 + `--readonly` 反向保护，防线由 HostGuard/PathSandbox/readonly 承担，经 §11 S5 复验）、import/export 管线插件扩展点（features §131 显式否决，命令插件形态承接）。

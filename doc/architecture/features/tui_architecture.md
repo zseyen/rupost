@@ -101,7 +101,7 @@ flowchart TD
 
 1. **[P1] TUI 与 CLI 核心特性 100% 对齐 (Parity)**：补齐在 TUI 中一键触发网络诊断瀑布图（Diagnose）、Mock 服务器前台挂载控制的能力。
 2. **[P2] 流式 AI 对话辅助侧边栏**：在 TUI 右侧或弹窗中集成 `crates/rupost-ai`，支持在终端就地对错误结果呼叫 AI 询问修复方案。
-3. **[P3] Web-UI 与 TUI 双端联动**：基于 `doc/plans/2026-11-06-web-ui-*`，实现通过浏览器打开与终端 TUI 状态实时同步的轻量 Web 编辑面板。
+3. **[P3] Web-UI 与 TUI 双端联动**：浏览器侧文档编辑/运行已由 Web 工作台交付（`/api/v1/save`、`/run/block`）；"TUI 状态实时同步"设想回收至 [future_backlog](../../plans/future_backlog.md)（web-ui 方案原文见 git 历史）。
 
 ---
 

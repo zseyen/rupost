@@ -71,11 +71,10 @@ doc/
 │   └── github_actions.md          # CI 自动化流水线
 ├── competition/                   # 竞品分析与行业战略
 ├── templates/                     # 模版库 (prd-template.md 由 Makefile 动态引用)
-└── plans/                         # 演进规划中枢 (100% 保留全部历史方案)
+└── plans/                         # 演进规划中枢（已完成执行文档经两批治理萃取入 digest，原文归 git）
     ├── README.md                  # 演进主线总纲与交叉引用索引
     ├── progress_summary.md        # 唯一开发进度事实来源 (SSOT)
     ├── future_backlog.md          # 统一未来待办需求池
-    ├── active/                    # 正在讨论与推进中的活跃 PRD（未复审，建议补状态横幅）
     └── 2026-11-10-cross-scenario-engine-and-plugins/  # 插件/快照契约规范系列（代码引用锚点）
 ```
 

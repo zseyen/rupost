@@ -1,6 +1,7 @@
 # 已执行方案结论存档（Executed Plans Digest）
 
-> **定位**：本文件是 2026-11-19 文档治理的**萃取存档**——被删除的已完成执行文档（PRD/实施计划/评估报告/化石层规划件，约 130 份）中仍具长期价值的**架构决策、需求要点、规范纪律、经验教训与未落地设想**在此沉淀；原文一律以 git 历史为准（本文撰写前的任意提交均可找回）。
+> **定位**：本文件是文档治理的**萃取存档**——被删除的已完成执行文档（PRD/实施计划/评估报告/化石层规划件）中仍具长期价值的**架构决策、需求要点、规范纪律、经验教训与未落地设想**在此沉淀；原文一律以 git 历史为准（本文撰写前的任意提交均可找回）。
+> **批次**：2026-11-19 首批约 130 份（plans 根/archive/dev/architecture 化石层）；2026-11-23 第二批 12 份（§11 安全审计清单+手册 2 份、active/ 复审 10 份，见 §8/§9）。
 > **不承载**：进度（→ [progress_summary.md](../plans/progress_summary.md)）、未排期待办（→ [future_backlog.md](../plans/future_backlog.md)）、现行架构事实（→ [directory_structure.md](directory_structure.md) 与 [features/](features/)）、审查跟踪（→ [architecture_review_2026-11.md](architecture_review_2026-11.md)）。
 
 ---
@@ -96,4 +97,26 @@
 
 ## 7. 未落地设想登记索引（已并入 future_backlog 者）
 
-变量加密（SOPS-like `ENC[...]`）、`rupost doc export`（.http → OpenAPI 3.1 + Redoc 托管，"RuPost 扮演 Converter"路线）、Phase 3 社区移交双项（OpenAPI 导入/k6 场景导出）、AI OpenAPI-gen（`rupost ai gen`）、快照虚拟响应/加密重放、C7 VSCode 扩展独立立项、E-6 captured_keys（隐私评审后）、统一会话资产抽象、黄金样本变更检测实践——明细与裁决见 [future_backlog.md](../plans/future_backlog.md)。
+变量加密（SOPS-like `ENC[...]`）、`rupost doc export`（.http → OpenAPI 3.1 + Redoc 托管，"RuPost 扮演 Converter"路线）、Phase 3 社区移交双项（OpenAPI 导入/k6 场景导出）、AI OpenAPI-gen（`rupost ai gen`）、快照虚拟响应/加密重放、C7 VSCode 扩展独立立项、E-6 captured_keys（隐私评审后）、统一会话资产抽象、黄金样本变更检测实践——明细与裁决见 [future_backlog.md](../plans/future_backlog.md)。第二批回收项见 future_backlog「2026-11-23 文档治理回收登记」节。
+
+## 8. §11 专项安全审计批次结论（S1–S10，2026-11-20~23；原文已删除：执行清单 + 执行手册 2 份）
+
+- **威胁模型定稿**：本地单用户 + 浏览器网页攻击者（localhost CSRF / DNS rebinding / 恶意仓库克隆）；多用户/远程部署明确超界。新防线设计只对齐此模型——超界需求先改威胁模型再改代码。
+- **权威指针**：三态结论总表 / 26 路由鉴权矩阵 / RR-1~3 触发门控 → [architecture_review §11](architecture_review_2026-11.md)（唯一权威）；七条防线纪律 → [development_standards §13](../dev/development_standards.md)；插件隐私边界 → [plugin_and_extensibility §3.3](features/plugin_and_extensibility.md)。本节只存未入上述档案的裁决与教训。
+- **防线强度实证（验证型结论）**：`allow_project_plugins` 三通道默认关、`is_trusted_dir` 三重校验、插件 env 三件套、Web 三层防御栈、mock 实例上限(8)与 runner Semaphore 均已存在——取证阶段 3 项预判被现场推翻（清单曾以为缺门），执行期 S9 又推翻手册 2 处预判。**教训：安全审计的第一动作是盘点既有防线，不是按通用清单开药。**
+- **真缺口三件（建设型，均已修复/收口）**：插件 stdin 全量请求态无首用提示（S4：去重告警 + 隐私边界文档）；interpreter 显式路径逃逸 plugins_dir 同意范围（S1c：裸名限定）；ws bridge 无连接上限（S9：64 cap + 429）。
+- **方法论沉淀**：
+  - **S7 纵深防御实证形态**：单层拆除仍绿 ≠ 假守护，是真防御冗余（host_guard 外层覆盖 26 路由）；真红条件 = 接线旁路。反假守护的"必红"判定必须对准该测试守护的具体层，逐层验证。
+  - **TOCTOU 裁决先例（S3）**：manifest 指纹重校验 = 缓存正确性功能（缓存可能服务过期数据）；exe 本体不做指纹（spawn 读现文件、无"缓存旧 exe"问题、目录级信任覆盖更强威胁）→ 登记触发门控 RR-1 而非修复。缓存一致性校验按"该缓存是否可能服务过期数据"判定，不套"必须重校验"公式。
+  - **零判断执行边界**：预裁决决策树 + 实测事实表可把执行者带到机械执行位，但预判仍会被现场推翻（本批 2 处）——判定不可完全委托，执行前现场取证不能省。
+- 原文找回：git 历史（提交链 `0aea1476→850a509e` 之前任意提交，`doc/plans/2026-11-20-security-audit-plugin-web.md` 与 `doc/plans/2026-11-23-security-audit-execution-handbook.md`）。
+
+## 9. Web 工作台与里程碑方案批次结论（active/ 10 份，2026-11-23 复审删除；未落地项已回收 future_backlog「2026-11-23」G 节）
+
+- **Web 工作台演进链**（technical-proposal → customization-architecture → hardening plan → md-editor-prd，Stage 3-5 交付）。奠基裁决：**Web = 执行引擎的结果消费与协作面**（非网页版 API 客户端）；**编辑对象 = 文档源文件文本层**（非请求对象——化解与"不做网页版 Postman"红线的冲突）；**磁盘上的文档永远可执行**（`/save` AST 门禁拒存不可执行文档）；**四层可插拔**（自定义前端 / dyn `AssetProvider` / dyn `DocumentStore` / 核心无感知）+ `create_web_router` 纯函数 = Headless Crate 嵌入分发形态；"Web 是又一个 Adapter，handler 内不出现业务规则"判据；K1 事件语义（长连接协议流 ≠ 执行生命周期，不混用 StreamEvent）。**姿态反转记录**：md-editor PRD 原案 `--write` 默认关 + 远程 token 必选 → 现行**默认可写 + `--readonly` 反向保护**（防线由 HostGuard/PathSandbox/readonly 承担，经 §11 S5 复验）。
+- **解耦提案 v2（四靶点全部达成，2026-11-23 实测）**：`state/mod.rs` 670→337（creation/lifecycle/tests 拆出）；`editor.rs` 1088→97 纯键位路由（`actions/` 五动作文件）；`response.rs` 854→`response/` 七文件（门面 242）；`cli.rs` 1359 解体为 `cli/` 目录（mod 646 + dispatch + parser + `commands/` 13 文件）。存档决策：四法则（mod.rs 只做门面 / 状态与动作分离 / **渲染期副作用显式前置收敛到唯一入口** / 公共 API 零破坏迁移）；工程教训：**cli.rs 属 bin crate，`cargo test --lib` 覆盖不到其单测，必须 `--bin rupost`**；量化诊断方法论（实测行数+职责+坏味道 → 目标数字，双子代理交叉校准）。
+- **Milestones 1-3（M1/M3 完整交付；M2 残卷登记 backlog）**：M1 JUnit（strip_ansi 单点出口 / 脱敏复用 build_json_reports）；M3 `@teardown`（@skip/--only 豁免抽取、原序号保留、快照默认排除）+ Mock 智能 CORS（Origin 回显 + `--no-cors`）。M2 已落地宏通道（hmac_sha256/sha256/random_int）；**残卷核心：`$body` 注入 + URL→Body→Headers 求值序——移动端加签 `{{$hmac_sha256(secret, ts+body)}}` 实质不可表达，M2 业务目标未闭合**（另有递归扫描 / `\{{` 转义 / 时钟冻结 / Faker 扩展）。方法论存档：其 §5 评审修订记录 = "对抗审查可执行度 6/10 → 修订后才可执行"完整案例（9 条照抄必错点：parallel+fail_fast 下 Finally 不可达、partition 破坏 request_number 契约、`context.insert("$body", &mut String)` 编译不过等）。
+- **全场景架构审查与路线图（部分落地）**：Phase 1/2 交付；Phase 3（multipart `@file` 上传 / HTML 断言 / Web DAG 执行 / TS SDK）未落地 → backlog G 节；六形态适配矩阵（SPA/SSR/App/微服务/Serverless/传统 Web）与全链路六环节诊断 = 产品 gap 分析方法论；`@teardown` 不变量设计论证（不作为常规依赖节点、挂在 BatchExecutor finally 阶段确定性执行）。
+- **插件架构 v2（被 cross-scenario 契约系列取代）**：阶段模型演进 pack/sign/unpack → **Prepare/Transform/Sign/PostResponse/OnFailure 五阶段**；被 03 作废的旧口径（`$PATH` 无条件信任 → 属主/权限校验；项目级 registry.json → 废除防恶意仓库 RCE，改目录 + 静态 manifest + TOFU）；独有决策去向：import 插件协议被 features §131 **显式否决**（命令插件形态承接）、插件输出统一脱敏出口与 readonly 禁插件两项**悬置**（→ backlog G 节，后者建议随安全登记簿复核裁决）；仍最清晰的原文论证：**时延纯净度铁律**（插件进程耗时严禁计入 duration/ttfb，计时器紧邻 execute_raw）与 Stdio IPC v1.0 纪律（stdout 唯一合法 JSON / stderr 排水 / headers 二维数组保序）。
+- **场景 C 测试规划（已交付）**：`examples/scenarios/scenario_c_ai_collaboration/` + `tests/scenarios_integration_test.rs` 双守护（含 §4.2 设计的 Axum Test Double WS 服务）；方法论：四大调试模式支持度矩阵；**"测试资产不牵引内核扩面"**（Mock 不支持 WS 时用本地 Test Double 隔离验证，不为测试扩生产 Mock 面）；未落地：Mock 原生 WebSocket 服务端。
+- 原文找回：git 历史（2026-11-23 第二批治理之前任意提交，`doc/plans/active/*.md`）。

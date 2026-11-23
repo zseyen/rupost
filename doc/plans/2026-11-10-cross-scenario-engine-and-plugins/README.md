@@ -3,7 +3,7 @@
 - **任务代号**: `cross-scenario-engine-and-plugins`
 - **创建日期**: 2026-11-10
 - **管理目录**: `doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`
-- **任务状态**: Active / Draft (v2.1.0 修订稿待评审——M1 开工前须完成人工评审，通过后回标 Execution Ready)
+- **任务状态**: M1–M7 已全部交付并经全量门禁验收（2026-11-12~14，台账见 [progress_summary.md](../progress_summary.md)，收口记录见 [p0-p1-remediation-plan.md](p0-p1-remediation-plan.md)）——01–06 契约文档保留为**代码引用锚点 SSOT**（ci.yml 守护引用方言），本总纲不再承载活跃施工任务
 
 ---
 

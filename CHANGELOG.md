@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Fixed
 
+- **非 ASCII 头值 6 文件 8 处消费点 lossy 收口**（wedge P0 T2）：`HeaderValue::to_str()` 仅接受可见 ASCII——过滤使中文等非 ASCII 头值在 8 个消费点静默丢失：mock 条件变体匹配输入（带非 ASCII 头值的变体永不命中、静默落默认）、快照重放请求还原（重放与录制不一致 → 假失败）、generate 溯源证据（值不被模板化、原样硬编码）与 mock 快照变体响应头（回放与定义分叉）、TUI 历史还原（丢行）。现全部统一 `from_utf8_lossy`（与序列化层/importer 先例同语义）。守护：axum 求值上下文 / mock 变体响应头 / restore_request / trace 证据 / TUI 还原 5 处单测，`restore_request` 丢弃臂变异实证必红。
 - **同名多值 Header 全链保真**（wedge P0 T1，复现包/历史链正确性）：`history.jsonl` 序列化此前经 `HashMap::insert` 折叠、反序列化经 `HeaderMap::insert` 替换——服务端返回两条 `Set-Cookie`（session_id + csrf_token）落盘/回读后只剩末值，污染 history show / generate / ai triage 消费面与快照重放的响应头比对；现序列化改保序 `Vec<(String,String)>` pairs、反序列化 `append` 回填，**旧 map 形态文件向后兼容**（untagged 双格式）。守护：多值往返 + 旧格式兼容单测 + wiremock 双 Set-Cookie 贯穿 `record → 落盘 → 回读` e2e（`tests/history_fidelity_test.rs`），折叠变异实证必红。
 - **WebSocket 桥并发上限**（§11 专项审计 S9）：`/ws/bridge` 此前无连接数上限——恶意网页可向本机端口发起连接洪泛（CSRF/DNS 重绑定场景）；现升级前并发闸门 64 上限（超限 429 + 明确错误文案，升级成功回调内计数增减零泄漏）。取证同时确认 mock 实例上限（8）与 runner 并发 Semaphore 已存在，无需补建。守护：`ws_bridge_admission` 纯函数判定表单测 + 满载 429 接线锁定测试（变异实证）。
 - **插件 stdin 凭据面首次披露告警**（§11 专项审计 S4/N-A 收口）：hook 插件的 IPC stdin 全量携带请求态（含 Authorization 头与 `@capture` 捕获变量）——信任模型内是改写请求的功能前提（契约，裁决不提供脱敏选项），但凭据离开进程边界此前零提示；现插件**首次真实 spawn** 时告警一行（每进程每插件一次，`emit_disclosure_notice_once`），隐私边界写入作者指南（plugin_and_extensibility.md §3.3）与协议档案（03 §5.3），行为锁定测试 `test_plugin_stdin_receives_full_request_state` 防契约静默变更。

@@ -337,7 +337,7 @@ mod tests {
                             capture.lock().unwrap().push(format!(
                                 "{}: {}",
                                 k.as_str(),
-                                v.to_str().unwrap_or("")
+                                String::from_utf8_lossy(v.as_bytes())
                             ));
                         }
                         Ok(resp)

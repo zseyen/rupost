@@ -67,9 +67,9 @@ pub fn format_request_snapshot_to_http(req: &crate::history::model::RequestSnaps
     let mut s = String::new();
     s.push_str(&format!("{} {}\n", req.method, req.url));
     for (k, v) in &req.headers {
-        if let Ok(val_str) = v.to_str() {
-            s.push_str(&format!("{}: {}\n", k.as_str(), val_str));
-        }
+        // lossy 还原：非 ASCII 头保真进还原文本（旧 to_str() 静默丢行）
+        let val_str = String::from_utf8_lossy(v.as_bytes());
+        s.push_str(&format!("{}: {}\n", k.as_str(), val_str));
     }
     s.push('\n');
     if let Some(ref body) = req.body {
@@ -116,6 +116,28 @@ mod tests {
     use super::*;
     use crate::history::model::RequestSnapshot;
     use reqwest::header::HeaderMap;
+
+    /// 非 ASCII 请求头保真进还原文本（wedge P0 T2）：旧 to_str() 静默丢行
+    #[test]
+    fn test_non_ascii_header_preserved_in_restore() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-note",
+            reqwest::header::HeaderValue::from_bytes("中文备注".as_bytes()).unwrap(),
+        );
+        let req = RequestSnapshot {
+            timeout: None,
+            method: "GET".to_string(),
+            url: "http://example.com/api".to_string(),
+            headers,
+            body: None,
+        };
+        let http_text = format_request_snapshot_to_http(&req);
+        assert!(
+            http_text.contains("x-note: 中文备注"),
+            "non-ASCII header must survive restore: {http_text}"
+        );
+    }
 
     #[test]
     fn test_format_url_host_and_path() {

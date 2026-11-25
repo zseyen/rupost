@@ -481,9 +481,10 @@ impl ReplayExecutor {
     fn restore_request(entry: &SnapshotEntry, target_url: &str) -> Result<Request> {
         let mut req = Request::new(&entry.request.method, target_url)?;
         for (name, val) in &entry.request.headers {
-            if let Ok(val_str) = val.to_str() {
-                req = req.with_header(name.as_str(), val_str)?;
-            }
+            // lossy 还原：非 ASCII（含 obs-text）值保真重建——旧 to_str() 过滤使
+            // 快照中的非 ASCII 请求头静默缺席，重放与录制不一致（wedge P0 T2）
+            let val_str = String::from_utf8_lossy(val.as_bytes()).into_owned();
+            req = req.with_header(name.as_str(), &val_str)?;
         }
         if let Some(body_str) = &entry.request.body {
             req = req.with_body(body_str);
@@ -664,6 +665,41 @@ fn short_value(v: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 非 ASCII 请求头从快照保真还原（wedge P0 T2）：旧 to_str() 过滤使该头
+    /// 静默缺席、重放与录制不一致。变异实证：还原 to_str() 过滤本测试必红。
+    #[test]
+    fn test_restore_request_preserves_non_ascii_header() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "x-note",
+            reqwest::header::HeaderValue::from_bytes("中文备注".as_bytes()).unwrap(),
+        );
+        let entry = SnapshotEntry::new_success(
+            "e1".to_string(),
+            crate::history::model::RequestSnapshot {
+                timeout: None,
+                method: "GET".to_string(),
+                url: "http://origin/x".to_string(),
+                headers,
+                body: None,
+            },
+            crate::history::model::ResponseSnapshot {
+                status: 200,
+                headers: reqwest::header::HeaderMap::new(),
+                body: "ok".to_string(),
+                body_truncated: Some(false),
+            },
+        );
+        let req = ReplayExecutor::restore_request(&entry, "http://127.0.0.1:1/x")
+            .expect("restore must succeed");
+        let restored = req.headers.get("x-note").expect("header must survive");
+        assert_eq!(
+            String::from_utf8_lossy(restored.as_bytes()),
+            "中文备注",
+            "non-ASCII header value must be lossy-preserved"
+        );
+    }
 
     fn sample_entry(request_number: usize) -> ReplayEntryResult {
         ReplayEntryResult {

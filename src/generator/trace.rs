@@ -48,13 +48,13 @@ fn upstream_values(entry: &HistoryEntry, entry_idx: usize, out: &mut Vec<(String
         collect_body_leaves(&json, "", entry_idx, out);
     }
     for (name, value) in entry.response.headers.iter() {
-        if let Ok(v) = value.to_str() {
-            out.push((
-                format!("header.{}", name.as_str()),
-                v.to_string(),
-                entry_idx,
-            ));
-        }
+        // lossy 收集：非 ASCII 证据值保真进溯源（旧 to_str() 过滤使该值不被
+        // 模板化、原样硬编码进生成用例）
+        out.push((
+            format!("header.{}", name.as_str()),
+            String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            entry_idx,
+        ));
     }
 }
 
@@ -165,8 +165,8 @@ pub fn build_trace_plan_with_policy(
     for entry in entries {
         for (name, value) in entry.response.headers.iter() {
             if name.as_str().eq_ignore_ascii_case("set-cookie")
-                && let Ok(v) = value.to_str()
-                && let Some((cookie_name, _)) = v.split_once('=')
+                && let Some((cookie_name, _)) =
+                    String::from_utf8_lossy(value.as_bytes()).split_once('=')
             {
                 let trimmed = cookie_name.trim().to_string();
                 if !trimmed.is_empty() && !plan.upstream_cookie_names.contains(&trimmed) {
@@ -185,9 +185,7 @@ pub fn build_trace_plan_with_policy(
             if name.as_str().eq_ignore_ascii_case("cookie") {
                 continue;
             }
-            if let Ok(v) = value.to_str() {
-                candidates.push(v.to_string());
-            }
+            candidates.push(String::from_utf8_lossy(value.as_bytes()).into_owned());
         }
         // URL query 值也进候选（评审 F1：token 在 query 的 API 形态）；
         // 敏感键值跳过——凭据模板化管线负责（管线序：敏感键凭据 > T2）
@@ -238,6 +236,24 @@ mod tests {
     use super::*;
     use crate::history::model::{RequestSnapshot, ResponseMeta};
     use reqwest::header::HeaderMap;
+
+    /// 非 ASCII 响应头值进溯源证据（wedge P0 T2）：旧 to_str() 过滤使该值不被
+    /// 模板化、原样硬编码进生成用例
+    #[test]
+    fn test_upstream_values_preserves_non_ascii_header() {
+        let mut entry = entry("GET", "http://up/api", &[], None, 200, &[], Some("{}"));
+        entry.response.headers.append(
+            "x-note",
+            reqwest::header::HeaderValue::from_bytes("机密值".as_bytes()).unwrap(),
+        );
+        let mut out = Vec::new();
+        upstream_values(&entry, 0, &mut out);
+        assert!(
+            out.iter()
+                .any(|(k, v, _)| k == "header.x-note" && v == "机密值"),
+            "non-ASCII header evidence must be collected: {out:?}"
+        );
+    }
 
     fn entry(
         method: &str,

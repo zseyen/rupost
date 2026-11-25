@@ -48,6 +48,20 @@ enum MockFileConfig {
     Snapshots(Vec<SnapshotEntry>),
 }
 
+/// 快照来源变体的响应头收集（回放给被测端的 mock 响应头）。
+/// lossy 收集：非 ASCII（含 obs-text）值保真——旧 `to_str()` 过滤静默丢弃，
+/// mock 回放的响应头与定义分叉（wedge P0 T2）。
+fn snapshot_response_headers(headers: &reqwest::header::HeaderMap) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for (name, val) in headers {
+        map.insert(
+            name.to_string(),
+            String::from_utf8_lossy(val.as_bytes()).into_owned(),
+        );
+    }
+    map
+}
+
 /// 解析 mock 配置文件/文档，并启动 Mock 服务器
 pub fn build_mock_matcher(file_path: &str) -> Result<(TrieRouteMatcher, usize)> {
     let is_doc = is_live_doc(file_path);
@@ -118,12 +132,7 @@ pub fn build_mock_matcher(file_path: &str) -> Result<(TrieRouteMatcher, usize)> 
                     None
                 };
 
-                let mut headers = HashMap::new();
-                for (name, val) in &resp.headers {
-                    if let Ok(val_str) = val.to_str() {
-                        headers.insert(name.to_string(), val_str.to_string());
-                    }
-                }
+                let headers = snapshot_response_headers(&resp.headers);
 
                 let variant = MockVariant {
                     condition,
@@ -173,6 +182,18 @@ pub async fn run_server_from_file(file_path: &str, port: u16, enable_cors: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 非 ASCII 响应头进快照变体（wedge P0 T2）：mock 回放头与定义一致
+    #[test]
+    fn test_snapshot_response_headers_preserves_non_ascii() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "x-note",
+            reqwest::header::HeaderValue::from_bytes("中文备注".as_bytes()).unwrap(),
+        );
+        let out = snapshot_response_headers(&headers);
+        assert_eq!(out.get("x-note").map(String::as_str), Some("中文备注"));
+    }
 
     #[tokio::test]
     async fn test_run_server_invalid_file() {

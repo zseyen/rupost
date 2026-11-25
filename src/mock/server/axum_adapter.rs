@@ -251,12 +251,7 @@ async fn handle_mock_request(State(state): State<MockServerState>, req: Request)
         .into_owned()
         .collect();
 
-    let mut headers = HashMap::new();
-    for (name, value) in req.headers() {
-        if let Ok(val_str) = value.to_str() {
-            headers.insert(name.to_string(), val_str.to_string());
-        }
-    }
+    let headers = collect_eval_headers(req.headers());
 
     let body_bytes = match to_bytes(req.into_body(), 10 * 1024 * 1024).await {
         Ok(b) => b,
@@ -355,6 +350,21 @@ fn not_found_response(method: &str, path: &str) -> Response {
     (StatusCode::NOT_FOUND, axum::Json(payload)).into_response()
 }
 
+/// 请求头求值上下文收集（`@mock-when` Header 条件的匹配输入）。
+/// lossy 收集：非 ASCII（含 obs-text）值保真进上下文——旧 `to_str()` 过滤使
+/// 带非 ASCII 头值的条件变体永远无法命中、静默落默认变体（wedge P0 T2）。
+/// 注：同名多值头在 HashMap 中按名覆盖（条件匹配按单值语义），仅值保真是目标。
+fn collect_eval_headers(headers: &HeaderMap) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for (name, value) in headers {
+        map.insert(
+            name.to_string(),
+            String::from_utf8_lossy(value.as_bytes()).into_owned(),
+        );
+    }
+    map
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +372,22 @@ mod tests {
     use crate::mock::variant::MockVariant;
     use reqwest::Client;
     use tokio::sync::{mpsc, oneshot};
+
+    /// 非 ASCII 请求头进入求值上下文（wedge P0 T2）：条件变体的匹配输入
+    /// 不得静默丢值
+    #[test]
+    fn test_collect_eval_headers_preserves_non_ascii() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-note",
+            HeaderValue::from_bytes("华东区".as_bytes()).unwrap(),
+        );
+        headers.insert("x-plain", HeaderValue::from_static("plain"));
+
+        let ctx = collect_eval_headers(&headers);
+        assert_eq!(ctx.get("x-note").map(String::as_str), Some("华东区"));
+        assert_eq!(ctx.get("x-plain").map(String::as_str), Some("plain"));
+    }
 
     #[test]
     fn test_split_sse_frames_preserves_multiline_events() {

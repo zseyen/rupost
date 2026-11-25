@@ -794,3 +794,40 @@ test('startManagedMockServer & stopManagedMockServer manage live mock instances'
   await app.stopManagedMockServer('m1');
   assert.doesNotMatch(pageView.innerHTML, /\[LIVE :9001\]/);
 });
+
+// wedge P0 复审修复：历史详情 Headers 页签按后端 Vec<{key,value}> 形态渲染
+// （此前按 object 读取，数组被 Object.keys 变索引、值列渲染成 [object Object]）
+test('renderHeadersTab renders backend array shape with multi-value pairs', () => {
+  const app = require('../../src/web/assets/app.js');
+  const container = { innerHTML: '' };
+  app.renderHeadersTab(
+    {
+      response_headers: [
+        { key: 'set-cookie', value: 'session_id=abc; HttpOnly' },
+        { key: 'set-cookie', value: 'csrf_token=xyz; Secure' },
+        { key: 'x-note', value: '中文备注' },
+      ],
+    },
+    container
+  );
+  assert.match(container.innerHTML, /session_id=abc; HttpOnly/);
+  assert.match(container.innerHTML, /csrf_token=xyz; Secure/);
+  assert.match(container.innerHTML, /中文备注/);
+  assert.match(container.innerHTML, /class="header-name">set-cookie</);
+  assert.doesNotMatch(container.innerHTML, /\[object Object\]/);
+});
+
+test('renderHeadersTab shows empty hint for empty array', () => {
+  const app = require('../../src/web/assets/app.js');
+  const container = { innerHTML: '' };
+  app.renderHeadersTab({ response_headers: [] }, container);
+  assert.match(container.innerHTML, /No response headers captured/);
+});
+
+test('renderHeadersTab accepts legacy object shape defensively', () => {
+  const app = require('../../src/web/assets/app.js');
+  const container = { innerHTML: '' };
+  app.renderHeadersTab({ response_headers: { 'x-a': '1' } }, container);
+  assert.match(container.innerHTML, /x-a/);
+  assert.match(container.innerHTML, />1</);
+});

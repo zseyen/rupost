@@ -784,15 +784,20 @@ function renderBodyTab(d, container) {
 }
 
 function renderHeadersTab(d, container) {
-  const headers = d.response_headers || {};
-  const keys = Object.keys(headers);
-  if (keys.length === 0) {
+  // 后端 HistoryDetailDto.response_headers = Vec<{key,value}>（同名多值保序保留）；
+  // 兼容旧 object 形态防御性归一。此前按 object 读取，数组被 Object.keys 变成
+  // 索引 "0","1"…、值列渲染成 [object Object]。
+  const raw = d.response_headers || [];
+  const rows = Array.isArray(raw)
+    ? raw
+    : Object.entries(raw).map(([key, value]) => ({ key, value }));
+  if (rows.length === 0) {
     container.innerHTML = '<div class="empty-hint"><div class="empty-text">No response headers captured.</div></div>';
     return;
   }
   let html = '<table class="headers-table"><thead><tr><th>Header</th><th>Value</th></tr></thead><tbody>';
-  keys.forEach(k => {
-    html += `<tr><td class="header-name">${escapeHtml(k)}</td><td class="header-value">${escapeHtml(headers[k])}</td></tr>`;
+  rows.forEach(({ key, value }) => {
+    html += `<tr><td class="header-name">${escapeHtml(key)}</td><td class="header-value">${escapeHtml(value)}</td></tr>`;
   });
   html += '</tbody></table>';
   container.innerHTML = html;
@@ -2212,6 +2217,7 @@ if (typeof module !== 'undefined' && module.exports) {
     applyTheme,
     toggleTheme,
     toggleDir,
+    renderHeadersTab,
     renderFileList,
     filterFiles,
     isMarkdownFile,

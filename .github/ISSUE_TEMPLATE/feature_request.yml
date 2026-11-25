@@ -1,0 +1,33 @@
+name: Feature Request
+description: 提议新能力
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RuPost 当前聚焦两件核心能力：**活文档验收**（markdown 文档 + 契约漂移门禁）
+        与**失败复现**（复现包/重放/归因）。新特性立项先回答楔子判据；
+        答不出量化贡献的转换类/生态类需求，推荐以**命令插件**形态实现
+        （见 doc/architecture/features/plugin_and_extensibility.md），欢迎 PR 收录到社区索引。
+  - type: dropdown
+    id: wedge
+    attributes:
+      label: 该能力强化哪件核心能力？
+      options:
+        - 活文档验收（W1：文档编写/审阅/契约漂移）
+        - 失败复现（W2：复现包/重放/归因）
+        - 都不是——建议走命令插件形态
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 用户场景
+      description: 你（或你的团队）在什么场景下需要它？没有它会怎样？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的用法草案
+      placeholder: 命令行/文档语法草案

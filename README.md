@@ -27,7 +27,14 @@ RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时
 
 ### 1. 安装
 
-确保本机已安装 Rust 工具链（`rustc` / `cargo`），在仓库根目录执行：
+**方式 A：二进制安装（推荐，v0.5.0 起）**——从 [Releases](https://github.com/zsyzzx/rupost/releases) 下载对应平台产物（含 `.sha256` 校验），或用安装脚本（下载 + SHA256 强校验，失败拒装）：
+
+```bash
+sh <(curl -fsSL https://raw.githubusercontent.com/zsyzzx/rupost/main/install.sh)
+# 离线 / 自证：下载产物后 RUPOST_INSTALL_LOCAL=/path/to/dist sh install.sh -v <ver>
+```
+
+**方式 B：源码安装**——确保本机已安装 Rust 工具链（`rustc` / `cargo`），在仓库根目录执行：
 
 ```bash
 # 安装到 ~/.cargo/bin（推荐）

@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-25
+
+### Added
+
+- **发布基建（wedge P3）**：`install.sh`（平台探测 + **SHA256 强校验失败拒装** + `RUPOST_INSTALL_LOCAL` 离线/自证模式，正反双测真机实证）；release.yml 增补 `x86_64-unknown-linux-musl` 静态目标（musl-tools，Docker scratch 场景）；`SECURITY.md`（§11 威胁模型对外窗口：本地单用户 + 网页攻击者边界、数据面纪律、Windows experimental 已知限制、Security Advisory 报告通道）；issue 模板两件（bug 强制 `--version`/复现命令/`--report json` 附件；feature 首问楔子判据并分流命令插件形态，blank issues 关闭）。
+- **Dogfood 自证 showcase（wedge P2）**：`examples/showcase/` 四件套——①`httpbingo.md` 真实公共 API 活文档（6 请求：回显/头透传/JSON 往返/非标准状态码契约/捕获链，含 httpbingo 头值数组形态的 JSONPath 索引写法示范）；②`httpbingo_failure_demo.md` **故意漂移文档**（断言 418）演示第二支柱——`--incident-out` 产出 manifest/report/snapshot 三工件、exit 1 由断言决定；③`github_api.md` 公共契约面哨兵（rust-lang/rust 元数据，未鉴权低频）；④`run_showcase.sh` 一键自证脚本（本地双跑全绿）。nightly.yml 新增 `showcase-dogfood` 自托管 job（continue-on-error）——"RuPost 用自己的活文档测真实 API"常态化，W1 活文档验收支柱首份真实证据链闭合。README 首页改 wedge 叙事（定位一句话 + 两件核心能力 + showcase 实况链接，三模形态降为支撑章节）。
+
 ### Fixed
 
 - **非 ASCII 头值 6 文件 8 处消费点 lossy 收口**（wedge P0 T2）：`HeaderValue::to_str()` 仅接受可见 ASCII——过滤使中文等非 ASCII 头值在 8 个消费点静默丢失：mock 条件变体匹配输入（带非 ASCII 头值的变体永不命中、静默落默认）、快照重放请求还原（重放与录制不一致 → 假失败）、generate 溯源证据（值不被模板化、原样硬编码）与 mock 快照变体响应头（回放与定义分叉）、TUI 历史还原（丢行）。现全部统一 `from_utf8_lossy`（与序列化层/importer 先例同语义）。守护：axum 求值上下文 / mock 变体响应头 / restore_request / trace 证据 / TUI 还原 5 处单测，`restore_request` 丢弃臂变异实证必红。

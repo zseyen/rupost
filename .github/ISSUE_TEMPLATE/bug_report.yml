@@ -1,0 +1,42 @@
+name: Bug Report
+description: 报告 RuPost 的行为缺陷
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。填写以下信息可以让问题一次定位——特别欢迎直接附上
+        `--report json` 的输出（机器可读且已脱敏，可直接用于归因）。
+  - type: input
+    id: version
+    attributes:
+      label: RuPost 版本
+      description: `rupost --version` 的输出
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤 / 命令
+      placeholder: |
+        rupost t api.http --report json
+    validations:
+      required: true
+  - type: textarea
+    id: report-json
+    attributes:
+      label: `--report json` 输出（如有）
+      description: 已脱敏的机器可读报告；失败复现可用 --incident-out 附复现包
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为 vs 实际行为
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      placeholder: macOS 15 arm64 / ubuntu 24.04（CI）
+    validations:
+      required: true

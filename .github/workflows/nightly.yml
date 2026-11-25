@@ -33,3 +33,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: examples run_all (唯一真实 TLS 探针, 17 场景)
         run: bash examples/run_all.sh
+
+  # wedge P2 dogfood 自证：RuPost 用自己的活文档测真实 API（W1 证据链）
+  showcase-dogfood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true # 真实外网（httpbingo.org / api.github.com）
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build
+      - name: showcase living docs against real APIs + incident bundle demo
+        run: bash examples/showcase/run_showcase.sh

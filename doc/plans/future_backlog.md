@@ -154,6 +154,8 @@
 ## 📌 2026-11-23 文档治理回收登记（第二批：来源 active/ 10 篇复审萃取，结论存档见 [executed_plans_digest §9](../architecture/executed_plans_digest.md)，原文见 git 历史）
 
 ### G. 功能设想（有完整设计存档，排期时取回 git 原文）
+
+> **⚠️ 档位权威变更（2026-11-25）**：本节全部条目的"核心排期"意义已废止——逐项档位裁决（C2 安全评审 / C3 维持区 defer / C4 社区承接）以 [2026-11-25-wedge-first-refocus.md](2026-11-25-wedge-first-refocus.md) §3 重分档表为准。核心只做该方案 §4 的 P0-P3。
 *   **`$body` 上下文注入 + URL→Body→Headers 求值序**（Milestones 1-3 M2 核心，全场景 roadmap 画像 4 同源）：现行求值序 URL→Headers→Body 且无 `$body` 注入，**移动端加签场景 `{{$hmac_sha256(secret, ts + body)}}` 在 Header 中实质不可表达**——M2 带体加签业务目标未闭合，本批最高价值单项。
 *   **变量解析器 M2 残卷**（同文档）：递归平衡词法扫描器 `substitute_balanced`（嵌套 `{{a{{b}}}}`、深度 10 上限）、`\{{` 转义、单请求时钟冻结（同请求多次 `{{$timestamp_ms}}` 应相等）。
 *   **HarImporter / PostmanImporter 真实解析器**（Web 工作台两份文档重复承诺）：`src/importer/mod.rs` 已留 ImportFormat 枚举与嗅探位，现落入 Raw 回退警告分支；原文含强类型 HAR 模型、伪头过滤、Postman 递归 max_depth=32 防爆栈设计。

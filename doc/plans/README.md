@@ -10,8 +10,9 @@
 
 ## 1. 核心长青规划事实来源 (Single Source of Truth)
 
-在日常开发与迭代中，所有开发者与智能体仅需聚焦以下两个唯一事实来源文件：
+在日常开发与迭代中，所有开发者与智能体仅需聚焦以下事实来源文件：
 
+*   🧭 **[2026-11-25-wedge-first-refocus.md](2026-11-25-wedge-first-refocus.md)**：**现行战略与开发重心唯一事实源**（wedge 定义 / 开发面四档 / backlog 档位权威 / P0-P3 执行路线 / 反悔条款）。
 *   🎯 **[progress_summary.md](progress_summary.md)**：**项目唯一的当前开发进度事实来源**。记录已完成阶段、在仓代码映射与测试用例验证。
 *   📋 **[future_backlog.md](future_backlog.md)**：**统一未来待办需求池**。记录已收录但暂未排期的技术债务与前瞻特性（P1 / P2 / P3 / Won't Do）。
 *   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。

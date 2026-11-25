@@ -22,11 +22,14 @@
 │   ├── auth.http          │ Content-Type: json         │ {                            │
 │   └── order.http         │                            │   "code": 0,                 │
 │                          │ {                          │   "data": { "id": 1001 }     │
-│ [Space] 运行选中文件       │   "name": "Alice"          │ }                            │
+│ [r] 运行选中文件          │   "name": "Alice"          │ }                            │
 │ [Enter] 打开载入编辑器     │ }                          │                              │
 └──────────────────────────┴────────────────────────────┴──────────────────────────────┘
- [Tab] 切换聚焦面板 │ [r] 运行请求 │ [/] 搜索树 │ [Esc] 返回主控 │ [q] 退出
+ [Tab] 切换聚焦面板 │ [Ctrl+R] 运行请求 │ [/] 过滤/搜索 │ [Esc] 返回主控 │ [q] 退出
 ```
+
+> 全量键位以 [`doc/tui/keybindings.md`](../../tui/keybindings.md) 为准（由
+> `src/tui/keys.rs` 注册表生成并双向锁定；应用内 `?` 帮助面板同源）。
 
 ---
 
@@ -107,10 +110,11 @@ flowchart TD
 
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
-本档案完全吸收并承接了以下历史文档的核心内容与推演细节：
+本档案完全吸收并承接了以下历史文档的核心内容与推演细节
+（标注 `(doc/tui)` 的原文已于 2026-11-19 治理删除，取回见 git 历史）：
 - [`design_overview.md` (doc/tui)](../legacy_research/tui/design_overview.md)：RuPost TUI 界面设计方案。
 - [`implementation_plan.md` (doc/tui)](../legacy_research/tui/implementation_plan.md)：TUI 实施方案与里程碑分解。
-- [`keybindings.md` (doc/tui)](../legacy_research/tui/keybindings.md)：全量按键参考手册。
+- [`keybindings.md` (doc/tui)](../../tui/keybindings.md)：全量按键参考手册（`src/tui/keys.rs` 注册表生成，双向守护锁定）。
 - [`technical_architecture.md` (doc/tui)](../legacy_research/tui/technical_architecture.md)：TUI 技术结构与架构说明。
 - [`usage_and_testing.md` (doc/tui)](../legacy_research/tui/usage_and_testing.md)：TUI 模式使用与测试指南。
 - `2026-10-18-tui-design-v3.md`：TUI V3 架构演进 PRD。

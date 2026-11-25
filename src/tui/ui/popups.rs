@@ -39,66 +39,54 @@ pub(crate) fn centered_rect_exact(width: u16, height: u16, screen: Rect) -> Rect
     )
 }
 
-/// 渲染全局快捷键帮助面板
+/// 渲染全局快捷键帮助面板（内容 = `tui::keys::REGISTRY` 单一事实来源）
 pub(crate) fn render_help(frame: &mut Frame, screen_size: Rect, t: &Theme) {
-    let help_text = vec![
+    use crate::tui::keys::{HELP_SCOPES, REGISTRY, Tone};
+
+    let tone_fg = |tone: Tone| match tone {
+        Tone::Accent => t.accent,
+        Tone::Info => t.info,
+        Tone::Ok => t.ok,
+    };
+
+    let mut help_text = vec![
         Line::from(Span::styled(
             " RuPost TUI Shortcuts Reference ",
             Style::default().add_modifier(Modifier::BOLD).fg(t.accent),
         )),
         Line::from(""),
-        Line::from(vec![
-            Span::styled("  Tab        ", Style::default().fg(t.info)),
-            Span::raw(" Switch active panels (Files -> Editor -> Response)"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Left/Right ", Style::default().fg(t.info)),
-            Span::raw(" Switch Sidebar sub-tabs (Files <-> History)"),
-        ]),
-        Line::from(vec![
-            Span::styled("  p          ", Style::default().fg(t.info)),
-            Span::raw(" Toggle display full file path in Files tab"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Ctrl+Enter ", Style::default().fg(t.info)),
-            Span::raw(" Send current HTTP request"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Ctrl+R     ", Style::default().fg(t.info)),
-            Span::raw(" Send current HTTP request (Backup key)"),
-        ]),
-        Line::from(vec![
-            Span::styled("  Enter      ", Style::default().fg(t.info)),
-            Span::raw(" In History tab, restore request to Preview"),
-        ]),
-        Line::from(vec![
-            Span::styled("  /          ", Style::default().fg(t.info)),
-            Span::raw(" Filter files (live, Esc clears)"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ,          ", Style::default().fg(t.accent)),
-            Span::raw(" Toggle dark/light theme"),
-        ]),
-        Line::from(vec![
-            Span::styled("  ?          ", Style::default().fg(t.info)),
-            Span::raw(" Toggle this help panel"),
-        ]),
-        Line::from(vec![
-            Span::styled("  q          ", Style::default().fg(t.info)),
-            Span::raw(" Safe exit TUI mode"),
-        ]),
-        Line::from(""),
-        Line::from(Span::styled(
-            "  * History Storage: ~/.rupost/history.jsonl",
-            Style::default().fg(t.dim),
-        )),
-        Line::from(Span::styled(
-            "  * Run `rupost history show <Short ID>` in terminal to view details.",
-            Style::default().fg(t.dim),
-        )),
     ];
+    for (scope, title) in HELP_SCOPES {
+        help_text.push(Line::from(Span::styled(
+            format!(" * {title}"),
+            Style::default().add_modifier(Modifier::BOLD).fg(t.dim),
+        )));
+        for b in REGISTRY.iter().filter(|b| b.scope == *scope) {
+            help_text.push(Line::from(vec![
+                Span::styled(
+                    format!("   {:<20}", b.key),
+                    Style::default().fg(tone_fg(b.tone)),
+                ),
+                Span::raw(b.action),
+            ]));
+        }
+        help_text.push(Line::from(""));
+    }
+    help_text.push(Line::from(Span::styled(
+        "  * History Storage: ~/.rupost/history.jsonl",
+        Style::default().fg(t.dim),
+    )));
+    help_text.push(Line::from(Span::styled(
+        "  * Run `rupost history show <Short ID>` in terminal to view details.",
+        Style::default().fg(t.dim),
+    )));
 
-    let area = centered_rect_exact(74, 16, screen_size);
+    // 高度随注册表内容自适应，小屏钳制（冒烟矩阵含 35x5 边界）
+    let content_rows = help_text.len() as u16;
+    let height = (content_rows + 2)
+        .min(screen_size.height.saturating_sub(2))
+        .max(5);
+    let area = centered_rect_exact(74, height, screen_size);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(t.accent));

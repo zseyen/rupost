@@ -46,128 +46,33 @@ pub(crate) fn render(frame: &mut Frame, area: Rect, state: &AppState) {
     }
 
     // 根据当前活跃面板及侧边栏 Tab 呈现上下文敏捷按键映射
-    spans.extend(match state.active_panel {
+    // （键位/label = `tui::keys::status_hints` 注册表子集，与帮助面板/手册同源）
+    use crate::tui::keys::{StatusPanel, Tone, status_hints};
+
+    let panel = match state.active_panel {
         Panel::Files => match state.active_sidebar_tab {
-            SidebarTab::Files => vec![
-                Span::styled(
-                    " q ",
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Quit │ "),
-                Span::styled(
-                    " ? ",
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Help │ "),
-                Span::styled(
-                    " Tab ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Focus Editor │ "),
-                Span::styled(
-                    " h/l (←/→) ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Switch Tab │ "),
-                Span::styled(
-                    " j/k (↑/↓) / Click ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Select │ "),
-                Span::styled(
-                    " Enter ",
-                    Style::default().fg(t.ok).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Edit File │ "),
-                Span::styled(
-                    " p ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Toggle Path"),
-            ],
-            SidebarTab::History => vec![
-                Span::styled(
-                    " q ",
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Quit │ "),
-                Span::styled(
-                    " ? ",
-                    Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Help │ "),
-                Span::styled(
-                    " Tab ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Focus Editor │ "),
-                Span::styled(
-                    " h/l (←/→) ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Switch Tab │ "),
-                Span::styled(
-                    " j/k (↑/↓) / Click ",
-                    Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Select │ "),
-                Span::styled(
-                    " Enter ",
-                    Style::default().fg(t.ok).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("Load History"),
-            ],
+            SidebarTab::Files => StatusPanel::Files,
+            SidebarTab::History => StatusPanel::History,
         },
-        Panel::Editor => vec![
-            Span::styled(
-                " q ",
-                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Quit │ "),
-            Span::styled(
-                " ? ",
-                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Help │ "),
-            Span::styled(
-                " Tab ",
-                Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Focus Response │ "),
-            Span::styled(
-                " Ctrl+Enter / Ctrl+R ",
-                Style::default().fg(t.ok).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Run Request │ "),
-            Span::styled(
-                " Ctrl+S ",
-                Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Save"),
-        ],
-        Panel::Response => vec![
-            Span::styled(
-                " q ",
-                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Quit │ "),
-            Span::styled(
-                " ? ",
-                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Help │ "),
-            Span::styled(
-                " Tab ",
-                Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Focus Sidebar │ "),
-            Span::styled(
-                " j/k (↑/↓) ",
-                Style::default().fg(t.info).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Scroll Response"),
-        ],
-    });
+        Panel::Editor => StatusPanel::Editor,
+        Panel::Response => StatusPanel::Response,
+    };
+    let tone_fg = |tone: Tone, style: Style| match tone {
+        Tone::Accent => style.fg(t.accent),
+        Tone::Info => style.fg(t.info),
+        Tone::Ok => style.fg(t.ok),
+    };
+    let hints = status_hints(panel);
+    for (i, hint) in hints.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("\u{2502} "));
+        }
+        spans.push(Span::styled(
+            format!(" {} ", hint.key),
+            tone_fg(hint.tone, Style::default().add_modifier(Modifier::BOLD)),
+        ));
+        spans.push(Span::raw(format!("{} ", hint.label)));
+    }
 
     let paragraph = Paragraph::new(Line::from(spans)).style(style);
     frame.render_widget(paragraph, area);

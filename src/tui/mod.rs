@@ -3,6 +3,7 @@ pub mod event;
 pub mod files;
 pub mod handlers;
 pub mod integrations;
+pub mod keys;
 pub mod ports;
 pub mod state;
 pub mod theme;

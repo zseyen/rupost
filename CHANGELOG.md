@@ -43,6 +43,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Added
 
+- **TUI 键位注册表 SSOT**（wedge P1）：键位知识此前散落三处且各自漂移（帮助面板仅 10 键、缺全部 18+ 增量键；状态栏提示不全；`doc/tui/keybindings.md` 曾整份丢失且 `tui_architecture.md` 键位图失实宣称 `[Space]` 运行）——现 `src/tui/keys.rs` 单一注册表（36 项，含 scope/action/tone）供三处同源消费：帮助面板（`?`，高度随内容自适应）、状态栏面板提示（Files/History 补 New/Filter/Run/Generate 缺失键）、键位手册（重建并注册表对齐）。三重守护：状态栏引用键必须在册 / 手册与注册表双向同步（`test_doc_syncs_with_registry`）/ **handlers 路由键字面量扫描棘轮**（新增键不注册即红，`test_ratchet_every_routed_key_is_registered`）；摘除一条注册行 → 三守护全红变异实证。
 - **统一基础服务、配置体系与凭据安全（Wave 0–3）**：
   - `WarningSink` 诊断告警总线（`StderrWarningSink` / `BufferedWarningSink`），收敛 `executor_factory`、`suite_setup`、`variable/config`、`security/redact`、`executor_plugin` 裸 `eprintln!`，`TestExecutor` 正式挂载 `Arc<dyn WarningSink>`（Web/TUI 通过 `build_interactive_executor_with_options_and_arc_sink` 接入缓冲告警）；
   - `ProcessGroupGuard` 跨平台进程组强杀与取消原语（合并 `plugin/driver.rs` 与 `runner/on_failure.rs`）；

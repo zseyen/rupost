@@ -1,0 +1,35 @@
+# 夜间窗口：全量回归 + 真实网络探针（wedge P0 T3）
+#
+# 背景：run_all.sh 是全仓唯一的真实 TLS 探针（2026-10-29 事故：551 测试全绿但
+# HTTPS 静默失效数周，wiremock 的本地 http 结构性无法捕获）——本 job 将其常态化。
+# 外网依赖（httpbingo.org）允许红：continue-on-error，红时人工归因，不阻塞主干。
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 21 * * *" # UTC 21:00（北京时间 05:00）
+  workflow_dispatch:
+
+jobs:
+  verify-features:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: workspace tests
+        run: cargo test --workspace --quiet
+      - name: verify_features (15 步核心特性冒烟)
+        run: bash tests/verify_features.sh
+
+  examples-real-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true # 外网探针：失败需人工归因，不阻塞
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: examples run_all (唯一真实 TLS 探针, 17 场景)
+        run: bash examples/run_all.sh

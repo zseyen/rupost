@@ -4,16 +4,24 @@ All notable changes to RuPost are documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/); versioning follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-## [0.5.0] - 2026-11-25
+## [0.5.0] - 2026-11-30
 
 ### Added
 
 - **发布基建（wedge P3）**：`install.sh`（平台探测 + **SHA256 强校验失败拒装** + `RUPOST_INSTALL_LOCAL` 离线/自证模式，正反双测真机实证）；release.yml 增补 `x86_64-unknown-linux-musl` 静态目标（musl-tools，Docker scratch 场景）；`SECURITY.md`（§11 威胁模型对外窗口：本地单用户 + 网页攻击者边界、数据面纪律、Windows experimental 已知限制、Security Advisory 报告通道）；issue 模板两件（bug 强制 `--version`/复现命令/`--report json` 附件；feature 首问楔子判据并分流命令插件形态，blank issues 关闭）。
 - **Dogfood 自证 showcase（wedge P2）**：`examples/showcase/` 四件套——①`httpbingo.md` 真实公共 API 活文档（6 请求：回显/头透传/JSON 往返/非标准状态码契约/捕获链，含 httpbingo 头值数组形态的 JSONPath 索引写法示范）；②`httpbingo_failure_demo.md` **故意漂移文档**（断言 418）演示第二支柱——`--incident-out` 产出 manifest/report/snapshot 三工件、exit 1 由断言决定；③`github_api.md` 公共契约面哨兵（rust-lang/rust 元数据，未鉴权低频）；④`run_showcase.sh` 一键自证脚本（本地双跑全绿）。nightly.yml 新增 `showcase-dogfood` 自托管 job（continue-on-error）——"RuPost 用自己的活文档测真实 API"常态化，W1 活文档验收支柱首份真实证据链闭合。README 首页改 wedge 叙事（定位一句话 + 两件核心能力 + showcase 实况链接，三模形态降为支撑章节）。
 
+- **契约漂移门禁 `--contract-strict`**（gate-closure PRD R2）：漂移（缺失/由通过转为失败）非零 → 整体判失败 exit 1，**红时基线保留不吸收漂移**；clap `requires --contract-baseline`（漏传旗标自身 exit 2）；本次摘要为空（宕机全错运行）不误伤、基线不侵蚀。守护：strict 矩阵（拦截/放行/误伤三场景）+ 摘除门禁变异实证。
+- **Web 套件逐条断言明细**（gate-closure PRD R3，走查 F3）：`SuiteItemResult.assertions` 复用 CLI 报告脱敏 DTO——web 批量排障免跳 history 详情即可定位失败断言；空数组不序列化，web API 为内部接口（无跨版本 DTO 兼容承诺）。
+
+### Changed
+
+- **契约基线 id 优先 `@name`**（gate-closure PRD R1，走查 F1）：条目 id 由 `路径#L行号` 改为 `路径@名称`——文档加行/挪动不再产生全量 id 漂移噪音（strict 门禁的硬前置）；无 name 退化行号、再退化序号。**升级注意**：已提交的旧基线一次性全量漂移，升级后首跑重生成基线即可。
+
 ### Fixed
+
+- **Web 单块运行响应头保真**（wedge P0 同类查漏）：`/api/v1/run/block` 的 `response_headers` 此前经 `HashMap` 构建——同名多值 Header（如双 `Set-Cookie`）折叠只剩末值，且 `to_str().unwrap_or("")` 使非 ASCII 值静默变空串；现改 `Vec<HttpHeaderDto>` pairs 保序 + `from_utf8_lossy` 读回（与 HistoryDetailDto 同构，前端 `renderHeadersTab` 双形态归一兼容）。守护：多值 + 非 ASCII 表驱动单测；fitness 棘轮新增头值保真四层（丢值两形态硬零 + `.to_str().ok()` 逐文件清单锁 + 折叠类锁存量），扫描域含 workspace 子仓。
+- **WebSocket 握手头非 ASCII 不再静默跳过**（wedge P0 同类查漏）：`ws_runner` 此前以 `if let Ok(to_str)` 过滤握手请求头——含非 ASCII 值的头整行丢失，握手请求与文档定义不一致；现统一 `from_utf8_lossy`（提取 `collect_ws_handshake_headers` 纯函数）。守护：lossy + 多值保序单测。
 
 - **非 ASCII 头值 6 文件 8 处消费点 lossy 收口**（wedge P0 T2）：`HeaderValue::to_str()` 仅接受可见 ASCII——过滤使中文等非 ASCII 头值在 8 个消费点静默丢失：mock 条件变体匹配输入（带非 ASCII 头值的变体永不命中、静默落默认）、快照重放请求还原（重放与录制不一致 → 假失败）、generate 溯源证据（值不被模板化、原样硬编码）与 mock 快照变体响应头（回放与定义分叉）、TUI 历史还原（丢行）。现全部统一 `from_utf8_lossy`（与序列化层/importer 先例同语义）。守护：axum 求值上下文 / mock 变体响应头 / restore_request / trace 证据 / TUI 还原 5 处单测，`restore_request` 丢弃臂变异实证必红。
 - **同名多值 Header 全链保真**（wedge P0 T1，复现包/历史链正确性）：`history.jsonl` 序列化此前经 `HashMap::insert` 折叠、反序列化经 `HeaderMap::insert` 替换——服务端返回两条 `Set-Cookie`（session_id + csrf_token）落盘/回读后只剩末值，污染 history show / generate / ai triage 消费面与快照重放的响应头比对；现序列化改保序 `Vec<(String,String)>` pairs、反序列化 `append` 回填，**旧 map 形态文件向后兼容**（untagged 双格式）。守护：多值往返 + 旧格式兼容单测 + wiremock 双 Set-Cookie 贯穿 `record → 落盘 → 回读` e2e（`tests/history_fidelity_test.rs`），折叠变异实证必红。

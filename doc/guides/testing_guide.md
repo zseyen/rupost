@@ -1,14 +1,81 @@
 # RuPost 测试与功能验证指引 (Testing & Verification Guide)
 
-本文档面向测试工程师与核心开发者，详细梳理了 RuPost 的测试架构矩阵、基于 `examples/` 示例的 E2E 手工验证步骤，以及如何执行代码测试与覆盖率分析。
+本文档面向测试工程师与核心开发者，梳理 RuPost 的验证优先级、自动化测试矩阵与基于 `examples/` 示例的 E2E 手工验证步骤。
 
 > **父纲**：全局测试策略、功能覆盖矩阵与缺口行动计划全量测试方案原文见 git 历史（2026-11-19 治理归档），本文档是其 L5 手工验证层的操作手册。
+> **侧重（2026-11-26 调整）**：验证优先级遵循 [wedge-first 重心调整方案](../plans/2026-11-25-wedge-first-refocus.md)——**W1 活文档验收与 W2 失败可移交是核心验证对象（发布硬前置）**；TUI/Web/mock/diagnose 等支撑能力（W3）处于维持区，只需保持既有守护全绿，不再扩面验证。
 
 ---
 
-## 1. 自动化测试架构矩阵
+## 1. 验证优先级与发布门禁
 
-RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网络适配器均有完备的自动化集成测试。以下是主要的测试用例分布：
+| 层级 | 验证对象 | 门禁强度 |
+| :--- | :--- | :--- |
+| **W1 活文档验收** | `.md` 活文档即测试、`--contract-baseline` 契约漂移检测、showcase dogfood 自证 | 发布硬前置；nightly CI 持续跑 |
+| **W2 失败可移交** | 复现包保真（多值 Header / 非 ASCII / 字节级请求体不丢失）、`--incident-out` 契约、replay、`--report json` schema、exit code 三值契约 | 发布硬前置；保真 e2e 入 CI |
+| **W3 支撑能力** | 批量/变量/cookie/mock/diagnose/TUI/Web/插件/AI | 维持既有守护测试全绿即可（§3–§7） |
+
+**发布前固定仪式**：`cargo test --workspace` 全绿 + `tests/verify_features.sh` + `examples/run_all.sh`（**唯一真实 TLS 探针**——2026-10-29 HTTPS 静默失效事故防线）+ 外网可达时 `examples/showcase/run_showcase.sh`。
+
+**nightly CI**（`.github/workflows/nightly.yml`）常态化三项：workspace 测试、`run_all.sh` 外网探针、`showcase-dogfood` 自证 job（continue-on-error，红时人工归因不阻塞）。
+
+---
+
+## 2. Wedge 核心能力验证（W1 / W2）
+
+### 2.1 自动化守护矩阵（全部可离线：wiremock / TcpListener）
+
+| 测试文件 | 守护的 wedge 契约 | 快速运行 |
+| :--- | :--- | :--- |
+| `tests/contract_drift_test.rs` | **W1 契约漂移检测**：首跑建基线、复跑 stderr 报告漂移（缺失/转失败/修复/新增四态）、teardown 排除、空基线防侵蚀；`--contract-strict` 门禁（漂移判失败 exit 1、红不写回、宕机不误伤）；基线 I/O 错误 exit 2 | `cargo test --test contract_drift_test` |
+| `tests/markdown_integration_test.rs` | **W1 活文档格式**：`.md` 代码块解析执行与行号定位 | `cargo test --test markdown_integration_test` |
+| `tests/history_fidelity_test.rs` | **W2 复现包保真**：双 Set-Cookie 同名多值 Header 贯穿 `record → 落盘 → 回读` 全程不折叠（wedge P0-T1） | `cargo test --test history_fidelity_test` |
+| `tests/byte_fidelity_test.rs` | **W2 字节保真**：请求体原样透传，加签场景零重排 | `cargo test --test byte_fidelity_test` |
+| `tests/incident_bundle_test.rs` | **W2 复现包契约**：失败 exit 1 + 三工件（manifest/report/snapshot）+ 原始凭据零泄漏 + `replay` 可直接消费 + 全绿不建目录 | `cargo test --test incident_bundle_test` |
+| `tests/snapshot_replay_test.rs` | **W2 快照重放**：目标地址改写、逐条响应差异定位、损坏快照容错 | `cargo test --test snapshot_replay_test` |
+| `tests/report_schema_test.rs`<br>`tests/junit_schema_test.rs` | **W2 报告 schema**：JSON/JUnit 精确键集合；失败项携带脱敏响应片段与 expected/actual | `cargo test --test report_schema_test` |
+| `tests/binary_contract_test.rs` | 二进制级 exit code 三值契约（0 全绿 / 1 断言失败 / 2 工具或工件错误） | `cargo test --test binary_contract_test` |
+
+> 保真类守护全部经变异实证：还原折叠/丢值实现必红（反假守护纪律见 §7.3）。
+
+### 2.2 Dogfood 自证（W1 证据链，需外网）
+
+[`examples/showcase/`](../../examples/showcase/) 是"活文档验收"的首份真实证据——RuPost 用自己的活文档测真实公共 API：
+
+```bash
+cargo build
+./examples/showcase/run_showcase.sh
+```
+
+脚本三步（同 nightly CI `showcase-dogfood` job）：
+1. `httpbingo.md` 真实 API 活文档 6 请求（回显/头透传/JSON 往返/状态码契约/捕获链）全绿；
+2. `github_api.md` 公共契约面哨兵；
+3. **故意漂移的 `httpbingo_failure_demo.md` 必须以 exit 1 失败并产出复现包工件**——失败本身是验收项。
+
+### 2.3 契约漂移与复现包手工验证
+
+```bash
+# 1) W1：首跑建基线（提交进仓库）
+rupost t examples/showcase/httpbingo.md --contract-baseline /tmp/baseline.json
+
+# 2) 模拟"文档与实现漂移"：手工编辑基线（如删除一个字段）后复跑——
+#    非 strict 在 stderr 看到 "⚠ N 条契约相较基线缺失" 告警（退出码仍由断言决定）；
+#    加 --contract-strict 则判失败 exit 1，且基线保留不吸收漂移
+rupost t examples/showcase/httpbingo.md --contract-baseline /tmp/baseline.json --contract-strict
+
+# 3) W2：对故意漂移的演示文档执行——exit 1，/tmp/incident 下产出
+#    manifest.json + report.json + snapshot.json 三工件
+rupost t examples/showcase/httpbingo_failure_demo.md --incident-out /tmp/incident --explain
+
+# 4) W2：复现包可重放——指定目标环境原样重放并定位差异
+rupost replay /tmp/incident/snapshot.json --target https://httpbingo.org
+```
+
+---
+
+## 3. 自动化测试架构矩阵（支撑能力与基础层）
+
+RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网络适配器均有完备的自动化集成测试。以下是支撑能力与基础层的主要测试用例分布（wedge 契约守护矩阵见 §2.1）：
 
 | 测试用例文件 | 覆盖的特性与核心功能 | 验证指标 |
 | :--- | :--- | :--- |
@@ -21,11 +88,11 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
 
 ---
 
-## 2. 基于内置示例的手工功能验证大纲 (E2E Manual Testing Checklist)
+## 4. 支撑能力手工验证大纲 (E2E Manual Testing Checklist)
 
-为了能够零门槛、免碎文件干扰地手动验证 RuPost 的核心能力，你可以直接使用 codebase 中内置在 `examples/` 下的各类 HTTP/Markdown 演示用例。
+为了能够零门槛、免碎文件干扰地手动验证 RuPost 的支撑能力，你可以直接使用 codebase 中内置在 `examples/` 下的各类 HTTP/Markdown 演示用例。
 
-### 2.1 验证 1：模板配置快速初始化 (rupost init)
+### 4.1 验证 1：模板配置快速初始化 (rupost init)
 1.  **准备环境**：新建一个没有任何配置的空文件夹，如 `mkdir /tmp/rupost_test && cd /tmp/rupost_test`。
 2.  **执行命令**：
     ```bash
@@ -37,7 +104,7 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
     *   **预期输出**：控制台输出黄色高亮 `[!] rupost.toml 已经存在于当前目录，跳过初始化。`。
     *   **结果校验**：检查文件内容，先前追加的自定义内容依旧完整保留，未被篡改。
 
-### 2.2 验证 2：多层级变量级联覆盖优先权
+### 4.2 验证 2：多层级变量级联覆盖优先权
 1.  **准备环境**：我们直接结合 `examples/auth-flow.http` 以及 `examples/rupost.toml` 演示。
 2.  **运行基本场景（使用 `rupost.toml` 中的默认配置）**：
     ```bash
@@ -58,7 +125,7 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
     ```
     *   **结果校验**：请求依然成功向 `v1`（从 `rupost.toml` 获取）发送，而不是被外部的 `api_version=v999` 篡改，证明沙箱变量解析器对系统环境变量进行了严格命名过滤隔离。
 
-### 2.3 验证 3：全局变量捕获 (global.) 与状态克隆 (State Cloning)
+### 4.3 验证 3：全局变量捕获 (global.) 与状态克隆 (State Cloning)
 1.  **运行示例用例集**：直接跑 `examples/batch/` 目录：
     ```bash
     cargo run --bin rupost -- test examples/batch/ --env dev
@@ -69,7 +136,7 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
         3.  `02_get_profile.http` 拿到 `01_login.http` 跑完之后的克隆上下文状态，成功将其渲染进 `Authorization: Bearer {{global.token}}`。
         4.  控制台最后通过两个断言，全部显示 `passed`。
 
-### 2.4 验证 4：复杂有向依赖网 (DAG) 调度与依赖环检测
+### 4.4 验证 4：复杂有向依赖网 (DAG) 调度与依赖环检测
 1.  **并行执行复杂拓扑用例**：
     ```bash
     cargo run --bin rupost -- test examples/batch_complex/ --env dev --mode parallel
@@ -82,7 +149,7 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
     *   **预期输出**：终端抛出清晰的错误：`Error: Dependency loop detected`，并直接中断，避免线程死锁。
     *   **恢复文件**：撤销对 `01_auth.http` 的修改。
 
-### 2.5 验证 5：网络诊断 waterfall 瀑布时延拆分与过期证书告警
+### 4.5 验证 5：网络诊断 waterfall 瀑布时延拆分与过期证书告警
 1.  **运行高延迟诊断**：
     在 `examples/sprint1_diagnostics_demo.http` 中有一条高延迟（1秒等待）的请求。
     ```bash
@@ -95,7 +162,7 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
     ```
     *   **观察输出**：X.509 证书段中，对于这块已过期的证书，其 Validity 会以醒目的红色输出 `[EXPIRED]`。
 
-### 2.6 验证 6：Mock 服务端模糊路由与 Headers 变体匹配
+### 4.6 验证 6：Mock 服务端模糊路由与 Headers 变体匹配
 我们将使用 `benches/load_test/mock_perf_config.json` 规则文件来验证 Mock 功能：
 1.  **启动 Mock 服务**：
     ```bash
@@ -116,18 +183,18 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
 
 ---
 
-## 3. 一键式全特性集成验证脚本 (verify_features.sh)
+## 5. 一键式全特性集成验证脚本 (verify_features.sh)
 
-在测试和开发过程中，如果想快速判定所有的特性是否有 regression（功能退化），我们提供了一键化的端到端测试与特性演示脚本：
+在测试和开发过程中，如果想快速判定所有的特性是否有 regression（功能退化），我们提供了一键化的端到端测试与特性演示脚本。该脚本同时是 nightly CI 的常驻项（wedge P0-T3 起）：
 
-### 3.1 运行方式
+### 5.1 运行方式
 在项目根目录下，直接执行：
 ```bash
 chmod +x tests/verify_features.sh
 ./tests/verify_features.sh
 ```
 
-### 3.2 脚本核心验证逻辑
+### 5.2 脚本核心验证逻辑
 为了摆脱公共网络不稳定的影响，该集成脚本将整体测试转化为**纯本地自闭环测试**：
 1.  自动在当前工作区编译出最新的 release 二进制。
 2.  在 `mktemp -d` 隔离工作区中创建临时测试沙箱——绝不移动/覆盖仓库根的 `rupost.toml`/`.env`，历史记录同样收进工作区（`RUPOST_HISTORY_DIR`）。
@@ -141,9 +208,9 @@ chmod +x tests/verify_features.sh
 
 ---
 
-## 4. 测试套件执行与代码覆盖率
+## 6. 测试套件执行与代码覆盖率
 
-### 4.1 运行所有 Rust 原生测试
+### 6.1 运行所有 Rust 原生测试
 在项目根目录下，直接运行 cargo 测试指令：
 ```bash
 cargo test
@@ -154,7 +221,9 @@ cargo test
 * `tests/incident_bundle_test.rs` — 故障复现包端到端契约（失败 exit 1 + 三文件 + manifest 契约精确 + 原始凭据零泄漏 + `replay` 直接消费 + 全绿不建目录 + 目标已存在/symlink 拒绝保护）；
 * `tests/web_session_reuse_test.rs::test_web_session_does_not_share_captured_variables_between_clients` — Web 双浏览器会话隔离守护（A1：跨客户端不得互读 Cookie 或 `@capture` 变量；已通过临时破坏隔离验证会确定性变红）。
 
-### 4.2 运行代码覆盖率统计
+> **注意口径**：lib 侧改动验证 `cargo test --lib <filter>`；bin 侧（cli/main）改动必须 `cargo test --bin rupost`；默认 `cargo test` 不覆盖 workspace 子 crate 测试——门禁口径统一为 `cargo test --workspace`（development_standards §3.6）。
+
+### 6.2 运行代码覆盖率统计
 **一键入口（推荐）**：仓库根目录提供 `make coverage`（DX 批交付，本地可选、不进 CI 门禁）：
 ```bash
 make coverage
@@ -174,11 +243,11 @@ make coverage
 
 ---
 
-## 5. 新增功能完整守护套件（2026-11 整理）
+## 7. 新增功能完整守护套件（2026-11 整理）
 
 围绕 CLI-parity 与 TUI 流式调试两大批次，建立了按 PRD 需求编号（R 系列）对应的功能守护矩阵。全部可离线运行（wiremock / TcpListener / ratatui TestBackend），无需真实外网。
 
-### 5.1 守护矩阵速查
+### 7.1 守护矩阵速查
 
 | 套件 / 所在文件 | 守护功能 | 快速运行 |
 | :--- | :--- | :--- |
@@ -193,14 +262,14 @@ make coverage
 | `tests/sse_stream_resilience_test.rs` | **SSE 韧性**：EOF/RST 断流尾帧 flush、1MB 单事件截断复位、无换行残片截断 | `cargo test --test sse_stream_resilience_test` |
 | `tests/single_request_test.rs` | **单请求重跑**：`t case.http#3` / `--only <n\|@name>` 片段与选择器契约 | `cargo test --test single_request_test` |
 
-### 5.2 分层验证模型（如何跑）
+### 7.2 分层验证模型（如何跑）
 
 1. **纯函数 / 状态机层（L0–L1）**：`cargo test --lib`——秒级，提交前必跑；
 2. **接线 / 集成层（L2）**：`cargo test --workspace`——CI 门禁同口径（含子 crate 与全部 tests/），本地约 1–2 分钟；
 3. **渲染冒烟（TestBackend）**：`cargo test --test tui_smoke_test`——多尺寸 × 主题 × 模态矩阵，改 UI 后必跑；
 4. **真机手工冒烟（L5）**：`doc/tui/usage_and_testing.md` 的三组清单（流式调试 / CLI 能力接入 / WS 交互），覆盖 IME、真实光标、外网、WS 重连等 TestBackend 不可达项。
 
-### 5.3 红验证纪律（本批次方法论沉淀）
+### 7.3 红验证纪律（本批次方法论沉淀）
 
 功能守护测试要求"改坏即红"——写完后临时破坏被测实现跑一次，确认测试变红再还原：
 
@@ -208,6 +277,6 @@ make coverage
 - 例：验证完成态日志跳转锚点时，临时还原旧的窗口局部长度钳制 → 深行号跳转可见性断言必须变红；
 - 还原后必须 `diff` 基线确认实现零残留（历史教训：回写静默失败导致两测试无感知变红）。
 
-### 5.4 环境哨兵（敌意网络下的 flake 防护）
+### 7.4 环境哨兵（敌意网络下的 flake 防护）
 
 依赖"连接被拒绝"这一网络行为的契约测试（如诊断退出码）需带环境哨兵：测试前裸 `TcpStream::connect` 探测——若透明代理/VPN 截胡使目标"可连"，打印跳过说明而非硬断言。样例见 `test_run_diagnose_cli_error_exit_one`。

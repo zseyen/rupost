@@ -19,7 +19,7 @@ RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时
 | :--- | :--- | :--- |
 | **CLI 命令行与自动化** | `rupost GET ...` / `rupost test ...` | 临时发包、本地批量回归、CI/CD 门禁与契约校验 |
 | **TUI 交互终端** | `rupost tui [file]` | 全键盘终端内编辑请求、查看时延瀑布、实时流式日志与一键 Mock |
-| **Web 活文档工作台** | `rupost web` | 浏览器浏览 Markdown/HTTP 活文档、单块点击调试与团队只读分享 |
+| **Web 活文档工作台** | `rupost web` | 浏览器浏览 Markdown/HTTP 活文档、单块点击调试与团队只读分享（web API 为内部接口，DTO 无跨版本兼容承诺） |
 
 ---
 
@@ -116,102 +116,60 @@ rupost web --port 8080
 
 ---
 
-## 三、核心功能与高频命令速查
+## 三、核心能力（wedge 两件）
 
-### 1. 文档测试、选择重跑与环境控制
+### 1. W1 · 活文档验收
 
-- **单请求精选与依赖闭包**：用 `--only` 或 `#` 片段只跑某一条，配合 `--with-deps` 自动按 `@depends-on` 拓扑序先跑前置登录/准备文件：
-  ```bash
-  rupost t api.http#GetUser
-  rupost t profile.http --only 1 --with-deps
-  ```
-- **变量与 Cookie 跨运行延续**：
-  ```bash
-  # 自动保存/回灌 @capture 变量（默认 .rupost/vars.json，显式 --var/.env/toml 恒优先）
-  rupost t login.http --var-state
-  # 持久化 Cookie（配合 -e dev 自动按环境隔离）
-  rupost t login.http --cookie-file cookies.json -e dev
-  ```
-- **严格校验与无痕执行**：
-  ```bash
-  # 拦截未解析的 {{var}}、插件降级视为失败、且不写入本地历史文件
-  rupost --no-history t suite.http --strict-vars --strict-plugins
-  ```
-- **内置断言与动态宏**：支持 `==`、`!=`、`contains`、`>`、`>=`、`<`、`<=`、`exists`（覆盖 `status`、`headers.*`、`body.<jsonpath>`、`response.time`），内置 `{{$uuid}}`、`{{$timestamp}}`、`{{$random_int}}`。
-
-### 2. API 契约漂移检测、快照重放与调试排障
-
-- **契约漂移基线（CI 门禁）**：首次运行生成字段结构基线，后续运行自动检出新增字段、类型变更与字段移除：
-  ```bash
-  rupost t api.http --contract-baseline baseline.json
-  ```
-- **网络诊断与失败归因**：
-  ```bash
-  # 分阶段检测 DNS / TCP / TLS / HTTP 耗时与证书健康度
-  rupost diagnose https://api.example.com
-
-  # 测试失败时保留脱敏、可重放的故障复现包（仅失败时创建，绝不覆盖已有目录）
-  rupost t suite/ --incident-out ./incident-01 --explain
-  ```
-- **快照重放与本地 Mock**：
-  ```bash
-  # 录制并重放快照（支持自动改写目标地址并逐条定位响应体差异）
-  rupost t suite.http --save-snapshot snap.json
-  rupost replay snap.json --target http://staging.example.com --explain
-
-  # 启动本地 Mock 服务器（支持 Trie 路径参数与多变体条件响应）
-  rupost mock examples/incident_bundle/mock.json --port 9000
-  ```
-
-### 3. 多协议（WebSocket / SSE）与导入导出
-
-- **WebSocket / SSE 流式测试**：支持 `@websocket` 长连接 `SEND`/`EXPECT` 剧本与自动重连、SSE 流式响应断言与大模型增量输出落盘（`@stream_to`）。
-- **与 `curl` / `httpie` / `wget` 双向互通**：
-  ```bash
-  # 导入 curl 为 .http（可选将域名模板化为 {{base_url}}）
-  rupost import curl 'curl https://api.example.com/items' --templatize-host -o items.http
-
-  # 将 .http/.md 导出为脱敏命令行脚本
-  rupost export curl demo.http -e dev --redact
-  ```
-- **历史管理与生成**：
-  ```bash
-  rupost history list --limit 10
-  rupost history export --last 5 -o snap.json
-  rupost generate --last 5 -o regression.http
-  ```
-
-### 4. AI 辅助创作与失败分诊（执行期零 AI 依赖）
-
-支持任意 OpenAI 兼容接口及本地 Ollama；测试执行本身完全确定性，不依赖大模型：
+`.md`/`.http` 活文档同时是给人读的 API 说明与可执行的回归，在 PR 里同时被审"文案与断言"。`--contract-baseline` 让"改了实现没改文档"无处遁形：
 
 ```bash
-# 一句自然语言生成标准 @assert 断言（可附带最近历史或响应文件上下文）
-rupost ai assert "状态码为 200 且 data.items 非空" --last 1
+# 首次运行生成响应字段结构基线（提交进仓库，随 PR 评审；条目 id 优先 @name，加行不漂移）
+rupost t api.http --contract-baseline baseline.json
 
-# 将文件内的 `# @ai-assert <自然语言>` 原地展开为标准断言
-rupost ai resolve demo.http --dry-run
+# CI 门禁：--contract-strict 使缺失/转失败判失败（exit 1），红时基线保留不吸收漂移
+rupost t api.http --contract-baseline baseline.json --contract-strict
 
-# 从请求历史提炼语义增强回归测试（AI 不可用时自动降级为确定性基线）
-rupost ai bootstrap --from history --last 5 -o regression.http
+# 非 strict 复跑仅在 stderr 显式报告漂移四态（缺失/转失败/修复/新增）并写回基线
+rupost t api.http --contract-baseline baseline.json
+```
 
-# 对 CI 失败 JSON 报告或故障快照做根因聚类分诊
+自证实况见 [examples/showcase/](examples/showcase/)：RuPost 用自己的活文档测真实公共 API，`run_showcase.sh` 一键复现——含**故意漂移的失败演示文档**（失败即产出复现包），夜间 CI 持续自证。
+
+### 2. W2 · 失败可移交
+
+失败不只是一行红字，而是脱敏、可重放、可归因的**复现包**：
+
+```bash
+# 仅失败时产出复现包：manifest.json + report.json + snapshot.json（digest 验真，绝不覆盖已有目录）
+rupost t suite/ --incident-out ./incident-01 --explain
+
+# 原样重放到另一环境，逐条定位响应体差异
+rupost replay incident-01/snapshot.json --target http://staging.example.com
+
+# 对 CI 失败 JSON 报告或故障快照做根因聚类分诊（无 Key 自动降级为确定性分组）
 rupost ai triage report.json
 ```
 
-### 5. 插件与扩展生态
-
-支持 `hook`（请求签名/认证/改写）与 `command`（CLI 扩展）双形态，具备静态 Manifest 预检与缺失自愈降级：
-
-```bash
-rupost plugin list
-rupost plugin validate examples/plugins/rupost-plugin-cmd-hello.json
-rupost plugin schema
-```
+配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与 AI、本地与 CI 之间无损移交。
 
 ---
 
-## 四、工作区配置与凭据安全
+## 四、支撑能力速查
+
+以下能力处于维持区（只修正确性缺陷，不再扩面），完整语义见[用户手册](doc/guides/user_guide.md)与各专题指南：
+
+- **文档测试与执行控制**：`--only` / `路径#片段` 单请求精选，`--with-deps` 自动按 `@depends-on` 拓扑序先跑前置；`--var-state` 变量跨运行延续、`--cookie-file` Cookie 持久化、`--strict-vars` / `--strict-plugins` / `--no-history` 严格校验与无痕执行；内置断言运算符（`==` / `contains` / `exists` 等，覆盖 `status` / `headers.*` / `body.*` / `response.time`）与 `{{$uuid}}` 等动态宏。
+- **批量与并发**：`rupost t dir/ --mode parallel --concurrency 4`——DAG 拓扑调度、并行状态克隆与 Fail-Fast。
+- **网络诊断与快照**：`rupost diagnose <url>` 分阶段拆解 DNS / TCP / TLS / HTTP 耗时与证书健康度；`--save-snapshot` 录制快照。
+- **本地 Mock**：`rupost mock config.json --port 9000`——Trie 路径参数捕获与多变体条件响应。
+- **多协议流式**：`@websocket` 长连接 `SEND`/`EXPECT` 剧本与自动重连；SSE 流式响应断言与大模型增量输出落盘（`@stream_to`）。
+- **导入导出与历史**：与 `curl` / `httpie` / `wget` 双向互通（`import curl ... --templatize-host` 导入并模板化域名；`export curl demo.http --redact` 脱敏导出）；`history list/export` 与 `generate` 从历史提炼回归文件。
+- **AI 辅助创作**（执行期零 AI 依赖，全部确定性降级）：`ai assert` 自然语言断言、`ai resolve` 指令原地展开、`ai bootstrap` 历史提炼回归测试。
+- **插件与扩展**：`hook`（请求签名/认证/改写）与 `command`（CLI 扩展）双形态，静态 Manifest 预检与缺失自愈降级；索引见[社区插件](doc/community-plugins.md)。
+
+---
+
+## 五、工作区配置与凭据安全
 
 RuPost 通过项目根目录 `rupost.toml` 管理环境、路径沙箱、插件默认门禁与 AI Profile，并通过 `$HOME/.rupost/credentials.toml`（强制 `0600` 权限与防符号链接保护）安全存放个人密钥：
 
@@ -243,7 +201,7 @@ api_key_env = "OPENAI_API_KEY"
 
 ---
 
-## 五、文档导航
+## 六、文档导航
 
 | 主题 | 文档 |
 | :--- | :--- |
@@ -252,11 +210,12 @@ api_key_env = "OPENAI_API_KEY"
 | **调试与 Mock** | [全链路调试指南](doc/guides/debug_guide.md) · [网络诊断工具](doc/guides/network_diagnostics.md) · [本地 Mock 服务器](doc/guides/mock_server.md) |
 | **流式协议** | [WebSocket 调试指南](doc/guides/websocket_testing.md) · [SSE 与大模型流式测试](doc/guides/sse_testing.md) · [LLM 模板](doc/guides/llm_templates.md) |
 | **插件与生态** | [插件与扩展架构](doc/architecture/features/plugin_and_extensibility.md) · [社区插件索引](doc/community-plugins.md) |
+| **测试与自证** | [测试与功能验证指引](doc/guides/testing_guide.md) · [Dogfood 实况套件](examples/showcase/) · [安全策略 (SECURITY)](SECURITY.md) |
 | **项目演进** | [更新日志 (CHANGELOG)](CHANGELOG.md) · [进度汇总](doc/plans/progress_summary.md) |
 
 ---
 
-## 六、技术栈与设计原则
+## 七、技术栈与设计原则
 
 - **技术选型**：Rust · Tokio · Clap · Reqwest (`rustls`) · Axum · Ratatui · Serde · Tracing
 - **设计原则**：

@@ -39,6 +39,9 @@ pub struct TestSuiteOptions {
     /// WP-P2b 契约漂移基线文件（`--contract-baseline`）：表现层读写（首跑建/复跑
     /// 报漂移并更新）；runner 纯执行层不触碰
     pub contract_baseline: Option<String>,
+    /// 契约漂移门禁（`--contract-strict`）：表现层判定（缺失/转失败非零 → 判失败
+    /// 且红时不写回基线）；runner 纯执行层不触碰
+    pub contract_strict: bool,
     /// Secrets Masker（opt-in）：快照 headers/body 掩码后再落盘
     pub mask_snapshot: bool,
     /// S-3 按值掩码：--mask-secret-value <VAL>（可多次；独立于 --mask-secrets 生效）
@@ -97,6 +100,7 @@ impl Default for TestSuiteOptions {
             save_snapshot: None,
             incident_out: None,
             contract_baseline: None,
+            contract_strict: false,
             mask_snapshot: false,
             mask_secret_values: Vec::new(),
             max_snapshot_body_bytes: None,

@@ -55,9 +55,15 @@ fn display_path(path: &std::path::Path) -> String {
     s
 }
 
-/// 稳定 ID：<path>#L<行号>；无行号退化 <path>#<序号>
+/// 稳定 ID：优先 `@name`（`<path>@<name>`——文档内人定语义标识，加行/挪动/
+/// 重排不漂移，走查 F1）；无 name 退化 `<path>#L<行号>`；再退化 `<path>#<序号>`。
+/// 已知边界：@name 不由 parser 强制文件内唯一，同名同断言文本的两请求折叠为
+/// 同一契约键（id::assertion）——可接受退化。
 pub fn entry_id(path: &std::path::Path, result: &TestResult) -> String {
     let display = display_path(path);
+    if let Some(name) = result.name.as_deref() {
+        return format!("{display}@{name}");
+    }
     match result.source_line {
         Some(line) => format!("{display}#L{line}"),
         None => format!("{display}#{}", result.request_number),
@@ -130,6 +136,43 @@ pub fn load_baseline(path: &Path) -> crate::Result<Option<ContractSummary>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 表驱动（走查 F1 / PRD R1）：name 优先于行号；无 name 退化行号；再退化序号
+    #[test]
+    fn test_entry_id_prefers_name_and_falls_back() {
+        let mk = |name: Option<&str>, line: Option<usize>, n: usize| TestResult {
+            request_number: n,
+            name: name.map(String::from),
+            method: "GET".into(),
+            url: String::new(),
+            status: None,
+            duration: std::time::Duration::ZERO,
+            success: true,
+            error: None,
+            response: None,
+            skipped: false,
+            assertions: Vec::new(),
+            timing: None,
+            diagnose_report: None,
+            request: None,
+            warnings: Vec::new(),
+            source_line: line,
+            is_teardown: false,
+            degraded: false,
+            plugin_duration_us: None,
+            connect_span: None,
+            timing_source: None,
+            timing_attribution: None,
+        };
+        let cases = [
+            (mk(Some("GetUser"), Some(3), 1), "api.http@GetUser"),
+            (mk(None, Some(3), 1), "api.http#L3"),
+            (mk(None, None, 2), "api.http#2"),
+        ];
+        for (r, expected) in cases {
+            assert_eq!(entry_id(Path::new("api.http"), &r), expected);
+        }
+    }
 
     fn entry(id: &str, assertion: &str, passed: bool) -> ContractEntry {
         ContractEntry {

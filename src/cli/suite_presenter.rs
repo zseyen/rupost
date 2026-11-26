@@ -16,10 +16,12 @@ use rupost::{Result, RupostError};
 use std::path::Path;
 
 /// 渲染测试套件执行结果并按需落盘快照/报告文件。
+/// 呈现套件结果；返回 `true` 表示 **strict 契约门禁拦截**（`--contract-strict`
+/// 且漂移缺失/转失败非零）——调用方据此与 `outcome.has_failure` 合流 exit 1。
 pub async fn present_suite_outcome(
     options: &TestSuiteOptions,
     outcome: &TestSuiteOutcome,
-) -> Result<()> {
+) -> Result<bool> {
     let is_json = options.report.eq_ignore_ascii_case("json");
     for notice in &outcome.notices {
         match notice {
@@ -30,7 +32,7 @@ pub async fn present_suite_outcome(
     }
 
     if outcome.batch_results.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
 
     if outcome.degraded_count > 0 {
@@ -146,6 +148,7 @@ pub async fn present_suite_outcome(
     // 审查 P2 修正：基线 I/O 错误走 ContractBaselineError（exit 2），且**不得
     // 跳过其后的复现包块**——先执行 incident 再回传基线错误。
     let mut contract_err: Option<RupostError> = None;
+    let mut strict_blocked = false;
     if let Some(baseline_path) = &options.contract_baseline {
         let summary = build_contract_summary(&outcome.batch_results);
         match load_baseline(Path::new(baseline_path)) {
@@ -170,6 +173,18 @@ pub async fn present_suite_outcome(
                             eprintln!("[i] {} 条契约相较基线修复", drift.fixed);
                         }
                         eprintln!("[i] {} 条新增契约已写入基线", drift.new);
+                        // 契约漂移门禁（gate-closure PRD R2）：缺失/转失败非零 → 判失败；
+                        // summary 为空（宕机全错运行）不误伤（与侵蚀守卫同语义）
+                        if options.contract_strict
+                            && !summary.contracts.is_empty()
+                            && (drift.removed > 0 || drift.newly_broken > 0)
+                        {
+                            eprintln!(
+                                "✗ 契约漂移门禁拦截：{} 条缺失 / {} 条由通过转为失败——修复实现或更新文档后重跑；基线保留未吸收漂移",
+                                drift.removed, drift.newly_broken
+                            );
+                            strict_blocked = true;
+                        }
                     }
                     None => {
                         eprintln!(
@@ -192,6 +207,9 @@ pub async fn present_suite_outcome(
                     eprintln!(
                         "⚠ 本次运行无任何已求值契约（疑似服务端宕机/全错运行）——拒绝覆写非空基线，防漂移信号被侵蚀"
                     );
+                } else if strict_blocked {
+                    // PRD R3：红时不吸收漂移——被门禁拦截的漂移必须留在基线里等人工收敛
+                    eprintln!("[i] strict 门禁拦截：基线保留未吸收漂移（修复后复跑将写回）");
                 } else {
                     if let Err(e) = save_baseline(Path::new(baseline_path), &summary) {
                         contract_err = Some(RupostError::ContractBaselineError(
@@ -239,5 +257,5 @@ pub async fn present_suite_outcome(
         return Err(e);
     }
 
-    Ok(())
+    Ok(strict_blocked)
 }

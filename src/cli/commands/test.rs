@@ -74,6 +74,11 @@ pub struct TestArgs {
     #[arg(long, value_name = "FILE")]
     pub contract_baseline: Option<String>,
 
+    /// 契约漂移门禁（PRD 2026-11-29-gate-closure R2）：漂移（缺失/由通过转为失败）
+    /// 非零时整体判失败 exit 1；红时基线保留不吸收漂移。requires --contract-baseline。
+    #[arg(long, requires = "contract_baseline")]
+    pub contract_strict: bool,
+
     /// Mask headers/body secrets in the saved snapshot (opt-in; keep off for replay body-diff fidelity)
     #[arg(long)]
     pub mask_secrets: bool,

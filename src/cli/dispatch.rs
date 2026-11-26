@@ -37,6 +37,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 save_snapshot,
                 incident_out,
                 contract_baseline,
+                contract_strict,
                 mask_secrets,
                 mask_secret_value,
                 max_snapshot_body_bytes,
@@ -87,6 +88,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 save_snapshot,
                 incident_out,
                 contract_baseline,
+                contract_strict,
                 mask_snapshot: mask_secrets,
                 mask_secret_values: mask_secret_value,
                 max_snapshot_body_bytes,
@@ -103,9 +105,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 allow_project_plugins,
             };
             let outcome = rupost::runner::execute_test_suite(&options).await?;
-            super::suite_presenter::present_suite_outcome(&options, &outcome).await?;
+            let strict_blocked =
+                super::suite_presenter::present_suite_outcome(&options, &outcome).await?;
 
-            if outcome.has_failure {
+            // 契约漂移门禁（gate-closure PRD R2）：strict 拦截与测试失败同流 exit 1
+            if outcome.has_failure || strict_blocked {
                 std::process::exit(1);
             }
         }

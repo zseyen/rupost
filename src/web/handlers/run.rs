@@ -15,8 +15,8 @@ use crate::variable::{ConfigLoader, PluginTomlConfig, VariableContext, Workspace
 use crate::web::server::AppState;
 use crate::web::session::{SessionHandle, cookie_header_of, session_set_cookie_value};
 use crate::web::types::{
-    ApiResponse, PluginOverrides, RunBlockRequest, RunBlockResponse, RunSuiteRequest,
-    RunSuiteResponse, SuiteItemResult,
+    ApiResponse, HttpHeaderDto, PluginOverrides, RunBlockRequest, RunBlockResponse,
+    RunSuiteRequest, RunSuiteResponse, SuiteItemResult,
 };
 use axum::Json;
 use axum::extract::State;
@@ -193,6 +193,18 @@ fn build_web_executor(
     (executor, plugin_cfg, sink)
 }
 
+/// 响应头 → pairs DTO：同名多值保序（防 HashMap 折叠）、值经 lossy 读回
+/// （非 ASCII 头值不静默丢失——wedge P0 保真同类收口，web 消费面）
+fn response_headers_to_pairs(headers: &HeaderMap) -> Vec<HttpHeaderDto> {
+    headers
+        .iter()
+        .map(|(k, v)| HttpHeaderDto {
+            key: k.as_str().to_string(),
+            value: String::from_utf8_lossy(v.as_bytes()).into_owned(),
+        })
+        .collect()
+}
+
 pub async fn run_block_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -295,14 +307,11 @@ pub async fn run_block_handler(
         .collect();
 
     let (response_headers, response_body) = if let Some(resp) = &result.response {
-        let mut headers = HashMap::new();
-        for (k, v) in &resp.headers {
-            headers.insert(k.as_str().to_string(), v.to_str().unwrap_or("").to_string());
-        }
+        let headers = response_headers_to_pairs(&resp.headers);
         let body = Some(resp.body.clone());
         (headers, body)
     } else {
-        (HashMap::new(), None)
+        (Vec::new(), None)
     };
 
     // B3 strict 门禁：严格模式下降级形态的成功 → 判失败（与 CLI --strict-plugins 一致）
@@ -467,6 +476,7 @@ pub async fn run_suite_handler(
             skipped: r.skipped,
             error: r.error.clone(),
             source_line: r.source_line,
+            assertions: r.assertions.iter().map(ReportAssertionItem::from).collect(),
         });
     }
 
@@ -558,6 +568,22 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(is_server_named_incident(input), expected, "{input}");
         }
+    }
+
+    /// 响应头 pairs 收集：同名多值保序（不折叠）+ 非 ASCII 值 lossy 读回（不静默空串）
+    #[test]
+    fn test_response_headers_to_pairs_multi_value_and_non_ascii() {
+        let mut headers = HeaderMap::new();
+        headers.append("set-cookie", "session_id=abc".parse().unwrap());
+        headers.append("set-cookie", "csrf_token=xyz".parse().unwrap());
+        headers.append("x-trace-note", "中文备注".parse().unwrap());
+        let out = response_headers_to_pairs(&headers);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].key, "set-cookie");
+        assert_eq!(out[0].value, "session_id=abc");
+        assert_eq!(out[1].key, "set-cookie");
+        assert_eq!(out[1].value, "csrf_token=xyz");
+        assert_eq!(out[2].value, "中文备注");
     }
 
     /// 裁剪：名称升序删最旧至 max-1（新 bundle 落位后稳态 = max）；

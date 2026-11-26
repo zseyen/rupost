@@ -99,9 +99,9 @@
 ### 首轮主干审查 P2 登记（2026-11-09）
 
 *   **Web 前端 FOUC 三小项**（Studio Paper 主题批次遗留）：①`applyTheme` 将自动探测结果也写入 localStorage，首次访问即固化主题、OS 偏好变化失效——若"持久化"仅指显式切换，自动分支应跳过 setItem；②`app.js` body 末尾加载且无 defer + `data-theme="dark"` 硬编码，浅色用户首帧闪暗——head 内联脚本提前设置；③部分中文 UI 文案被英化（如"只读模式下不可用"→"Disabled in read-only mode"），超出主题支持范围，宜回译或登记。
-*   **importer curl 非 ASCII header 值静默空串**：`src/importer/curl.rs` header 值 `v.to_str().unwrap_or("")` 使非 ASCII 头值静默丢失（领域提取迁移前即如此）。修复方向：非 UTF-8 安全解码（String::from_utf8_lossy）或告警。
+*   ~~**importer curl 非 ASCII header 值静默空串**~~ **已修复**（2026-11-28 勘误）：`src/importer/curl.rs` 已改 `String::from_utf8_lossy` lossy 读回（"旧 to_str() 使非 ASCII 值静默变空串"注释锚）。
 
-*   **同类 `to_str()` 丢值点盘点**（2026-11-09 非 ASCII header 修复批次遗留，按需顺手修）：`src/generator/trace.rs:51,172`（T2 溯源对非 ASCII 值失效，组合新发射语义将以明文落盘）、`src/runner/engine/replayer.rs:389`（快照 replay 还原请求整行静默丢弃）、`src/mock/server.rs:131` 与 `src/mock/server/axum_adapter.rs:66`（mock 匹配跳过非 ASCII）、TUI 展示层 `src/tui/state/history.rs:70`、`src/tui/handlers/actions/ws_session.rs:339`（~~`src/tui/ui/response.rs:694`~~ 已随 Phase 3 组件化修复：headers.rs lossy 读回）。
+*   ~~**同类 `to_str()` 丢值点盘点**~~ **已全部收口**（2026-11-28 勘误）：原列 6 文件（trace.rs×2 / replayer.rs / mock server.rs / axum_adapter.rs / tui history.rs / ws_session.rs）已于 wedge P0-T2（2026-11-25）统一 lossy；2026-11-28 查漏补缺再补 2 处同源漏网——`src/web/handlers/run.rs`（单块运行响应头，连带 HashMap 折叠改 pairs）与 `src/runner/protocol/ws_runner.rs`（WS 握手头 `if let Ok` 跳过臂，提取 `collect_ws_handshake_headers`）。**现存余点均为显式登记不修**：cookie/session/trace 提取（RFC 6265 / W3C traceparent 值域 spec-ASCII，跳过 = 跳过续找语义）、`http_runner` Content-Type 嗅探（非保真面）、`assertion/extractor` 报错拒绝形态（非静默，行为变更需三件套另立项）。
 
 *   **header_map 序列化同名多值覆盖**（2026-11-09 审查登记，既有行为）：`src/history/serialization.rs` 以 `HashMap<String,_>` 收集，`HeaderMap` 同名多值（如多条 Set-Cookie）仅存末值；deserialize 侧 `HeaderMap::insert` 亦为替换语义。修复方向：`append` + `Vec<(String,String)>` 中间表示（需同步 JSON schema 消费方 ai triage/history show）。
 
@@ -120,10 +120,11 @@
 *   ~~Wave 3（P2 交互会话同构，WP-S1~S3）~~：✅ 已于 2026-11-16 完成交付（`history_file`/`logs_dir`/`snapshots_dir` 全链路配置化、`ai/resolve` 收口 `AtomicFileWriter`、`TestExecutor` 挂载 `Arc<dyn WarningSink>`、`PrescriptionFormatter` 处方文案收口、抽取 `runner::interactive_session` Web/TUI 共享原语）。
 
 ### C. 既有功能链路小项与生态延伸
-*   **流式 Runner 行号回填**：`sse_runner` 与 `ws_runner` 的 `TestResult.source_line` 回填（当前仅 `http_runner` 已回填）。
+*   ~~**流式 Runner 行号回填**~~ **已交付**（2026-11-28 勘误）：`sse_runner.rs` 与 `ws_runner.rs` 的 `TestResult.source_line` 均已回填（ws 侧带 "WP-P2a 补全：与 HTTP/SSE 同源" 注释锚）。
 *   **Web 前端 `incident` 开关（`WP-R8`）**：后端 `RunSuiteRequest.incident` / `incident_dir` 契约已就绪，前端 `src/web/assets/app.js` 复选框暂缓（2026-11-14 裁决交用户按需补齐）。
 *   **社区插件承载项（`WP-P3a` / `WP-P3b`）**：OpenAPI (JSON) 导入（`openapi2md`）与 k6 场景草稿导出（`k6gen`），2026-11-13 裁决核心不实施，基于 `rupost ast` 桥交由社区以命令插件形态承载。
-*   **生态与低优尾项**：VSCode 扩展本体（`C7`，独立立项）；Windows 原生 exe 插件实机冒烟（`D10`）；缓存一致性子项（`C2` 遗留）；`captured_keys`（`A2/E-6`，deferred）；Web `--var-state` 落盘（`B5`，维持内存态）；`@skip-if` / `@loop` / `history export` 桩转实及上述 6 处非 ASCII `to_str()` 丢值点。
+*   **头值收集 helper SSOT 收口（候选重构，2026-11-29 登记）**：`collect_eval_headers` / `snapshot_response_headers` / `collect_ws_handshake_headers` / `response_headers_to_pairs` 四个同构 lossy 收集函数分散四模块（standards §11.1 坏味道 #3 形态）。fitness 棘轮已锁行为（P3/P4 逐文件清单），收口可安全进行，但触碰 C3 区（mock）——独立批次立项，不顺手做。
+*   **生态与低优尾项**：VSCode 扩展本体（`C7`，独立立项）；Windows 原生 exe 插件实机冒烟（`D10`）；缓存一致性子项（`C2` 遗留）；`captured_keys`（`A2/E-6`，deferred）；Web `--var-state` 落盘（`B5`，维持内存态）；`@skip-if` / `@loop` / `history export` 桩转实（~~上述 6 处非 ASCII `to_str()` 丢值点~~已随 wedge P0-T2 + 2026-11-28 查漏补缺全部修复）。
 
 ### D. 显式裁决不做（Scope Out，防范围蔓延）
 *   **安全/校验**：manifest `artifact_digests` 密钥级签名防篡改；`replay`/`ai triage` 强制校验 `--verify-digests`；CLI `--incident-out` 保留上限裁剪。

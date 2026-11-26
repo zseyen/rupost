@@ -779,6 +779,34 @@ GET {base}/never
     assert!(!data.items[1].success, "boom-case must fail on 500");
     assert!(data.items[1].error.is_none() || data.items[1].status == Some(500));
     assert!(data.items[2].skipped, "skipped case must be skipped");
+
+    // gate-closure PRD R3（走查 F3）：套件逐条断言明细——失败项免跳 history 详情
+    // **反假守护**：删除 run_suite_handler 的 assertions 组装 → 此断言必红
+    assert!(
+        !data.items[1].assertions.is_empty(),
+        "失败项必须携带断言明细"
+    );
+    let failed_assertion = data.items[1]
+        .assertions
+        .iter()
+        .find(|a| !a.passed)
+        .expect("boom-case 必须含一条失败断言");
+    assert_eq!(failed_assertion.raw, "status == 200");
+    // expected 是「期望描述」（op+value 形态，如 "== 200"）而非裸值——锁 contains 防过钉
+    assert!(
+        failed_assertion
+            .expected
+            .as_deref()
+            .unwrap_or("")
+            .contains("200"),
+        "expected: {:?}",
+        failed_assertion.expected
+    );
+    assert_eq!(failed_assertion.actual.as_deref(), Some("500"));
+    assert!(
+        !data.items[0].assertions.is_empty() && data.items[0].assertions.iter().all(|a| a.passed),
+        "通过项携带全过断言明细"
+    );
 }
 
 #[tokio::test]

@@ -7,6 +7,9 @@
 //! - **门控边文件级锁定**：登记簿 G1/G4 的触发条件（"第三个消费者出现"）
 //!   由 `gated_edges_stay_within_registered_files` 机械检测
 //! - **错误体系棘轮**（登记簿 N1）：`RupostError::Other` 与 `Result<_, String>` 只减不增
+//! - **头值保真棘轮**（2026-11-28 查漏补缺批）：`HeaderValue::to_str()` 静默丢值形态
+//!   （空串 / if-let 跳过臂）硬零，`.to_str().ok()` 清单锁数——见
+//!   `header_value_to_str_silent_loss_patterns_ratchet`
 //! - **魔法键 SSOT**（登记簿 N2）：`__` 前缀键的字符串字面量必须单点定义
 //!
 //! 反假守护检验（AGENTS.md §9）：每条规则的注释写明"如何让它确定性变红"。
@@ -340,5 +343,156 @@ fn dunder_keys_have_single_source_of_truth() {
     assert!(
         duplicated.is_empty(),
         "`__` 魔法键字面量出现多点定义（违反 N2 单点 SSOT）:\n{duplicated:#?}"
+    );
+}
+
+/// 逐行剔除整行 `//` 注释后统计（棘轮针对代码形态；文档锚注释中的字面示例不误命中。
+/// 局限：跨行书写的形态不在守护范围，与 eprintln 棘轮同等尽力而为）。
+fn count_pattern_outside_line_comments(pattern: &str) -> usize {
+    let re = regex::Regex::new(pattern).unwrap();
+    collect_fidelity_scan_files()
+        .iter()
+        .map(|f| fs::read_to_string(f).unwrap_or_default())
+        .map(|text| {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .map(|line| re.find_iter(line).count())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// 保真棘轮扫描域：主仓 `src/` + 全部 workspace 子仓 `crates/*/src/`
+/// （rupost-ai 等子 crate 与主仓同权重受守护；不并入 collect_rs_files——
+/// 那会污染依赖矩阵 bucket_of 的首段分桶）。
+fn collect_fidelity_scan_files() -> Vec<PathBuf> {
+    let mut out = collect_rs_files();
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+    walk(Path::new("crates"), &mut out);
+    out
+}
+
+/// 逐文件统计（P3/P4 锁「文件身份 + 计数」而非总数——防止删一加一导致
+/// 总数不变而清单注释漂移）。
+fn per_file_pattern_counts(pattern: &str) -> BTreeMap<String, usize> {
+    let re = regex::Regex::new(pattern).unwrap();
+    let mut map = BTreeMap::new();
+    for f in collect_fidelity_scan_files() {
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let count: usize = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .map(|line| re.find_iter(line).count())
+            .sum();
+        if count > 0 {
+            map.insert(f.display().to_string(), count);
+        }
+    }
+    map
+}
+
+/// P3 已登记余点清单（`.to_str().ok()` 跳过形态，逐文件锁定——新增/删除/挪动须同步本表）：
+///
+/// - `src/web/session.rs` cookie 提取（RFC 6265 cookie-octet 值域 spec-ASCII，跳过 = 跳过续找）
+/// - `src/runner/on_failure.rs` trace 锚点提取（W3C traceparent 值域 spec-ASCII）
+/// - `src/runner/protocol/http_runner.rs` Content-Type 嗅探（非保真面，误判仅影响 SSE 分流）
+/// - `src/tui/handlers/actions/execution.rs` 测试代码（非生产路径）
+///
+/// 登记理由全文见 future_backlog「2026-11-09 同类 to_str() 丢值点盘点」勘误节。
+const TO_STR_OK_INVENTORY: &[(&str, usize)] = &[
+    ("src/web/session.rs", 1),
+    ("src/runner/on_failure.rs", 1),
+    ("src/runner/protocol/http_runner.rs", 1),
+    ("src/tui/handlers/actions/execution.rs", 1),
+];
+
+/// P4a 已登记存量：`response_headers: HashMap<String, _>` DTO 对象形态仅
+/// mock simulate 响应一处（`src/web/types.rs`）——mock 变体头源自配置 JSON
+/// （serde 对象语义下同名键已预折叠，无多值可能），显式登记不修；
+/// 新增对象形态响应头 DTO 即红（先例事故：run block HashMap 折叠双 Set-Cookie）。
+const RESPONSE_HEADERS_HASHMAP_INVENTORY: &[(&str, usize)] = &[("src/web/types.rs", 1)];
+
+/// P4b 已登记存量：`fn(..HeaderMap..) -> HashMap` 收集函数签名仅两处
+/// （`src/mock/server.rs` snapshot_response_headers / `src/mock/server/axum_adapter.rs`
+/// collect_eval_headers）——mock 源头值来自配置/快照定义，同名重复按构造不可达；
+/// 新增 HeaderMap→HashMap 收集函数即红（正确形态：pairs/Vec 收集 + lossy）。
+const HEADERMAP_TO_HASHMAP_INVENTORY: &[(&str, usize)] = &[
+    ("src/mock/server.rs", 1),
+    ("src/mock/server/axum_adapter.rs", 1),
+];
+
+/// 头值保真棘轮（2026-11-28/29 查漏补缺事故提炼，development_standards §4.1）：
+/// 头值静默丢值/折叠形态在 src/ + crates/ 只减不增。
+///
+/// - **P1 硬零**：`to_str().unwrap_or("")` / `to_str().unwrap_or_default()`（静默空串）
+///   ——wedge P0-T2 漏网（web run 响应头）的精确字面形态；
+/// - **P2 硬零**：`if let Ok(..) = ..to_str()`（if-let 静默跳过臂）
+///   ——ws_runner 握手头丢值的精确形态；
+/// - **P3 逐文件清单锁**：`.to_str().ok()`（and_then 跳过形态）逐文件锁定登记存量；
+/// - **P4 折叠类（wedge P0-T1 同源）**：对象形态响应头 DTO 与
+///   HeaderMap→HashMap 收集签名锁存量。
+///
+/// **如何变红**：在扫描域任一非注释行新增上述形态、或登记存量与实际不符 → 对应断言失败
+/// （变异实证：还原 run.rs/ws_runner.rs 旧丢值形态即 P1/P2 红；新增折叠签名即 P4 红）。
+/// **已知边界**：文本棘轮可被 `match`/`map(..).ok()` 等等价写法绕过——由
+/// standards §8「同类 grep 清零」人工步骤与 review 兜底。
+#[test]
+fn header_value_to_str_silent_loss_patterns_ratchet() {
+    let p1 = count_pattern_outside_line_comments(
+        r#"to_str\(\)\.unwrap_or\(""\)|to_str\(\)\.unwrap_or_default\(\)"#,
+    );
+    assert_eq!(
+        p1, 0,
+        "to_str() 静默空串形态出现 {p1} 处——头值语境改 String::from_utf8_lossy(v.as_bytes())（standards §4.1）；非头值语境（如扩展名匹配）改显式 and_then 形态，不得新增静默空串"
+    );
+
+    let p2 = count_pattern_outside_line_comments(
+        r#"if let Ok\([A-Za-z_][A-Za-z0-9_]*\) = [^;]*to_str\(\)"#,
+    );
+    assert_eq!(
+        p2, 0,
+        "if let Ok(to_str()) 静默跳过臂出现 {p2} 处——改收集式 lossy 纯函数（先例 collect_ws_handshake_headers / response_headers_to_pairs）"
+    );
+
+    let p3 = per_file_pattern_counts(r"\.to_str\(\)\.ok\(\)");
+    let expected_p3: BTreeMap<String, usize> = TO_STR_OK_INVENTORY
+        .iter()
+        .map(|(f, c)| (f.to_string(), *c))
+        .collect();
+    assert_eq!(
+        p3, expected_p3,
+        ".to_str().ok() 逐文件存量 {p3:?} ≠ 登记清单 {TO_STR_OK_INVENTORY:?}——优先修复为 lossy；确属 spec-ASCII 值域/非保真面时，显式同步 TO_STR_OK_INVENTORY 与 future_backlog 登记节（附理由）"
+    );
+
+    let p4a = per_file_pattern_counts(r"response_headers\s*:\s*HashMap<String");
+    let expected_p4a: BTreeMap<String, usize> = RESPONSE_HEADERS_HASHMAP_INVENTORY
+        .iter()
+        .map(|(f, c)| (f.to_string(), *c))
+        .collect();
+    assert_eq!(
+        p4a, expected_p4a,
+        "对象形态 response_headers DTO {p4a:?} ≠ 登记存量 {RESPONSE_HEADERS_HASHMAP_INVENTORY:?}——同名多值会被折叠（P0-T1 同源事故），改 Vec<HttpHeaderDto> pairs"
+    );
+
+    let p4b = per_file_pattern_counts(r"fn \w+\([^)]*HeaderMap[^)]*\) -> HashMap<");
+    let expected_p4b: BTreeMap<String, usize> = HEADERMAP_TO_HASHMAP_INVENTORY
+        .iter()
+        .map(|(f, c)| (f.to_string(), *c))
+        .collect();
+    assert_eq!(
+        p4b, expected_p4b,
+        "HeaderMap→HashMap 收集签名 {p4b:?} ≠ 登记存量 {HEADERMAP_TO_HASHMAP_INVENTORY:?}——同名多值在收集处被折叠，改 pairs/Vec 收集 + lossy（先例 response_headers_to_pairs）"
     );
 }

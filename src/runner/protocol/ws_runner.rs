@@ -106,12 +106,7 @@ impl WsRunner {
         let resolved_url = Self::resolve_ws_url(&temp_req.url.to_string());
 
         // 提取修改后的 Headers
-        let mut resolved_headers = Vec::new();
-        for (k, v) in temp_req.headers.iter() {
-            if let Ok(v_str) = v.to_str() {
-                resolved_headers.push((k.as_str().to_string(), v_str.to_string()));
-            }
-        }
+        let resolved_headers = collect_ws_handshake_headers(&temp_req.headers);
 
         info!("Starting WebSocket session to {}", resolved_url);
 
@@ -628,6 +623,20 @@ impl WsRunner {
     }
 }
 
+/// 握手请求头收集：值经 `from_utf8_lossy` 读回，非 ASCII 头值不静默跳过
+/// （旧 `if let Ok(to_str)` 丢弃臂使握手请求与文档定义不一致——wedge P0 保真同类收口）
+fn collect_ws_handshake_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.as_str().to_string(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
+        .collect()
+}
+
 impl WsRunner {
     pub async fn run(
         &self,
@@ -667,6 +676,26 @@ mod tests {
         let url = "http://example.com/api?redirect=http://google.com";
         let resolved = WsRunner::resolve_ws_url(url);
         assert_eq!(resolved, "ws://example.com/api?redirect=http://google.com");
+    }
+
+    /// 非 ASCII 头值 lossy 读回 + 同名多值保序（不跳过、不折叠）
+    #[test]
+    fn test_collect_ws_handshake_headers_lossy_and_multi_value() {
+        let mut headers = HeaderMap::new();
+        headers.append("X-Trace-Note", "中文备注".parse().unwrap());
+        headers.append("Set-Cookie", "session_id=abc".parse().unwrap());
+        headers.append("Set-Cookie", "csrf_token=xyz".parse().unwrap());
+        let out = collect_ws_handshake_headers(&headers);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], ("x-trace-note".to_string(), "中文备注".to_string()));
+        assert_eq!(
+            out[1],
+            ("set-cookie".to_string(), "session_id=abc".to_string())
+        );
+        assert_eq!(
+            out[2],
+            ("set-cookie".to_string(), "csrf_token=xyz".to_string())
+        );
     }
 
     #[tokio::test]

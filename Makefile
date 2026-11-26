@@ -78,3 +78,22 @@ test-web: ## 跑 Web 前端无依赖原生单元测试（node --test）
 	else \
 		echo "node 未安装，跳过 Web 前端测试"; \
 	fi
+
+reconcile: ## 台账对账（standards §8）：本批触碰文件 × future_backlog 登记命中（提示性，不阻断）
+	@files=$$( { git diff --name-only HEAD 2>/dev/null; git ls-files -o --exclude-standard 2>/dev/null; } | sort -u ); \
+	if [ -z "$$files" ]; then \
+		echo "[i] 工作副本干净，无触碰文件"; \
+	fi; \
+	hit=0; \
+	for f in $$files; do \
+		if grep "$$f" doc/plans/future_backlog.md 2>/dev/null | grep -v "~~" | grep -q .; then \
+			echo "[!] 台账命中（open 项）: $$f —— 闭环勘误或显式登记后再收尾"; \
+			grep "$$f" doc/plans/future_backlog.md | grep -v "~~" | head -2 | sed 's/^/    /'; \
+			hit=1; \
+		fi; \
+	done; \
+	if [ $$hit -eq 0 ]; then \
+		echo "[✓] reconcile：触碰文件 × future_backlog 无未处置 open 命中"; \
+	else \
+		echo "[i] 命中处理完成后本提示自动消失；命中仅为提示，收尾判断在人（standards §8 台账对账条）"; \
+	fi

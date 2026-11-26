@@ -84,7 +84,9 @@ pub struct RunBlockResponse {
     pub duration_ms: u64,
     pub assertions: Vec<ReportAssertionItem>,
     pub timing_waterfall: Option<TimingWaterfall>,
-    pub response_headers: HashMap<String, String>,
+    /// 同名多值保序（pairs 形态，与 HistoryDetailDto.response_headers 同构，防 HashMap 折叠）；
+    /// 值经 `from_utf8_lossy` 读回，非 ASCII 头值不静默丢失
+    pub response_headers: Vec<HttpHeaderDto>,
     pub response_body: Option<String>,
     pub error: Option<String>,
     pub warnings: Vec<String>,
@@ -148,6 +150,10 @@ pub struct SuiteItemResult {
     pub error: Option<String>,
     #[serde(default)]
     pub source_line: Option<usize>,
+    /// 断言明细摘要（gate-closure PRD R3，走查 F3：web 批量排障免跳 history 详情；
+    /// 复用 CLI 报告脱敏 DTO——expected/actual 已掩码；空数组不序列化）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assertions: Vec<ReportAssertionItem>,
 }
 
 /// 整篇文档套件批量执行响应

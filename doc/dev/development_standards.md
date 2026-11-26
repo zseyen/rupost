@@ -102,7 +102,8 @@
 ### 4.1 `to_str()` 静默丢值点全景处置 ⚓
 ***事故**：非 ASCII header 值在 parse/读回/发射/序列化四层各有丢值形态（报错拒绝/空串/跳过渲染/空串），分三个批次才修全。*
 
-- **规则**：`HeaderValue::to_str()` 只对可见 ASCII 成功——遇非 ASCII 值的**正确默认是 `String::from_utf8_lossy(v.as_bytes())`**（无损或显式可见），`unwrap_or("")` 与 `if let Ok` 跳过均为静默丢值，禁止新增。
+- **规则**：`HeaderValue::to_str()` 只对可见 ASCII 成功——遇非 ASCII 值的**正确默认是 `String::from_utf8_lossy(v.as_bytes())`**（无损或显式可见），`unwrap_or("")` 与 `if let Ok` 跳过均为静默丢值，禁止新增（fitness 棘轮 `header_value_to_str_silent_loss_patterns_ratchet` 机械化兜底，含折叠类 P4）。
+- **规则**：lossy 是**显示级保真**而非字节级保真——有效 UTF-8 的非 ASCII 值无损还原；**非 UTF-8 字节序列（如 Latin-1 遗留头）被 U+FFFD 篡改而非原样透传**，且经 `@capture` 进入变量链后污染下游模板。对头字节做签名、逐字节比对等字节级语义场景不得依赖 lossy 读回结果（2026-11-28 WS 握手头收口批登记）。
 - **规则**：新增/触碰含 `to_str()` 的代码时，确认该点已在 future_backlog 的丢值点盘点中处置（修复或显式登记）。
 - **规则**：`from_bytes` 允许 obs-text（0x80+）但拒绝控制字符（<0x20、0x7F）——header 注入防线依赖后者，改动构造方式时注入测试必须同行提交。
 
@@ -166,6 +167,8 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 * 触及 TLS/依赖版本 → `examples/run_all.sh`（唯一 TLS 探针）
 * 机械批量编辑（perl/python）→ `cargo fmt` 后再 `--check`
 * 文档哈希引用 → 血统校验（§1.2）
+* 修复类批次（同类模式收口）→ 收尾 `grep -rn '<pattern>' src/` 全仓清零，计数写进提交信息；**清单必须重新派生自 grep，不得沿用历史盘点/任务书清单**（⚓ 2026-11-28：P0-T2 按 11-09 盘点快照修复"6 文件 8 处"，漏网 `web/handlers/run.rs` 响应头与 `ws_runner.rs` 握手头两处同源形态——现由 fitness 头值保真棘轮机械化兜底）
+* 任何批次收尾 → 台账对账：`make reconcile`（机械形式）或 `grep -n '<本次触碰文件名>' doc/plans/future_backlog.md`——命中 open 项即闭环勘误或显式登记（⚓ 2026-11-28：流式行号回填与 curl lossy 均为搭车完成，无批次名义交付触发台账闭环，滞留 open 两条至勘误批才发现）
 
 ---
 

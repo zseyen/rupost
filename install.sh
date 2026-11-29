@@ -12,7 +12,7 @@
 # `curl | sh` 不是唯一路径——也可从 Release 页手动下载后本地模式安装。
 set -eu
 
-REPO="zsyzzx/rupost"
+REPO="zseyen/rupost"
 BIN="rupost"
 VERSION=""
 INSTALL_DIR="${RUPOST_INSTALL_DIR:-$HOME/.local/bin}"
@@ -62,15 +62,16 @@ if [ -z "$VERSION" ]; then
     VERSION=$(api_get latest)
     [ -n "$VERSION" ] || { echo "cannot resolve latest version"; exit 1; }
 fi
-# 产物名：先试 taiki-e 常见两种命名，任一存在即可（release 端命名稳定后可收紧）
+# 产物名：taiki-e 实测命名为 $BIN-$TARGET.tar.gz（无版本中缀，2026-11-30 真机
+# 冒烟修正）；另兼容带版本两种形态（本地自证 dist 可自行组织命名）
 TARBALL=""
 if [ -n "$LOCAL_DIR" ]; then
-    for cand in "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
+    for cand in "$BIN-$TARGET.tar.gz" "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
         [ -f "$LOCAL_DIR/$cand" ] && TARBALL="$cand" && break
     done
 else
     BASE="https://github.com/$REPO/releases/download/v$VERSION"
-    for cand in "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
+    for cand in "$BIN-$TARGET.tar.gz" "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
         if curl -fsLI "$BASE/$cand" >/dev/null 2>&1; then TARBALL="$cand"; break; fi
     done
 fi

@@ -16,7 +16,8 @@
 *   🎯 **[progress_summary.md](progress_summary.md)**：**项目唯一的当前开发进度事实来源**。记录已完成阶段、在仓代码映射与测试用例验证。
 *   📋 **[future_backlog.md](future_backlog.md)**：**统一未来待办需求池**。记录已收录但暂未排期的技术债务与前瞻特性（P1 / P2 / P3 / Won't Do）。
 *   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。
-*   📄 **[2026-11-29-contract-gate-closure-prd.md](2026-11-29-contract-gate-closure-prd.md)**：契约门禁闭环批次 PRD（**Accepted 实施中**）——strict 漂移旗标 + 基线 id @name 稳定化（走查 F1）+ web 断言明细（F3），吸收并取代 contract-strict PRD；[2026-11-29-contract-strict-prd.md](2026-11-29-contract-strict-prd.md) 已 Superseded 保留作决策记录。
+*   📄 **[2026-11-29-contract-gate-closure-prd.md](2026-11-29-contract-gate-closure-prd.md)**：契约门禁闭环批次 PRD（**Done，随 v0.5.0 发布**）——strict 漂移旗标 + 基线 id @name 稳定化（走查 F1）+ web 断言明细（F3），吸收并取代 contract-strict PRD（已 Superseded 留作决策记录）。
+*   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
 
 ---
 

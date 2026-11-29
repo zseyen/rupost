@@ -1,6 +1,6 @@
 # PRD：契约门禁闭环批次（strict 旗标 + 基线 id 稳定性 + web 断言明细）
 
-> **状态**：**Accepted（用户裁决 2026-11-29「新建 prd 来开始」）→ In Progress**
+> **状态**：**Done（2026-11-30 随 v0.5.0 发布交付）**——R1/R2/R3 已实施（strict 矩阵 + 双变异实证守护、web 断言明细集成断言），R4 文档随 CHANGELOG 0.5.0 收口；P2 延后项（JSON contract_drift 字段）留档待信号
 > **日期**：2026-11-29
 > **承接**：[User Story 走查记录](2026-11-29-user-story-api-walkthrough.md) F1/F2/F3 · ~~[2026-11-29-contract-strict-prd.md](2026-11-29-contract-strict-prd.md)~~（**Superseded——本 PRD 全量吸收其 R1-R4 与决策点，见文末勘误**）
 > **事实源分工**：本文件承载需求与规格，不记进度——完成后在 progress_summary 登记批次行

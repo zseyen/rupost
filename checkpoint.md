@@ -9,9 +9,10 @@
 
 * **项目定位**: 基于文档（`.http` 与 `.md`）驱动的极简高性能 API 测试、回归与排障引擎。
 * **分支与代码基线**:
-  * **主干分支**: `main`（jj default @ `5682eadc`，工作副本干净；本地提交待推进 `main` 书签时随 PR 一并处理）。
-  * **最新专题交付（2026-11-23）**: §11 专项安全审计 S1–S10 执行完毕——修复 2（插件 interpreter 裸名限定 / ws bridge 64 连接上限）+ 行为锁与探针 5 批 + 取证裁决 2 + 契约收口 1（stdin 首用告警与隐私边界），10 项全部三态归位（总表见 [architecture_review §11.1](doc/architecture/architecture_review_2026-11.md)；方法论结论见 [executed_plans_digest §8](doc/architecture/executed_plans_digest.md)）。
-  * **下一步工作入口**: ①**[wedge-first 战略方案](doc/plans/2026-11-25-wedge-first-refocus.md)**（2026-11-25 用户裁决：承认 wedge 工具定位、开发面四档、其余由社区承接）——P0 保真门禁 → P1 键位注册表 → P2 dogfood 自证 → P3 窄口径发布，全部为发布硬前置；②架构登记簿 [architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md) 三态台账（G1–G5 与 RR-1~3 **无触发不动**，巡检降频季度化）；③[future_backlog.md](doc/plans/future_backlog.md)（G 节档位以 wedge 方案 §3 为准）；④现行规范契约系列 `doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`（02/03 为代码引用锚点 SSOT）。
+  * **主干分支**: `main` @ `00c85ee1`（**已推送 origin**，2026-11-30）；tag `v0.5.0` 已推送，[Release 页](https://github.com/zseyen/rupost/releases/tag/v0.5.0) 五平台产物在架（sidecar 待补，见下）。
+  * **质量基线**: `cargo test --workspace` **1392 测试 0 失败**（84 套件；strict 矩阵 +3）；clippy/fmt 零漂移；fitness 头值保真棘轮四层；Windows CI 全绿（`display_posix` 归一修复后首绿）。
+  * **最新交付（2026-11-30 发布批）**: 契约门禁闭环（`--contract-strict` 漂移判失败 + 基线 id @name 稳定化 + web 断言明细）、头值保真查漏收口与棘轮化、install.sh 实测修正三处（产物名真形态 / REPO 引用 / sidecar 缺口 job）；发布执行与遗留清单见 [release-followup](doc/plans/2026-11-30-release-followup.md)。
+  * **下一步工作入口**: ①**[release-followup 清单](doc/plans/2026-11-30-release-followup.md)**——五项待写权限收尾（补 v0.5.0 sidecar → 在线正向冒烟 → nightly 首跑），完成后安装路径闭环；②架构登记簿 [architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md) 三态台账（**巡检已季度化**，C2 两项安全裁决必答 + 棘轮白名单重审）；③[future_backlog.md](doc/plans/future_backlog.md)（G 节档位以 wedge 方案 §3 为准）；④**反悔条款时钟已启动**（发布日 2026-11-30，~2027-02-28 复核 wedge 叙事）——期间核心进入"等信号"状态，治理工件冻结。
 * **质量保障金字塔**:
   * **全量回归**: `cargo test --workspace` **1375 测试 0 失败**（2026-11-23 审计终局门禁；79+ 套件，25+ 安全守护用例全部反假守护变异实证）。
   * **集成冒烟测试**: `tests/verify_features.sh` 15 步核心特性全通过（含插件体系 Stdio IPC 冒烟）。

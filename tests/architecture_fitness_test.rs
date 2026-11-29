@@ -216,6 +216,12 @@ const GATED_EDGES: &[(&str, &str, &[&str])] = &[
 const RATCHET_OTHER_MAX: usize = 59;
 const RATCHET_STRING_RESULT_MAX: usize = 42;
 
+/// Windows `display()` 产反斜杠路径——与测试内正斜杠注册清单比对前统一归一
+/// （2026-11-30 Windows CI 首跑暴露：gated_edges 与头值棘轮双双假红）
+fn display_posix(p: &Path) -> String {
+    p.display().to_string().replace('\\', "/")
+}
+
 fn collect_rs_files() -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -260,7 +266,7 @@ fn collect_edges() -> BTreeMap<(String, String), BTreeSet<String>> {
                 edges
                     .entry((bucket.clone(), target))
                     .or_default()
-                    .insert(file.display().to_string());
+                    .insert(display_posix(&file));
             }
         }
     }
@@ -336,7 +342,7 @@ fn dunder_keys_have_single_source_of_truth() {
             sites
                 .entry(cap[1].to_string())
                 .or_default()
-                .insert(file.display().to_string());
+                .insert(display_posix(&file));
         }
     }
     let duplicated: Vec<_> = sites.iter().filter(|(_, files)| files.len() > 1).collect();
@@ -397,7 +403,7 @@ fn per_file_pattern_counts(pattern: &str) -> BTreeMap<String, usize> {
             .map(|line| re.find_iter(line).count())
             .sum();
         if count > 0 {
-            map.insert(f.display().to_string(), count);
+            map.insert(display_posix(&f), count);
         }
     }
     map

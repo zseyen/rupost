@@ -14,10 +14,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 async fn test_default_user_agent() {
     let mock_server = MockServer::start().await;
 
-    // 预期接收到默认的 User-Agent
+    // 预期接收到默认的 User-Agent（KI-11：跟随 CARGO_PKG_VERSION，不再写死 1.0.0）
     Mock::given(method("GET"))
         .and(path("/ua"))
-        .and(header("user-agent", "rupost/1.0.0"))
+        .and(header(
+            "user-agent",
+            concat!("rupost/", env!("CARGO_PKG_VERSION")),
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_string("Default UA OK"))
         .mount(&mock_server)
         .await;

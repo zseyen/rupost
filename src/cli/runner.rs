@@ -103,6 +103,8 @@ struct CliRunner {
     formatter: ResponseFormatter,
     executor: TestExecutor,
     default_scheme: String,
+    debug: bool,
+    debug_on_failure: bool,
 }
 
 impl CliRunner {
@@ -126,6 +128,8 @@ impl CliRunner {
             formatter: ResponseFormatter::new(ResponseFormat::Verbose),
             executor,
             default_scheme: params.default_scheme.clone(),
+            debug: params.debug,
+            debug_on_failure: params.debug_on_failure,
         })
     }
 
@@ -150,10 +154,23 @@ impl CliRunner {
         }
         self.executor.persist_cookies();
 
+        // KI-5：非 2xx/执行失败同样打印状态行与响应体（curl/httpie 排障习惯），
+        // 「非 2xx 视为失败」只体现在退出码，不丢弃响应。
+        if let Some(response) = &result.response {
+            self.format_response(response);
+        }
+
+        // KI-3：--debug 输出网络诊断/分阶段耗时瀑布（与 test 文件模式同一渲染；
+        // 深度诊断报告优先，裁决序与 TestReporter::print_result 一致）
+        if let Some(ref report) = result.diagnose_report {
+            rupost::http::print_diagnose_report(report);
+        } else if (self.debug || (self.debug_on_failure && !result.success))
+            && let Some(ref timing) = result.timing
+        {
+            rupost::reporter::print_timing_waterfall(timing);
+        }
+
         if result.success {
-            if let Some(response) = result.response {
-                self.format_response(response);
-            }
             Ok(())
         } else {
             let err_msg = result
@@ -164,8 +181,8 @@ impl CliRunner {
         }
     }
 
-    fn format_response(&self, response: Response) {
-        match self.formatter.format(&response) {
+    fn format_response(&self, response: &Response) {
+        match self.formatter.format(response) {
             Ok(output) => println!("{}", output),
             Err(e) => error!("Failed to format response: {}", e),
         }

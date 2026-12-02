@@ -25,7 +25,8 @@ git tag v0.5.0 00c85ee1 && git push origin v0.5.0   # release.yml + 新 checksum
 ### 1.2 在线端到端正向冒烟（依赖 1.1；本机透明代理截胡大文件 GET，需换网络/环境）
 
 ```bash
-RUPOST_INSTALL_DIR=/tmp/ru_e2e sh <(curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh) -v 0.5.0
+curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh \
+  && RUPOST_INSTALL_DIR=/tmp/ru_e2e sh /tmp/rupost-install.sh -v 0.5.0
 # 期望：checksum verified → installed → rupost 0.5.0，exit 0
 ```
 

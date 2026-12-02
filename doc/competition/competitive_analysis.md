@@ -89,7 +89,7 @@
   - **文档化能力弱**（只能用注释）
   - 不适合作为 API 文档
 
-**详细对比**: 见 [`hurl_comparison.md`](file:///Users/zsyzzx/project/rust/rupost/doc/hurl_comparison.md)
+**详细对比**: 见 [`hurl_comparison.md`](hurl_comparison.md)
 
 ---
 

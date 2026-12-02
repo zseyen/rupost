@@ -30,6 +30,10 @@ pub enum HistoryCommands {
         /// Mask headers/body secrets in the exported snapshot (opt-in)
         #[arg(long)]
         mask_secrets: bool,
+
+        /// KI-10：允许覆盖已存在的输出文件（默认拒绝）
+        #[arg(long)]
+        force: bool,
     },
 
     /// Show detailed response and body/frames for a specific history entry

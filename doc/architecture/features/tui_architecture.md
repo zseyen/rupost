@@ -111,12 +111,12 @@ flowchart TD
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
 本档案完全吸收并承接了以下历史文档的核心内容与推演细节
-（标注 `(doc/tui)` 的原文已于 2026-11-19 治理删除，取回见 git 历史）：
-- [`design_overview.md` (doc/tui)](../legacy_research/tui/design_overview.md)：RuPost TUI 界面设计方案。
-- [`implementation_plan.md` (doc/tui)](../legacy_research/tui/implementation_plan.md)：TUI 实施方案与里程碑分解。
+（标注 `(doc/tui)` 的历史原稿已于 2026-11-19 治理归档至 git 历史，结论见 [`executed_plans_digest.md`](../executed_plans_digest.md)）：
+- `design_overview.md` (doc/tui)：RuPost TUI 界面设计方案。
+- `implementation_plan.md` (doc/tui)：TUI 实施方案与里程碑分解。
 - [`keybindings.md` (doc/tui)](../../tui/keybindings.md)：全量按键参考手册（`src/tui/keys.rs` 注册表生成，双向守护锁定）。
-- [`technical_architecture.md` (doc/tui)](../legacy_research/tui/technical_architecture.md)：TUI 技术结构与架构说明。
-- [`usage_and_testing.md` (doc/tui)](../legacy_research/tui/usage_and_testing.md)：TUI 模式使用与测试指南。
+- `technical_architecture.md` (doc/tui)：TUI 技术结构与架构说明。
+- `usage_and_testing.md` (doc/tui)：TUI 模式使用与测试指南。
 - `2026-10-18-tui-design-v3.md`：TUI V3 架构演进 PRD。
 - `2026-10-30-tui-streaming-debug-prd.md`：流式调试交互 PRD。
 - `2026-11-05-tui-cli-parity-prd.md`：TUI-CLI 特性对齐 PRD。

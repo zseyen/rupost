@@ -12,10 +12,16 @@ pub fn parse_metadata(line: &str) -> ParseResult<Option<Metadata>> {
     }
 
     // 分割指令和内容：@directive content
+    // KI-1/KI-1c 容错归一：无空格时再按 '=' 切（`# @name=Third`），指令尾部 ':'
+    // 剥掉（`# @name: Other`）——两者此前整段落入未知指令被静默丢弃（name: null）。
     let (directive, content) = match line.split_once(|c: char| c.is_whitespace()) {
         Some((d, c)) => (d, c.trim()),
-        None => (line, ""),
+        None => match line.split_once('=') {
+            Some((d, c)) => (d, c.trim()),
+            None => (line, ""),
+        },
     };
+    let directive = directive.trim_end_matches(':');
 
     match directive {
         "@name" => parse_name(content).map(Some),
@@ -260,7 +266,18 @@ fn parse_diagnose(content: &str) -> ParseResult<Metadata> {
 }
 
 fn parse_name(content: &str) -> ParseResult<Metadata> {
-    Ok(Metadata::Name(content.to_string()))
+    // KI-1：`# @name = GetUser` / `# @name: Other` 的 `=` / `:` 是分隔符而非名字的
+    // 一部分（README/quickstart 示例写法），剥掉后取名字；非法写法不再静默成
+    // 空名字导致 `--only @X` / `export -n X` 全部落空。
+    let name = content.trim_start_matches(['=', ':']).trim();
+    if name.is_empty() {
+        return Err(ParseError::InvalidMetadata {
+            line: 0,
+            message: "Invalid @name syntax. Name cannot be empty (example: `# @name Login`)"
+                .to_string(),
+        });
+    }
+    Ok(Metadata::Name(name.to_string()))
 }
 
 fn parse_skip(content: &str) -> ParseResult<Metadata> {
@@ -437,6 +454,39 @@ mod tests {
     fn test_parse_name() {
         let result = parse_metadata("@name Test Request").unwrap().unwrap();
         assert!(matches!(result, Metadata::Name(ref s) if s == "Test Request"));
+    }
+
+    /// KI-1/KI-1c：文档示例的 `= X` / `: X` / `=X` 写法必须解析出干净的名字，
+    /// 不再得到 "= X" 或静默 null。
+    #[test]
+    fn test_parse_name_strips_separator_prefixes() {
+        // README/quickstart 写法：`# @name = GetUser`
+        let result = parse_metadata("@name = GetUser").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "GetUser"));
+
+        // KI-1c：`# @name: Other`
+        let result = parse_metadata("@name: Other").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "Other"));
+
+        // KI-1c：`# @name=Third`（无空格）
+        let result = parse_metadata("@name=Third").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "Third"));
+
+        // 紧凑写法 `@name=Login`
+        let result = parse_metadata("@name =Login").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "Login"));
+
+        // 无分隔符的常规写法不受影响
+        let result = parse_metadata("@name Login").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "Login"));
+    }
+
+    /// KI-1：非法写法显式报错，不静默吞掉。
+    #[test]
+    fn test_parse_name_empty_is_error() {
+        assert!(parse_metadata("@name").is_err());
+        assert!(parse_metadata("@name =").is_err());
+        assert!(parse_metadata("@name :").is_err());
     }
 
     #[test]

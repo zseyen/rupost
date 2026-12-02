@@ -97,10 +97,10 @@ flowchart TD
 
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
-本档案完全吸收并承接了以下历史文档的核心内容与推演细节：
-- [`production_debug_mode_assessment.md`](../legacy_research/debug/production_debug_mode_assessment.md)：生产调试模式功能评估报告。
-- [`production_debug_mode_business_analysis.md`](../legacy_research/debug/production_debug_mode_business_analysis.md)：生产调试模式商业价值分析报告。
-- [`production_debugging_features.md`](../legacy_research/debug/production_debugging_features.md)：生产环境问题排查功能设计。
+本档案完全吸收并承接了以下历史文档的核心内容与推演细节（原文已于 2026-11-19 治理归档至 git 历史，结论见 [`executed_plans_digest.md`](../executed_plans_digest.md)）：
+- `production_debug_mode_assessment.md`：生产调试模式功能评估报告。
+- `production_debug_mode_business_analysis.md`：生产调试模式商业价值分析报告。
+- `production_debugging_features.md`：生产环境问题排查功能设计。
 - `2026-06-23-network-diagnostics-and-stream-capture.md`：网络诊断与流式捕获 PRD。
 - `2026-07-01-snapshot-replay-roadmap.md`：快照与重放路线图。
 - `2026-07-11-history-storage-optimization-design.md`：历史存储优化设计。

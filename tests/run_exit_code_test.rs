@@ -119,7 +119,9 @@ async fn test_report_html_default_path_written_in_cwd() {
     );
 }
 
-/// 空扫描（目录内无 .http/.md）不产生任何报告文件——恢复迁移前语义并锁定（审查 P1）
+/// 空扫描（目录内无 .http/.md）不产生任何报告文件——恢复迁移前语义并锁定（审查 P1）。
+/// KI-6 契约更新：空扫描属输入错误，退出码由 0 改为 2（防 CI 假绿），
+/// 本测试的副作用断言（不写报告文件）保持不变。
 #[tokio::test]
 async fn test_empty_scan_writes_no_report_file() {
     let dir = tempdir().unwrap();
@@ -133,9 +135,10 @@ async fn test_empty_scan_writes_no_report_file() {
         .output()
         .expect("spawn rupost test subprocess");
 
-    assert!(
-        out.status.success(),
-        "empty scan must exit 0, stderr: {}",
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "empty scan must exit 2 (input error, KI-6), stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(

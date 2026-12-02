@@ -67,6 +67,20 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                     )));
                 }
             };
+            // KI-7：--mode/--report 非法值显式拒绝（此前静默回退默认值，用户误以为已生效）；与 --timing 同走语法错误 exit 2
+            if !matches!(mode.as_str(), "sequential" | "parallel") {
+                return Err(rupost::RupostError::ParseError(format!(
+                    "无效的 --mode '{mode}'（合法取值: sequential|parallel）"
+                )));
+            }
+            match report.to_ascii_lowercase().as_str() {
+                "terminal" | "json" | "html" | "junit" | "xml" => {}
+                other => {
+                    return Err(rupost::RupostError::ParseError(format!(
+                        "无效的 --report '{other}'（合法取值: terminal|json|html|junit/xml）"
+                    )));
+                }
+            }
             let options = rupost::runner::TestSuiteOptions {
                 paths,
                 mode,
@@ -112,6 +126,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             if outcome.has_failure || strict_blocked {
                 std::process::exit(1);
             }
+            // KI-6：无可执行用例（路径存在但无 .http/.md、目录为空）属于输入错误，
+            // 非 0 退出防 CI 假绿（与「路径不存在 exit 1」区分，归工具/输入错误 exit 2）
+            if outcome.batch_results.is_empty() {
+                std::process::exit(2);
+            }
         }
         Some(Commands::History { command }) => match command {
             HistoryCommands::List { limit, reverse } => {
@@ -130,8 +149,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 last,
                 output,
                 mask_secrets,
+                force,
             } => {
-                rupost::history::export_history_snapshot(last, &output, mask_secrets)?;
+                rupost::history::export_history_snapshot(last, &output, mask_secrets, force)?;
             }
         },
         Some(Commands::Diagnose(args)) => {
@@ -144,6 +164,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 interactive: args.interactive,
                 templatize_host: args.templatize_host,
                 keep_credentials: args.keep_credentials,
+                force: args.force,
             };
             rupost::generator::run_generate(opts)?;
         }

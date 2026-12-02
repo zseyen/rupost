@@ -11,7 +11,7 @@
   - [`03-plugin-spi-and-degradation.md`](./03-plugin-spi-and-degradation.md)
   - [`04-testing-strategy-and-scenarios.md`](./04-testing-strategy-and-scenarios.md)
   - [`05-comprehensive-architecture-and-requirements-summary.md`](./05-comprehensive-architecture-and-requirements-summary.md)
-  - [`ai-master-roadmap.md`](../archive/2026-q4/2026-10-27-ai-master-roadmap.md)
+  - `ai-master-roadmap.md`（2026-11-19 治理已归档至 git 历史，结论见 [`doc/architecture/executed_plans_digest.md`](../../architecture/executed_plans_digest.md)）
 
 ---
 

@@ -155,14 +155,14 @@ fn test_history_show_by_index_id_and_notfound() {
     let temp_dir = tempdir().expect("create temp dir");
     let dir_path = temp_dir.path();
 
-    // 1. 空历史库测试
+    // 1. 空历史库测试（KI-8：未命中必须非 0 退出，脚本可检测）
     let out_empty = Command::new(rupost_bin())
         .env("RUPOST_HISTORY_DIR", dir_path)
         .args(["history", "show", "1"])
         .output()
         .expect("run history show empty");
-    assert!(out_empty.status.success());
-    assert!(String::from_utf8_lossy(&out_empty.stdout).contains("No history entries found"));
+    assert!(!out_empty.status.success());
+    assert!(String::from_utf8_lossy(&out_empty.stderr).contains("No history entries found"));
 
     let e_old = create_test_entry(
         "aaaa1111-0000-0000-0000-000000000001",
@@ -209,22 +209,22 @@ fn test_history_show_by_index_id_and_notfound() {
     assert!(out_short.status.success());
     assert!(String::from_utf8_lossy(&out_short.stdout).contains("http://example.com/old"));
 
-    // 5. show 越界索引
+    // 5. show 越界索引（KI-8：非 0 退出）
     let out_oob = Command::new(rupost_bin())
         .env("RUPOST_HISTORY_DIR", dir_path)
         .args(["history", "show", "999"])
         .output()
         .expect("run history show oob");
-    assert!(out_oob.status.success());
-    assert!(String::from_utf8_lossy(&out_oob.stdout).contains("out of range"));
+    assert!(!out_oob.status.success());
+    assert!(String::from_utf8_lossy(&out_oob.stderr).contains("out of range"));
 
-    // 6. show 未命中 ID
+    // 6. show 未命中 ID（KI-8：非 0 退出）
     let out_missing = Command::new(rupost_bin())
         .env("RUPOST_HISTORY_DIR", dir_path)
         .args(["history", "show", "ffffffff-missing"])
         .output()
         .expect("run history show missing");
-    assert!(out_missing.status.success());
+    assert!(!out_missing.status.success());
     assert!(!String::from_utf8_lossy(&out_missing.stdout).contains("RuPost History Entry Details"));
 }
 
@@ -417,7 +417,14 @@ fn test_history_export_last_n_truncates() {
     write_history_entries(dir_path, &[e1, e2, e3]);
 
     let run_export = |extra: &[&str]| {
-        let mut args = vec!["history", "export", "-o", out_file.to_str().unwrap()];
+        // 同一输出文件多次导出 → 逐次 --force（KI-10：默认拒绝覆盖已有文件）
+        let mut args = vec![
+            "history",
+            "export",
+            "-o",
+            out_file.to_str().unwrap(),
+            "--force",
+        ];
         args.extend_from_slice(extra);
         Command::new(rupost_bin())
             .env("RUPOST_HISTORY_DIR", dir_path)

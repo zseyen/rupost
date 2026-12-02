@@ -10,6 +10,9 @@ async fn main() -> Result<()> {
     // 初始化日志系统
     rupost::logger::init_logger();
 
+    // KI-4：stdout 被下游提前关闭（| head）时静默退出（141），不 panic(101)
+    rupost::install_broken_pipe_guard();
+
     // 全部命令派发下沉 cli.rs（本文件保持无业务逻辑，< 20 行）。
     // 退出码三值契约归位（01 §2.1，M6-5）：AST 语法解析错误 exit 2；
     // WP-4 复现包工件创建失败同样 exit 2（工件 I/O 故障不得掩盖测试结果，

@@ -46,19 +46,19 @@ pub fn show_history(target: &str) -> Result<()> {
     let storage = HistoryStorage::new();
     let entries = storage.list()?;
     if entries.is_empty() {
-        println!("No history entries found.");
-        return Ok(());
+        // KI-8：未命中（空库/越界/无匹配）非 0 退出，脚本可检测
+        return Err(crate::RupostError::NotFound(
+            "No history entries found.".to_string(),
+        ));
     }
 
     // 尝试解析为正整数 N，表示匹配最近最新（1-indexed）的第 N 条
     let selected_entry = if let Ok(n) = target.parse::<usize>() {
         if n == 0 || n > entries.len() {
-            println!(
-                "Index {} out of range. Total entries: {}.",
-                n,
+            return Err(crate::RupostError::NotFound(format!(
+                "Index {n} out of range. Total entries: {}.",
                 entries.len()
-            );
-            return Ok(());
+            )));
         }
         // 倒数第 n 条，即 entries.len() - n
         Some(&entries[entries.len() - n])
@@ -116,7 +116,10 @@ pub fn show_history(target: &str) -> Result<()> {
         }
         println!("=====================================================");
     } else {
-        println!("No matching history entry found for '{}'.", target);
+        // KI-8：未命中非 0 退出
+        return Err(crate::RupostError::NotFound(format!(
+            "No matching history entry found for '{target}'."
+        )));
     }
 
     Ok(())

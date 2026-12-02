@@ -71,8 +71,10 @@ doc/
 │   └── github_actions.md          # CI 自动化流水线
 ├── competition/                   # 竞品分析与行业战略
 ├── templates/                     # 模版库 (prd-template.md 由 Makefile 动态引用)
-└── plans/                         # 演进规划中枢（已完成执行文档经两批治理萃取入 digest，原文归 git）
+└── plans/                         # 演进规划中枢（已完成执行文档经三批治理萃取入 digest，原文归 git）
     ├── README.md                  # 演进主线总纲与交叉引用索引
+    ├── 2026-11-25-wedge-first-refocus.md  # 现行战略与开发重心 SSOT
+    ├── 2026-11-30-release-followup.md     # v0.5.0 发布收尾待办清单
     ├── progress_summary.md        # 唯一开发进度事实来源 (SSOT)
     ├── future_backlog.md          # 统一未来待办需求池
     └── 2026-11-10-cross-scenario-engine-and-plugins/  # 插件/快照契约规范系列（代码引用锚点）
@@ -81,5 +83,5 @@ doc/
 ### 文档维护契约
 1. **单一事实来源原则**：所有开发进度的新增与闭环，必须且仅能记录于 [`doc/plans/progress_summary.md`](plans/progress_summary.md)；未排期想法统一录入 [`doc/plans/future_backlog.md`](plans/future_backlog.md)。
 2. **规范模板契约**：所有新功能必须先通过 `make prd` 生成标准模版并进行架构评审，确认后再进入代码实现。
-3. **零破损原则**：保持各子目录中的重定向说明与历史原案链接通畅，确保外部工具链（Makefile、CI 脚本）稳定运行。
-4. **执行文档生命周期**（2026-11-19 制度化）：已完成的 PRD/实施计划删除前必须萃取结论入 [`architecture/executed_plans_digest.md`](architecture/executed_plans_digest.md)，原文以 git 历史为准；设想超两季度未启动 → future_backlog 一行条目。
+3. **零破损原则**：保持外部工具链引用锚点（`doc/tui/keybindings.md`、`doc/templates/prd-template.md`、`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`）路径稳定，清除无实体的断链重定向壳。
+4. **执行文档生命周期**（2026-11-19 制度化）：已完成的 PRD/实施计划删除前必须萃取结论入 [`architecture/executed_plans_digest.md`](architecture/executed_plans_digest.md)（实战教训入 [`dev/development_standards.md`](dev/development_standards.md)），原文以 git 历史为准；设想超两季度未启动 → future_backlog 一行条目。

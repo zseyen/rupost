@@ -39,7 +39,7 @@ impl Client {
 
     /// Create a new client without cookie support.
     pub fn new(user_agent: Option<&str>) -> Self {
-        let ua = user_agent.unwrap_or("rupost/1.0.0");
+        let ua = user_agent.unwrap_or(concat!("rupost/", env!("CARGO_PKG_VERSION")));
         Self {
             inner: Self::base_builder(ua)
                 .build()
@@ -55,7 +55,7 @@ impl Client {
         cookie_store: Arc<CookieStoreMutex>,
         user_agent: Option<&str>,
     ) -> Self {
-        let ua = user_agent.unwrap_or("rupost/1.0.0");
+        let ua = user_agent.unwrap_or(concat!("rupost/", env!("CARGO_PKG_VERSION")));
         Self {
             inner: Self::base_builder(ua)
                 .cookie_store(true)

@@ -17,10 +17,19 @@ pub struct GenerateOptions {
     pub templatize_host: bool,
     /// E-3：保留明文凭据（T2 溯源不命中时免手工回填 token）
     pub keep_credentials: bool,
+    /// KI-10：目标文件已存在时允许覆盖（默认拒绝，与 export -o / init 一致）
+    pub force: bool,
 }
 
 /// 执行从历史生成测试文件的机制层函数
 pub fn run_generate(opts: GenerateOptions) -> Result<()> {
+    // KI-10：目标已存在默认拒绝覆盖（此前静默覆写用户文件）
+    if !opts.force && fs::metadata(&opts.output_file).is_ok() {
+        return Err(crate::RupostError::FileExists(format!(
+            "File already exists: {}. Use --force to overwrite.",
+            opts.output_file
+        )));
+    }
     let storage = HistoryStorage::new();
     let strategy = if opts.interactive {
         SelectionStrategy::Interactive

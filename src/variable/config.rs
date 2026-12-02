@@ -217,6 +217,9 @@ impl ConfigLoader {
         cli_vars: &[(String, String)],
         env_file: Option<(&str, bool)>,
     ) -> (VariableContext, Vec<String>) {
+        // KI-2：未显式指定环境时回退 rupost.toml 顶层 default_env（显式 -e 永远优先）；
+        // 回落后的行为与显式 -e 完全一致
+        let env_name = env_name.or(config.default_env.as_deref());
         let mut context = VariableContext::new();
         let mut vars = HashMap::new();
         let mut warnings = Vec::new();
@@ -501,6 +504,46 @@ token = "${PROD_TOKEN}"
         let cli_vars = vec![("token".to_string(), "custom-token".to_string())];
         let (context, _) = ConfigLoader::build_context(&config, Some("dev"), &cli_vars, None);
         assert_eq!(context.get("token").as_deref(), Some("custom-token"));
+    }
+
+    /// KI-2：顶层 `default_env` 必须被解析，且未显式指定环境时作为默认环境生效；
+    /// 显式 -e 永远优先。
+    #[test]
+    fn test_default_env_fallback_and_explicit_override() {
+        let config: VariableConfig = toml::from_str(
+            r#"
+default_env = "dev"
+
+[environments.dev]
+base_url = "http://dev.local"
+
+[environments.staging]
+base_url = "http://staging.local"
+"#,
+        )
+        .unwrap();
+        assert_eq!(config.default_env.as_deref(), Some("dev"));
+
+        // 未显式指定环境 → 使用 default_env 指向的环境
+        let (context, _) = ConfigLoader::build_context(&config, None, &[], None);
+        assert_eq!(context.get("base_url").as_deref(), Some("http://dev.local"));
+
+        // 显式指定环境 → 优先于 default_env
+        let (context, _) = ConfigLoader::build_context(&config, Some("staging"), &[], None);
+        assert_eq!(
+            context.get("base_url").as_deref(),
+            Some("http://staging.local")
+        );
+
+        // 旧 toml 无该键 → None（零破坏）
+        let legacy: VariableConfig = toml::from_str(
+            r#"
+[environments.dev]
+base_url = "http://dev.local"
+"#,
+        )
+        .unwrap();
+        assert!(legacy.default_env.is_none());
     }
 
     #[test]

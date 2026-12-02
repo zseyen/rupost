@@ -22,4 +22,8 @@ pub struct GenerateArgs {
     /// Rewrite request origin as {{base_url}} so the file runs across environments
     #[arg(long = "templatize-host")]
     pub templatize_host: bool,
+
+    /// KI-10：允许覆盖已存在的输出文件（默认拒绝）
+    #[arg(long)]
+    pub force: bool,
 }

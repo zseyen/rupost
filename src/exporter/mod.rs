@@ -164,8 +164,10 @@ pub fn run_export(opts: ExportRunOptions) -> Result<()> {
     }
 
     if rendered_commands.is_empty() {
-        println!("No active requests matched to export.");
-        return Ok(());
+        // KI-9：按 @name/-n 过滤未命中时非 0 退出，便于脚本检测
+        return Err(RupostError::NotFound(
+            "No active requests matched to export.".to_string(),
+        ));
     }
 
     // 6. 输出组装

@@ -632,7 +632,8 @@ HIST_DIR=$(mktemp -d /tmp/rupost_hist_replay_XXXXXX)
 printf '%s\n' '{"id":"h1","timestamp":"2026-11-04T00:00:00Z","duration_ms":10,"request":{"method":"GET","url":"http://origin/ok","headers":{},"body":null},"source":"smoke","response":{"status":200,"headers":{},"body":"{\"ok\":true}"}}' > "$HIST_DIR/history.jsonl"
 HIST_SNAP=$(mktemp /tmp/rupost_hist_snap_XXXXXX)
 HIST_OUT=$(mktemp /tmp/rupost_hist_replay_out_XXXXXX)
-RUPOST_HISTORY_DIR="$HIST_DIR" $RUPOST_BIN history export --last 1 -o "$HIST_SNAP" > /dev/null 2>&1 \
+# KI-10 契约：目标已存在默认拒绝覆盖——mktemp 占位文件预期被写入，显式 --force
+RUPOST_HISTORY_DIR="$HIST_DIR" $RUPOST_BIN history export --last 1 -o "$HIST_SNAP" --force > /dev/null 2>&1 \
     || { echo -e "${RED}[ERROR] history export 失败（供给链闭环前置步）！${NC}"; exit 1; }
 HIST_EXIT=0
 $RUPOST_BIN replay "$HIST_SNAP" --target "http://127.0.0.1:${REPLAY_PORT}" > "$HIST_OUT" 2>&1 || HIST_EXIT=$?

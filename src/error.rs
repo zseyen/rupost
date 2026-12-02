@@ -58,6 +58,16 @@ pub enum RupostError {
     #[error("契约基线工件错误: {0}")]
     ContractBaselineError(String),
 
+    /// 目标不存在（KI-8/KI-9：历史条目越界/短 ID 无匹配、导出 @name 过滤未命中）——
+    /// 未命中必须可识别地非 0 退出；结构化变体同时满足 Other(String) 棘轮（登记簿 N1）
+    #[error("{0}")]
+    NotFound(String),
+
+    /// 目标文件已存在且未获覆盖许可（KI-10：export -o / init / generate /
+    /// history export 的「拒绝覆盖」契约一致化；`--force` 放行）
+    #[error("{0}")]
+    FileExists(String),
+
     #[error("{0}")]
     Other(String),
 }
@@ -72,9 +82,17 @@ impl RupostError {
             RupostError::DependencyNotFound { .. } => Some(
                 "请检查 @depends-on 指令中声明的依赖文件路径是否正确，并确认执行测试时指定了该依赖文件所在的目录或路径。",
             ),
-            RupostError::SecurityViolation(_) => Some(
-                "请求路径违反了沙箱安全策略（目录穿越/隐藏文件/扩展名白名单）。请确认目标路径位于工作区内且为允许的文档类型。",
-            ),
+            RupostError::SecurityViolation(msg) => {
+                // KI-12：「目标已存在」与目录穿越/隐藏文件/扩展名白名单无关，
+                // 附沙箱策略提示会误导排障——按消息上下文给对应处方
+                if msg.contains("目标路径已存在") {
+                    Some("请更换目标路径，或先删除既有文件/目录后重试（符号链接同样拒绝）。")
+                } else {
+                    Some(
+                        "请求路径违反了沙箱安全策略（目录穿越/隐藏文件/扩展名白名单）。请确认目标路径位于工作区内且为允许的文档类型。",
+                    )
+                }
+            }
             _ => None,
         }
     }
@@ -115,5 +133,23 @@ mod tests {
         let err_parse = RupostError::ParseError("invalid syntax".to_string());
         let err_parse_str = err_parse.to_user_friendly_string();
         assert_eq!(err_parse_str, "解析错误: invalid syntax");
+    }
+
+    /// KI-12：「目标已存在」类 SecurityViolation 给换路径/删除处方，
+    /// 不再附带不相关的沙箱策略提示；真正路径违规仍保留原提示。
+    #[test]
+    fn test_security_violation_suggestion_by_context() {
+        let exists = RupostError::SecurityViolation(
+            "目标路径已存在，拒绝覆盖（符号链接同样拒绝）: inc (\"inc\")".to_string(),
+        );
+        let s = exists.to_user_friendly_string();
+        assert!(s.contains("请更换目标路径"), "应有针对性处方: {s}");
+        assert!(
+            !s.contains("沙箱安全策略"),
+            "不得附带不相关的沙箱策略提示: {s}"
+        );
+
+        let traversal = RupostError::SecurityViolation("路径越界: ../x".to_string());
+        assert!(traversal.to_user_friendly_string().contains("沙箱安全策略"));
     }
 }

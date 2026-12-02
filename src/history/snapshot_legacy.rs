@@ -63,7 +63,18 @@ pub fn read_snapshot_suite_compat<P: AsRef<Path>>(path: P) -> Result<SnapshotSui
 }
 
 /// 将最近 N 条历史条目导出为可重放快照套件文件。
-pub fn export_history_snapshot(last: usize, output: &str, mask_secrets: bool) -> Result<()> {
+/// KI-10：目标文件已存在时默认拒绝覆盖（`--force` 放行），与 export -o / init 对齐。
+pub fn export_history_snapshot(
+    last: usize,
+    output: &str,
+    mask_secrets: bool,
+    force: bool,
+) -> Result<()> {
+    if !force && Path::new(output).exists() {
+        return Err(RupostError::FileExists(format!(
+            "File already exists: {output}. Use --force to overwrite."
+        )));
+    }
     let storage = HistoryStorage::new();
     let entries = select_entries(&storage, SelectionStrategy::Last(last))?;
     if entries.is_empty() {

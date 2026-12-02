@@ -286,6 +286,38 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 
 ---
 
+## 14. 发布、文档契约与 CLI 边界纪律（2026-11-30 ~ 2026-12-02 实测批修提炼）
+
+> 来源：v0.5.0 发布实测修正（2026-11-30）与外部用户按 README/quickstart 全场景走查 18 项问题批修（KI-1~KI-18，2026-12-02，结论见 [executed_plans_digest §10](../architecture/executed_plans_digest.md)）。核心教训：**本地单测全绿 ≠ 真实外部用户首次安装与照文档运行成功**——发布链、文档示例与 CLI 退出码/覆盖契约的边界盲区在外部真机测试中被成簇击穿。
+
+### 14.1 发布脚本双路径同源与一键命令失败传播 ⚓
+***事故（KI-16/17/18）**：v0.5.0 发布前 `install.sh` 仅测了 `RUPOST_INSTALL_LOCAL` 离线模式，上线后远程 `fetch()` 因漏拼 `$BASE/v$VERSION/` 把裸文件名当 URL 发给 curl（全平台 500 不可用）；同时 `release.yml` 漏生 `.sha256` sidecar 致校验器一律 REFUSED；README 的 `sh <(curl ...)` 进程替换在 curl 404 时仍把空输入交给 `sh` 并返回 exit 0，伪装安装成功。*
+
+- **规则**：发布安装脚本的远程分支与离线分支必须共享同一 URL/文件名拼装契约，禁止仅测离线分支即放行发布；CI/release 流水线产物命名、sidecar 清单与安装脚本的探测假设必须同批对账。
+- **规则**：面向用户的安装/执行一键命令**禁止使用 `sh <(curl ...)` 进程替换形态**；必须「先下载校验（`curl -fsSL <url> -o <tmp>`）`&&` 再执行（`sh <tmp>`）」，确保下载失败阻断后续执行并传播非零退出码。
+
+### 14.2 文档示例即契约，禁止「先写文档后实现」漂移 ⚓
+***事故（KI-1/2/3/15）**：外部用户照 README / quickstart / 架构文档书写 `# @name = Login`、`rupost.toml` 顶层 `default_env`、内联 `--debug` 与 `matches` 运算符时连续撞墙——代码要么从未实现（`default_env` 被 serde 静默丢弃、`matches` 仅存在于架构文档），要么解析/渲染口径比文档窄（`@name` 只认空格分隔、内联路径未接入瀑布渲染）。*
+
+- **规则**：用户手册、README 与架构档案中的每个配置键、元数据语法、CLI 选项组合与运算符，必须在写入文档的**同批次**具备对应实现与回归测试；未实现构想只允许登记于 `future_backlog.md`，严禁写进用户指南或现行架构特性表。
+- **规则**：全局配置项（如 `default_env`）的默认回退必须下沉至领域构造层单一入口（如 `build_context`），禁止只挂单个子命令，确保 `test` / 内联 / `export` / TUI 全入口同源生效。
+
+### 14.3 CLI 三值退出码、管道守护与覆盖保护全口径对齐 ⚓
+***事故（KI-4~KI-10）**：大输出接 `| head` 触发 Rust `println!` Broken pipe panic（exit 101 刷回溯）；内联 4xx/5xx 吞掉状态行与响应体仅留退出码 1；空目录扫描 exit 0、`--mode`/`--report` 非法值静默回落、`history show`/`export` 过滤未命中均 exit 0；`generate`/`history export` 无保护静默覆盖已有目标文件（与 `export -o` / `init` 契约分裂）。*
+
+- **规则**：CLI 退出码三值契约（0 成功 / 1 业务或测试失败 / 2 工具输入或契约工件错误）覆盖全部子命令——空扫描与非法枚举值（`--mode`/`--report`/`--timing`）显式拒绝 exit 2；显式查询或过滤未命中返回结构化 `RupostError::NotFound`（非 0）。
+- **规则**：全部写盘类命令（`export -o` / `generate` / `history export` / `init`）默认拒绝覆盖已存在目标（结构化 `RupostError::FileExists`），统一由 `--force` 显式放行；shell 测试脚本中 `mktemp` 会预创建 0 字节占位文件，调用写盘命令时须显式传 `--force` 或改用子路径。
+- **规则**：面向终端与管道的 CLI 入口必须安装 Broken pipe panic 守护（静默按 SIGPIPE 惯例 exit 141，不刷 panic 回溯）；内联请求遇 HTTP 4xx/5xx 时「失败」只体现在退出码，仍须照常渲染状态行与响应体供排障。
+
+### 14.4 错误变体结构化与跨平台系统路径噪声隔离 ⚓
+***事故（KI-12/13 与 Other 棘轮拦截）**：新增 6 处未命中/文件已存在错误初版挂到 `RupostError::Other`，被 `architecture_fitness_test` 棘轮当场拦红；错误 `suggestion()` 未按上下文分流导致「目标已存在」附带无关沙箱策略文案；Linux usrmerge 环境 `/bin -> /usr/bin` symlink 触发插件目录 `is_trusted_dir` 不可信告警刷屏。*
+
+- **规则**：新增面向用户的稳定错误语义一律定义结构化 `RupostError` 变体（如 `NotFound`、`FileExists`），禁止堆积 `RupostError::Other`（棘轮基线只降不升）；未在模块依赖登记簿登记 `-> error` 边的模块，通过 crate 根重导出 `crate::RupostError` 引用。
+- **规则**：错误处方（`suggestion()`）必须按具体语义上下文精确分流，禁止无关安全/沙箱提示串联到普通输入错误。
+- **规则**：路径安全校验面对跨平台系统默认布局（如 usrmerge symlink）须同时检查字面路径与规范化真实路径，仅对系统目录静默告警噪声，绝不放松对用户/工作区不可信路径的防线。
+
+---
+
 ## 附：本文件维护纪律
 
 * 每条规则必须锚定至少一次真实事故（⚓ 标记）；无事故锚点的通用建议放 future_backlog。

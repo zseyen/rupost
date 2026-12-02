@@ -105,11 +105,11 @@ flowchart TD
 
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
-本档案完全吸收并承接了以下历史文档的核心内容与推演细节：
-- [`cookie_integration_thought_process.md`](../legacy_research/cookie/cookie_integration_thought_process.md)：早期 Cookie 接入思路说明与痛点分析。
-- [`cookie_management_plan.md`](../legacy_research/cookie/cookie_management_plan.md)：Cookie 管理功能实施方案。
-- [`cookie_test_specification.md`](../legacy_research/cookie/cookie_test_specification.md)：Cookie 功能与测试技术规约（文件锁、降级策略详述）。
-- [`metadata_parser_comparison.md`](../legacy_research/cookie/metadata_parser_comparison.md)：Trait vs 静态 Match 方案的纳秒级基准对比。
-- [`metadata_parser_implementation.md`](../legacy_research/cookie/metadata_parser_implementation.md)：元数据解析器实现方案。
-- [`metadata_parser_trait_approach.md`](../legacy_research/cookie/metadata_parser_trait_approach.md)：元数据解析器重构方案草案。
-- [`parser_optimization_suggestions.md`](../legacy_research/cookie/parser_optimization_suggestions.md)：Parser 模块优化建议。
+本档案完全吸收并承接了以下历史文档的核心内容与推演细节（原文已于 2026-11-19 治理归档至 git 历史，结论见 [`executed_plans_digest.md`](../executed_plans_digest.md)）：
+- `cookie_integration_thought_process.md`：早期 Cookie 接入思路说明与痛点分析。
+- `cookie_management_plan.md`：Cookie 管理功能实施方案。
+- `cookie_test_specification.md`：Cookie 功能与测试技术规约（文件锁、降级策略详述）。
+- `metadata_parser_comparison.md`：Trait vs 静态 Match 方案的纳秒级基准对比。
+- `metadata_parser_implementation.md`：元数据解析器实现方案。
+- `metadata_parser_trait_approach.md`：元数据解析器重构方案草案。
+- `parser_optimization_suggestions.md`：Parser 模块优化建议。

@@ -115,11 +115,11 @@ flowchart TD
 
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
-本档案完全吸收并承接了以下历史文档的核心内容与推演细节：
-- [`multi_file_and_directory_testing.md`](../legacy_research/folder_execution/multi_file_and_directory_testing.md)：多文件与目录递归测试的设计规格说明书。
-- [`technical_plan.md` (folder_execution)](../legacy_research/folder_execution/technical_plan.md)：文件夹测试执行技术方案（执行模式、控制流）。
-- [`technical_plan.md` (script)](../legacy_research/script/technical_plan.md)：动态脚本能力技术方案与语言选型（Rhai vs Boa vs Lua 详细对比）。
-- [`assertion-data-flow.md`](../legacy_research/assertion/assertion-data-flow.md)：断言系统数据流转详解与 AST 转换。
+本档案完全吸收并承接了以下历史文档的核心内容与推演细节（原文已于 2026-11-19 治理归档至 git 历史，结论见 [`executed_plans_digest.md`](../executed_plans_digest.md)）：
+- `multi_file_and_directory_testing.md`：多文件与目录递归测试的设计规格说明书。
+- `technical_plan.md` (folder_execution)：文件夹测试执行技术方案（执行模式、控制流）。
+- `technical_plan.md` (script)：动态脚本能力技术方案与语言选型（Rhai vs Boa vs Lua 详细对比）。
+- `assertion-data-flow.md`：断言系统数据流转详解与 AST 转换。
 - `2026-06-04-multi-file-testing-design.md`：多文件并发执行与拓扑设计 PRD。
 - `2026-06-05-sprint3-scripting-and-flow-control-prd.md`：Sprint 3 脚本与流控设计 PRD。
 - `2026-06-16-heuristic-auto-split-prd.md`：大型测试集启发式自动拆分规划。

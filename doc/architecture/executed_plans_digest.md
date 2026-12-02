@@ -1,7 +1,7 @@
 # 已执行方案结论存档（Executed Plans Digest）
 
 > **定位**：本文件是文档治理的**萃取存档**——被删除的已完成执行文档（PRD/实施计划/评估报告/化石层规划件）中仍具长期价值的**架构决策、需求要点、规范纪律、经验教训与未落地设想**在此沉淀；原文一律以 git 历史为准（本文撰写前的任意提交均可找回）。
-> **批次**：2026-11-19 首批约 130 份（plans 根/archive/dev/architecture 化石层）；2026-11-23 第二批 12 份（§11 安全审计清单+手册 2 份、active/ 复审 10 份，见 §8/§9）。
+> **批次**：2026-11-19 首批约 130 份（plans 根/archive/dev/architecture 化石层）；2026-11-23 第二批 12 份（§11 安全审计清单+手册 2 份、active/ 复审 10 份，见 §8/§9）；2026-12-02 第三批 4 份（契约门禁闭环 PRD×2、User Story 走查、KI-1~KI-18 批修方案，见 §10）。
 > **不承载**：进度（→ [progress_summary.md](../plans/progress_summary.md)）、未排期待办（→ [future_backlog.md](../plans/future_backlog.md)）、现行架构事实（→ [directory_structure.md](directory_structure.md) 与 [features/](features/)）、审查跟踪（→ [architecture_review_2026-11.md](architecture_review_2026-11.md)）。
 
 ---
@@ -120,3 +120,19 @@
 - **插件架构 v2（被 cross-scenario 契约系列取代）**：阶段模型演进 pack/sign/unpack → **Prepare/Transform/Sign/PostResponse/OnFailure 五阶段**；被 03 作废的旧口径（`$PATH` 无条件信任 → 属主/权限校验；项目级 registry.json → 废除防恶意仓库 RCE，改目录 + 静态 manifest + TOFU）；独有决策去向：import 插件协议被 features §131 **显式否决**（命令插件形态承接）、插件输出统一脱敏出口与 readonly 禁插件两项**悬置**（→ backlog G 节，后者建议随安全登记簿复核裁决）；仍最清晰的原文论证：**时延纯净度铁律**（插件进程耗时严禁计入 duration/ttfb，计时器紧邻 execute_raw）与 Stdio IPC v1.0 纪律（stdout 唯一合法 JSON / stderr 排水 / headers 二维数组保序）。
 - **场景 C 测试规划（已交付）**：`examples/scenarios/scenario_c_ai_collaboration/` + `tests/scenarios_integration_test.rs` 双守护（含 §4.2 设计的 Axum Test Double WS 服务）；方法论：四大调试模式支持度矩阵；**"测试资产不牵引内核扩面"**（Mock 不支持 WS 时用本地 Test Double 隔离验证，不为测试扩生产 Mock 面）；未落地：Mock 原生 WebSocket 服务端。
 - 原文找回：git 历史（2026-11-23 第二批治理之前任意提交，`doc/plans/active/*.md`）。
+
+## 10. 契约门禁闭环、User Story 走查与 v0.5.0 外部实测批修结论（4 份，2026-12-02 第三批治理删除）
+
+- **契约门禁闭环批次**（`2026-11-29-contract-gate-closure-prd.md` Done + 被其全量吸收的 `2026-11-29-contract-strict-prd.md` Superseded，已随 v0.5.0 交付）：
+  - **四项核心技术裁决**：①`entry_id` 优先 `@name`（`路径@name`，无 name 退化 `路径#L行号` → `路径#序号`）作为 `--contract-strict` 的硬前置，防止文档上方加行引发全量 id 漂移红灯噪音（已知边界：同名同断言文本折叠为同一键，可接受退化）；②`new` 漂移不计入门禁（前向兼容新增照常写回基线），仅 `summary 非空 && (removed>0 || newly_broken>0)` 触发门禁拦截，空 summary 全错运行不误伤；③**strict 红时跳过基线写回**（防止被拦截的漂移在下一次运行被静默吸收）；④退出码复用 `1`（不扩第四退出码），缺少 `--contract-baseline` 误用由 clap `requires` 直接 exit `2`。
+  - **执行链不变量**：`suite_presenter` 返回 strict 拦截标志与 `outcome.has_failure` 在 `dispatch` 合流，**绝不跳过后续报告落盘与复现包生成**；Web `SuiteItemResult` 复用脱敏 DTO `ReportAssertionItem` 补齐批量断言明细。
+  - **P2 延后项**：JSON 报告 `contract_drift` 摘要字段（因 JSON 顶层数组形态与 `report_schema_test` 精确键锁，留待 CI 消费者真实信号，已登记 `future_backlog.md` 第三批）。
+- **User Story 全场景走查**（`2026-11-29-user-story-api-walkthrough.md`，点检完成）：
+  - **方法论**：三源画像合并（debug_guide §9 五画像 + cross-scenario 06 四画像 + wedge 隐含的 PR 审阅者 / AI 智能体 → 7 类画像）× W1/W2/W3 × 16 条 GWT 故事逐条 file:line 实证走查，覆盖画像 × 支柱 × 环境 × 入口四维无空档，发现 F1–F5 全部在 v0.5.0 闭环。
+  - **显式维持的三条系统边界（F6）**：①流式帧不入快照（replay 走 HTTP 执行器）；②TUI / Web 不设契约漂移入口（D 节 scope-out；web incident 后端就绪、前端待需）；③`--no-history` 与 Web 详情链互斥。
+  - **台账勘误教训（F4/F5）**：11-23 勘误曾误称 `artifact_digests` 无实现、11-10 台账曾误写快照为 `Schema v2`（代码实为 `1.0` 只追加演进）——任何台账否定性声明必须代码实证，禁止凭记忆下全称结论。
+- **v0.5.0 外部实测问题批修（KI-1~KI-18）**（`2026-12-02-ki-batch-fix.md`，Done，全量门禁 84 套件 1397/0 绿）：
+  - **五簇技术裁决**：①**安装链（P0）**：`install.sh` 提 `BASE` 为全局、远程 `fetch()` 补拼 `$BASE/v$VERSION/$1`，README 一键命令改「先下载后执行」防进程替换吞 404（KI-16/17/18）；②**文档-实现漂移**：`@name` 解析归一四形态 + 空名显式报错（KI-1/1c）、`rupost.toml` 顶层 `default_env` 落 `VariableConfig` 并在 `build_context` 单点回退（显式 `-e` 优先，全入口 SSOT，KI-2）、`print_timing_waterfall` 自 `TestReporter` 抽为公共自由函数供内联 `--debug` 与批量报告复用（KI-3）；③**退出码与管道**：`install_broken_pipe_guard` 在 panic 钩子截获 EPIPE 静默 exit 141（JSON 路径保留 `Result` 错误链，KI-4）、内联失败照常渲染状态行与响应体（KI-5）、空扫描 exit 2 裁决落 CLI dispatch 层不污染 `run_test_suite` 领域语义（KI-6）、`--mode`/`--report` 非法值显式拒绝 exit 2（KI-7）、`history show`/`export` 未命中改新 `NotFound` 变体非 0（KI-8/9）；④**覆盖契约统一**：`generate`/`history export` 补 `--force` 默认以新 `FileExists` 变体拒绝覆盖（KI-10，同时守住 `RupostError::Other` 基线 59 与 `generator` 无直接 `error` 依赖边）；⑤**体验与文档收尾**：UA 绑定 `CARGO_PKG_VERSION`（KI-11）、`suggestion()` 按上下文分流（KI-12）、六系统目录按字面 + usrmerge symlink 双重判定静默不可信告警噪声（KI-13）、quickstart 写明 `--var-state` 落盘范围、架构文档断言运算符对齐实现（删未实现 `matches`，KI-14/15）。
+  - **规律提炼**：发布脚本双路径、文档示例契约、CLI 边界契约与错误变体治理四条纪律已固化入 [development_standards §14](../dev/development_standards.md)。
+  - **遗留与观察项**：`plugin_pipeline_test` 全量并发下偶发 SIG9（265µs 击杀、对照未复现，疑似进程组击杀与结果判定竞态）与文档示例契约化进 CI / `install.sh` 发布自证已转登记 [future_backlog.md](../plans/future_backlog.md) 第三批；v0.5.0 sidecar 补传与在线冒烟继续由 [2026-11-30-release-followup.md](../plans/2026-11-30-release-followup.md) 承载。
+- 原文找回：git 历史（2026-12-02 第三批治理之前任意提交，`doc/plans/2026-11-29-*.md` 与 `doc/plans/2026-12-02-ki-batch-fix.md`）。

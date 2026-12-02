@@ -3,7 +3,8 @@
 本目录承载 RuPost 的现行规划事实源与演进追溯索引。
 
 > **2026-11-19 文档治理（第一批）**：已完成执行的 PRD/实施计划/评估报告与历史归档（原 `archive/` 85 篇 + 根目录 12 篇 + dev/architecture 化石层 18 篇）已删除；其架构决策、需求要点、规范与未落地设想的**结论存档**见 [`doc/architecture/executed_plans_digest.md`](../architecture/executed_plans_digest.md)，原文一律以 git 历史为准（`git log --diff-filter=D --name-only` 可列出全部删除清单）。
-> **2026-11-23 文档治理（第二批）**：§11 安全审计执行清单与手册（2 篇）、`active/` 全部 10 篇（Web 工作台/里程碑/插件架构/解耦提案/导入器统一等，逐份复审判定已交付或被取代）归档完毕——审计批次结论入存档 §8、active 批次结论入 §9，未落地设想回收至 [future_backlog](future_backlog.md)「2026-11-23 文档治理回收登记」节；`active/` 目录已移除，现行规划仅余长青三件 + cross-scenario 契约系列。
+> **2026-11-23 文档治理（第二批）**：§11 安全审计执行清单与手册（2 篇）、`active/` 全部 10 篇（Web 工作台/里程碑/插件架构/解耦提案/导入器统一等，逐份复审判定已交付或被取代）归档完毕——审计批次结论入存档 §8、active 批次结论入 §9，未落地设想回收至 [future_backlog](future_backlog.md)「2026-11-23 文档治理回收登记」节；`active/` 目录已移除。
+> **2026-12-02 文档治理（第三批）**：已完成/被取代的契约门禁闭环 PRD×2、User Story 全场景走查记录、v0.5.0 外部实测问题批修方案（KI-1~KI-18）共 4 篇归档完毕——架构裁决与边界沉淀入存档 §10、实战防复发纪律固化至 [`doc/dev/development_standards.md`](../dev/development_standards.md) §14、延后项与观察项回收至 [future_backlog](future_backlog.md) 第三批（I 节）；同步清除 9 份停用/断链 stub 文档（`doc/dev/progress_summary.md` 及 8 个空目录重定向 README）。
 > §2 追溯矩阵中的历史文件名即 git 历史中的路径。
 
 ---
@@ -16,9 +17,7 @@
 *   🎯 **[progress_summary.md](progress_summary.md)**：**项目唯一的当前开发进度事实来源**。记录已完成阶段、在仓代码映射与测试用例验证。
 *   📋 **[future_backlog.md](future_backlog.md)**：**统一未来待办需求池**。记录已收录但暂未排期的技术债务与前瞻特性（P1 / P2 / P3 / Won't Do）。
 *   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。
-*   📄 **[2026-11-29-contract-gate-closure-prd.md](2026-11-29-contract-gate-closure-prd.md)**：契约门禁闭环批次 PRD（**Done，随 v0.5.0 发布**）——strict 漂移旗标 + 基线 id @name 稳定化（走查 F1）+ web 断言明细（F3），吸收并取代 contract-strict PRD（已 Superseded 留作决策记录）。
 *   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
-*   📄 **[2026-12-02-ki-batch-fix.md](2026-12-02-ki-batch-fix.md)**：v0.5.0 外部实测问题批修方案（**Done**）——KI-1~KI-18 承接修复（五簇：安装链 P0 / 文档-实现漂移 / 退出码契约 / 覆盖契约 / 体验收尾）+ 守护棘轮 + 回归门禁与遗留观察项。
 
 ---
 
@@ -106,8 +105,10 @@
 ```text
 doc/plans/
 ├── README.md                      # [本文档] 演进总纲与交叉引用索引枢纽
+├── 2026-11-25-wedge-first-refocus.md  # [长青战略] 现行战略与开发重心唯一事实源
+├── 2026-11-30-release-followup.md # [活跃待办] v0.5.0 发布收尾清单
 ├── progress_summary.md            # [长青 SSOT] 项目唯一的进度事实来源
-├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19/23 回收登记节）
+├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19/23、2026-12-02 回收登记节）
 ├── rupost_product_strategy.md     # [长青战略] 产品战略与竞争定位
 └── 2026-11-10-cross-scenario-engine-and-plugins/  # [规范] 插件/快照契约系列（代码引用锚点，见 ci.yml 守护）
 ```

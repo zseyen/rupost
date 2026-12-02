@@ -118,9 +118,9 @@ flowchart TD
 
 ## 5. 历史方案与设计文档追溯 (Historical Archive)
 
-本档案完全吸收并承接了以下历史文档的核心内容与推演细节：
-- [`development_roadmap.md` (doc/ai)](../legacy_research/ai/development_roadmap.md)：早期 AI 开发计划与架构演进文档。
-- [`feasibility_report.md` (doc/ai)](../legacy_research/ai/feasibility_report.md)：AI 接入可行性分析报告。
-- [`implementation_plan_scheme_a.md` (doc/ai)](../legacy_research/ai/implementation_plan_scheme_a.md)：方案 A 嵌入式实施方案详解。
-- [`technical_proposals.md` (doc/ai)](../legacy_research/ai/technical_proposals.md)：AI 接入技术方案与架构设计。
+本档案完全吸收并承接了以下历史文档的核心内容与推演细节（原文已于 2026-11-19 治理归档至 git 历史，结论见 [`executed_plans_digest.md`](../executed_plans_digest.md)）：
+- `development_roadmap.md` (doc/ai)：早期 AI 开发计划与架构演进文档。
+- `feasibility_report.md` (doc/ai)：AI 接入可行性分析报告。
+- `implementation_plan_scheme_a.md` (doc/ai)：方案 A 嵌入式实施方案详解。
+- `technical_proposals.md` (doc/ai)：AI 接入技术方案与架构设计。
 - `doc/plans/` 中 18 篇历史 AI 方案（包含 `2026-10-26-ai-activation-prd.md`、`2026-10-27-ai-context-assert-*`、`2026-10-28-ai-failure-triage-*` 等）。

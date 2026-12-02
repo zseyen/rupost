@@ -171,3 +171,12 @@
 
 ### H. 显式裁决记录（销案，不立项）
 *   `rupost report` 独立子命令（`--report` 旗标已覆盖）、CodeMirror 6 编辑器升级（textarea 为 PRD 允许兜底形态）、Web `--write`/`--token` 写开关姿态（已反转为默认可写 + `--readonly` 反向保护，防线由 HostGuard/PathSandbox/readonly 承担，经 §11 S5 复验）、import/export 管线插件扩展点（features §131 显式否决，命令插件形态承接）。
+
+---
+
+## 📌 2026-12-02 文档治理回收登记（第三批：来源契约门禁 PRD / User Story 走查 / KI-1~KI-18 批修萃取，结论存档见 [executed_plans_digest §10](../architecture/executed_plans_digest.md)）
+
+### I. 延后特性与防复发工程化（信号驱动，核心暂不排期）
+*   **JSON 报告 `contract_drift` 摘要字段**（契约门禁闭环 PRD P2 延后项 / 走查 F2b）：JSON 报告顶层当前为数组形态且 `report_schema_test` 锁精确键集合，需独立小批做 schema 演进；触发条件 = 出现真实 CI 消费者需求（当前 strict exit 1 + stderr 已提供程序化信号）。
+*   **文档示例契约化进 CI + `install.sh` 发布自证**（KI-1~KI-18 批修防复发方向）：针对 8 项 `[doc]` 文档-实现漂移问题，将 README / quickstart 核心示例与配置片段纳入自动化回归；在 release job 增加 `RUPOST_INSTALL_LOCAL` 与远程 URL 组装双路径自证，根治发布前仅测本地分支的盲区。
+*   **`plugin_pipeline_test` 并发 SIG9 假红观察**（2026-12-02 批修登记观察项）：全量并发下偶发 2 例插件子进程 265µs 即被 SIG9 击杀（用例显式 30s 超时排除超时击杀，干净树与修改树复跑 15/15 均绿；假设：进程组击杀与结果判定竞态）。暂不改代码，CI 侧观察；若复现频率上升，按「击杀前确认结果未产出」修竞态本体，禁止加容忍性假守护。

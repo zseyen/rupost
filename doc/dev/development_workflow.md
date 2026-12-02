@@ -192,12 +192,12 @@ cargo test
 
 > [!WARNING]
 > **严防文档发散 (Single Source of Truth)**：
-> 禁止在各个设计文档、GitHub Issues 或 Checkpoint 中碎片化记录进度。统一将 [progress_summary.md](file:///Users/zsyzzx/project/rust/rupost/doc/progress_summary.md) 作为进度的唯一事实来源。
+> 禁止在各个设计文档、GitHub Issues 或 Checkpoint 中碎片化记录进度。统一将 [`doc/plans/progress_summary.md`](../plans/progress_summary.md) 作为进度的唯一事实来源。
 
 ### 规范执行细则
 
 1.  **进度汇总更新**：
-    在完成任何一个小功能的合并或开发迭代后，必须第一时间更新 `doc/progress_summary.md`，包括：
+    在完成任何一个小功能的合并或开发迭代后，必须第一时间更新 `doc/plans/progress_summary.md`，包括：
     *   **已实现的核心功能**列表。
     *   新发现的**技术债务 (P1/P2/P3)**。
     *   下一阶段的**方案推荐**。

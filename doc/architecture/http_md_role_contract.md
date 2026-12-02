@@ -3,14 +3,10 @@
 - **状态**：Proposed（2026-11-04 分析结论，待评审通过后改为 Accepted）
 - **日期**：2026-11-04
 - **适用范围**：`src/parser`、`src/runner`、`src/mock`、`src/exporter`、AI 上下文注入、CI/CD 分发
-- **事实源分工**：本文件定义"应该是什么"（规范）；当前实现差距、任务与验收见
-  [`2026-11-04-http-md-role-alignment-handoff.md`](../plans/2026-11-04-http-md-role-alignment-handoff.md)；
-  进度唯一事实源仍是 [`progress_summary.md`](../plans/progress_summary.md)。
+- **事实源分工**：本文件定义"应该是什么"（规范）；进度唯一事实源为 [`progress_summary.md`](../plans/progress_summary.md)（早期对齐交接件 `2026-11-04-http-md-role-alignment-handoff.md` 已于 2026-11-19 归档至 git 历史）。
 - **关联文档**：
-  [`file-format-spec.md`](../apidoc/file-format-spec.md)、
-  [`2026-06-06-markdown-lifecycle-specification.md`](../plans/2026-06-06-markdown-lifecycle-specification.md)、
   [`file_lifecycle_and_embedded_spec_blueprint.md`](file_lifecycle_and_embedded_spec_blueprint.md)、
-  [`user_story_and_compliance_walkthrough.md`](user_story_and_compliance_walkthrough.md)
+  [`user_story_and_compliance_walkthrough.md`](user_story_and_compliance_walkthrough.md)（历史规范 `file-format-spec.md`、`2026-06-06-markdown-lifecycle-specification.md` 原文见 git 历史）
 
 ---
 

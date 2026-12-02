@@ -1,7 +1,5 @@
-# TUI 模块整合与重构指引
+# TUI 文档索引
 
-> **文档重组说明**：
-> 
-> 本目录下的历史草案与调研方案已全部整合，并提炼为核心三段式业务与架构档案：
-> - 👉 **现行权威技术档案**：[`doc/architecture/features/tui_architecture.md`](../architecture/features/tui_architecture.md)
-> - 📦 **全部历史原始文档已归档至**：[`doc/plans/archive/legacy_research/tui/`](../plans/archive/legacy_research/tui/)
+- **现行权威架构档案**：[`doc/architecture/features/tui_architecture.md`](../architecture/features/tui_architecture.md)
+- **全量按键参考手册**（与 `src/tui/keys.rs` 注册表双向守护锁定）：[`keybindings.md`](keybindings.md)
+- **历史方案结论存档**：[`doc/architecture/executed_plans_digest.md`](../architecture/executed_plans_digest.md)（2026-11-19 治理前原稿见 git 历史）

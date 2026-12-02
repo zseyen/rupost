@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-02
+
 ### Fixed
 
 - **`@name` 解析归一**（外部实测 KI-1/KI-1c）：文档示例写法 `# @name = GetUser` 此前把 `= GetUser` 整段当作名字（`--only @GetUser` / `export -n GetUser` 全部落空、契约基线 id 带 `=`）；`# @name: Other` 与 `# @name=Third` 落入未知指令静默得到 `name: null`。现解析器归一 `= X` / `: X` / `=X` / `@name=X` 四形态并剥掉分隔符，空名显式报语法错误不再静默。守护：五形态 + 空名报错表驱动单测。
@@ -22,6 +24,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **退出码契约补全（防 CI 假绿）**（KI-6/7/8/9）：`test` 空扫描（路径存在但无 `.http`/`.md`、目录为空）由 exit 0 改为 **exit 2**（输入/工具错误；`--report-file` 不落盘副作用不变，`run_exit_code_test` 同步更新）；`--report`/`--mode` 非法值由静默回退默认改为显式拒绝 exit 2（与 `--timing` 同流）；`history show` 未命中（空库/越界/短 ID 无匹配）与 `export -n` 过滤未命中改以新 `NotFound` 变体非 0 退出。结构化变体同时满足 `RupostError::Other` 棘轮（登记簿 N1），新增 `NotFound`/`FileExists` 两变体零 Other 净增。
 - **`generate` / `history export` 默认拒绝覆盖**（KI-10）：两者此前静默覆写目标文件，与 `import`/`export -o`/`init` 的拒绝契约不一致；现补 `--force` 旗标，目标已存在时报 `File already exists: … Use --force to overwrite.`（新 `FileExists` 变体，exit 1）。守护：`history_cli_test` 多次导出补 `--force`，`verify_features.sh` mktemp 占位路径同步。
 - **内联 `--debug` 输出网络诊断**（KI-3）：`rupost --debug GET <url>` 此前与不加完全相同（深度诊断报告已生成但内联路径从未渲染）；现与 `test` 文件模式共用裁决序（`diagnose_report` 优先、否则 `print_timing_waterfall` 瀑布，自 `reporter.rs` 抽出为公共函数）。
+
+### Docs
+
+- **用户文档对齐与第三批文档治理**：quickstart 写明 `--var-state` 落盘范围（KI-14）；架构文档断言运算符与实现对齐（删未实现的 `matches`，KI-15）；README 一键安装命令改为先下载再执行（KI-16）；归档 4 份已完成/被取代一次性方案件与 9 份停用/断链 stub，技术裁决沉淀至 `doc/architecture/executed_plans_digest.md` §10，发布/契约/CLI 边界实战教训固化至 `doc/dev/development_standards.md` §14，清零全仓文档间历史断链。
 
 ## [0.5.0] - 2026-11-30
 

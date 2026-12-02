@@ -112,6 +112,10 @@ pub struct VariableConfig {
     /// 所有环境配置
     #[serde(default)]
     pub environments: HashMap<String, Environment>,
+    /// KI-2：顶层 `default_env`——未显式 `-e/--env` 时的默认环境
+    /// （README/quickstart 承诺的写法；旧 toml 无该键 → None，零破坏）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_env: Option<String>,
     /// B3（免重填主线）：TUI/Web 交互入口的插件与门禁选项（rupost.toml [plugins] 段）。
     /// 仅交互入口消费——CLI 套件路径的旗标面不变（assemble_plugin_runtime 不读此段）。
     /// 旧 toml 无该段 → None（追加式演进，零破坏）。

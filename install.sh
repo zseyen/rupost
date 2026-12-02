@@ -17,6 +17,8 @@ BIN="rupost"
 VERSION=""
 INSTALL_DIR="${RUPOST_INSTALL_DIR:-$HOME/.local/bin}"
 LOCAL_DIR="${RUPOST_INSTALL_LOCAL:-}"
+# Release 产物基地址（本地模式不使用；fetch 远程分支必须拼上，否则会拿裸文件名当 URL）
+BASE="https://github.com/$REPO/releases/download"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -42,7 +44,8 @@ fetch() {
     if [ -n "$LOCAL_DIR" ]; then
         cp "$LOCAL_DIR/$1" "$2"
     else
-        curl -fsSL "$1" -o "$2"
+        # KI-17：必须拼接 Release 基地址——裸文件名会被 curl 当作无效 URL
+        curl -fsSL "$BASE/v$VERSION/$1" -o "$2"
     fi
 }
 
@@ -70,9 +73,8 @@ if [ -n "$LOCAL_DIR" ]; then
         [ -f "$LOCAL_DIR/$cand" ] && TARBALL="$cand" && break
     done
 else
-    BASE="https://github.com/$REPO/releases/download/v$VERSION"
     for cand in "$BIN-$TARGET.tar.gz" "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
-        if curl -fsLI "$BASE/$cand" >/dev/null 2>&1; then TARBALL="$cand"; break; fi
+        if curl -fsLI "$BASE/v$VERSION/$cand" >/dev/null 2>&1; then TARBALL="$cand"; break; fi
     done
 fi
 [ -n "$TARBALL" ] || { echo "artifact for $TARGET not found in v$VERSION"; exit 1; }

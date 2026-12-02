@@ -109,8 +109,8 @@ fn collect_plugin_roots(
 
 /// KI-13：PATH 中的系统二进制目录不是插件落点。合并 /usr 的发行版里 `/bin`
 /// 是指向 `/usr/bin` 的符号链接（`is_trusted_dir` 拒绝 symlink），会对每个新
-/// HOME 的首次运行打不可信告警——按字面路径与符号链接解析后的真实路径双重
-/// 判定，命中即静默跳过告警。
+/// HOME 的首次运行打不可信告警——按组件路径（跨平台归一尾斜杠）与符号链接解析
+/// 后的真实路径双重判定，命中即静默跳过告警。
 fn is_system_plugin_root(path: &Path) -> bool {
     const SYSTEM_DIRS: [&str; 6] = [
         "/bin",
@@ -120,13 +120,15 @@ fn is_system_plugin_root(path: &Path) -> bool {
         "/usr/local/bin",
         "/usr/local/sbin",
     ];
-    if SYSTEM_DIRS.iter().any(|d| path.as_os_str() == *d) {
+    let matches_system_dir =
+        |candidate: &Path| SYSTEM_DIRS.iter().any(|dir| candidate == Path::new(dir));
+    if matches_system_dir(path) {
         return true;
     }
     // `/bin` → `/usr/bin`（usrmerge 符号链接）：按解析后的真实路径再判一次
     path.canonicalize()
         .ok()
-        .is_some_and(|canon| SYSTEM_DIRS.iter().any(|d| canon.as_os_str() == *d))
+        .is_some_and(|canon| matches_system_dir(&canon))
 }
 
 pub struct ValidatedManifest {
@@ -911,10 +913,11 @@ mod tests {
         assert!(super::is_system_plugin_root(Path::new("/bin")));
         assert!(super::is_system_plugin_root(Path::new("/usr/bin")));
         assert!(super::is_system_plugin_root(Path::new("/usr/local/bin")));
-        // usrmerge：/bin 是 /usr/bin 的 symlink（macOS/Linux 合并发行版上成立；
-        // 非合并环境下 canonicalize 后仍等于字面路径，同样命中）
+        // 尾斜杠不依赖磁盘 canonicalize，跨平台（含无 /bin 的 Windows）按组件比较命中
         assert!(super::is_system_plugin_root(Path::new("/bin/")));
+        assert!(super::is_system_plugin_root(Path::new("/usr/local/sbin/")));
 
+        assert!(!super::is_system_plugin_root(Path::new("/bin/..")));
         assert!(!super::is_system_plugin_root(Path::new("/opt/tools/bin")));
         assert!(!super::is_system_plugin_root(Path::new("/usr/binx")));
         assert!(!super::is_system_plugin_root(Path::new(

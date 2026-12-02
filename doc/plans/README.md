@@ -18,6 +18,7 @@
 *   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。
 *   📄 **[2026-11-29-contract-gate-closure-prd.md](2026-11-29-contract-gate-closure-prd.md)**：契约门禁闭环批次 PRD（**Done，随 v0.5.0 发布**）——strict 漂移旗标 + 基线 id @name 稳定化（走查 F1）+ web 断言明细（F3），吸收并取代 contract-strict PRD（已 Superseded 留作决策记录）。
 *   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
+*   📄 **[2026-12-02-ki-batch-fix.md](2026-12-02-ki-batch-fix.md)**：v0.5.0 外部实测问题批修方案（**Done**）——KI-1~KI-18 承接修复（五簇：安装链 P0 / 文档-实现漂移 / 退出码契约 / 覆盖契约 / 体验收尾）+ 守护棘轮 + 回归门禁与遗留观察项。
 
 ---
 

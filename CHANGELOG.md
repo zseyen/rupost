@@ -4,6 +4,25 @@ All notable changes to RuPost are documented in this file.
 
 Format based on [Keep a Changelog](https://keepachangelog.com/); versioning follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **`@name` 解析归一**（外部实测 KI-1/KI-1c）：文档示例写法 `# @name = GetUser` 此前把 `= GetUser` 整段当作名字（`--only @GetUser` / `export -n GetUser` 全部落空、契约基线 id 带 `=`）；`# @name: Other` 与 `# @name=Third` 落入未知指令静默得到 `name: null`。现解析器归一 `= X` / `: X` / `=X` / `@name=X` 四形态并剥掉分隔符，空名显式报语法错误不再静默。守护：五形态 + 空名报错表驱动单测。
+- **`rupost.toml` 顶层 `default_env` 全线生效**（KI-2）：README/quickstart 承诺的写法此前只有 Web 工作台读取（且 `VariableConfig` 根本没有该字段，serde 静默丢弃）——CLI `test`/内联/`export`/TUI 均忽略。现字段落地 `VariableConfig`，`build_context` 未显式指定环境时回退 `default_env`（显式 `-e` 永远优先，回落行为与显式 `-e` 一致）。守护：fallback/覆盖/旧 toml 零破坏三态单测。
+- **stdout 管道关闭不再 panic**（KI-4）：`rupost t suite.http | head -2` 此前以 `failed printing to stdout: Broken pipe` panic（exit 101）；现终端路径经 panic 钩子按 SIGPIPE 惯例静默 exit 141（`install_broken_pipe_guard`），JSON 报告路径本就走 `Result` 错误链（单行 `[ERROR] IO 错误` + exit 1），两路均无 panic 噪音。实测：1500 请求大输出管道 `head -c 5`，rupost 保留自身测试退出码、stderr 零 panic 文案。
+- **内联请求非 2xx 不再丢弃响应**（KI-5）：`rupost GET <url>` 遇 4xx/5xx 此前只向 stderr 输出 `Request execution failed`，stdout 无状态行与响应体（与 `test` 文件模式不一致，curl/httpie 习惯属功能缺口）；现失败同样打印状态与响应体，「非 2xx 视为失败」仅体现在退出码。
+- **`install.sh` `fetch()` 补拼 Release 基地址**（KI-17，P0）：真正下载时 `curl -fsSL "$1"` 把裸文件名当 URL（curl 500），即使用户绕过仓库引用问题也会失败；现远程模式统一 `$BASE/v$VERSION/$1`（与 HEAD 探测同源）。
+- **User-Agent 跟随发布版本**（KI-11）：默认 UA 此前写死 `rupost/1.0.0`，与 0.5.0 二进制不符；现 `concat!("rupost/", env!("CARGO_PKG_VERSION"))`，守护测试同步改动态断言。
+- **「目标已存在」错误提示不再误挂沙箱文案**（KI-12）：`--incident-out` 目录已存在时，`SecurityViolation` 的通用处方（目录穿越/隐藏文件/扩展名白名单）与实际原因无关、误导排障；现 `suggestion()` 按消息上下文给出「请更换目标路径，或先删除既有文件/目录」。
+- **系统插件目录不可信告警静默**（KI-13）：合并 /usr 的发行版（Debian 13 等）里 `/bin` 是 `/usr/bin` 的符号链接，`is_trusted_dir` 必判不可信——每个新 HOME 首次运行都在 stderr 打 `跳过不可信插件目录 /bin`；现按字面路径 + 符号链接解析后真实路径双重判定系统目录（`/bin`、`/usr/bin` 等六个），静默跳过告警，其余目录维持告警不降级。
+
+### Changed
+
+- **退出码契约补全（防 CI 假绿）**（KI-6/7/8/9）：`test` 空扫描（路径存在但无 `.http`/`.md`、目录为空）由 exit 0 改为 **exit 2**（输入/工具错误；`--report-file` 不落盘副作用不变，`run_exit_code_test` 同步更新）；`--report`/`--mode` 非法值由静默回退默认改为显式拒绝 exit 2（与 `--timing` 同流）；`history show` 未命中（空库/越界/短 ID 无匹配）与 `export -n` 过滤未命中改以新 `NotFound` 变体非 0 退出。结构化变体同时满足 `RupostError::Other` 棘轮（登记簿 N1），新增 `NotFound`/`FileExists` 两变体零 Other 净增。
+- **`generate` / `history export` 默认拒绝覆盖**（KI-10）：两者此前静默覆写目标文件，与 `import`/`export -o`/`init` 的拒绝契约不一致；现补 `--force` 旗标，目标已存在时报 `File already exists: … Use --force to overwrite.`（新 `FileExists` 变体，exit 1）。守护：`history_cli_test` 多次导出补 `--force`，`verify_features.sh` mktemp 占位路径同步。
+- **内联 `--debug` 输出网络诊断**（KI-3）：`rupost --debug GET <url>` 此前与不加完全相同（深度诊断报告已生成但内联路径从未渲染）；现与 `test` 文件模式共用裁决序（`diagnose_report` 优先、否则 `print_timing_waterfall` 瀑布，自 `reporter.rs` 抽出为公共函数）。
+
 ## [0.5.0] - 2026-11-30
 
 ### Added

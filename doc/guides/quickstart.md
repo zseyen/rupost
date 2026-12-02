@@ -6,6 +6,8 @@
 
 ## 1. 安装与验证
 
+不想装 Rust 工具链？直接用官方二进制（含 `.sha256` 强校验安装脚本），见 [README「方式 A：二进制安装」](../../README.md)；以下为源码安装路径。
+
 确保本地已安装 Rust 工具链（`rustc` / `cargo`），在项目根目录执行：
 
 ```bash
@@ -165,6 +167,11 @@ rupost t profile.http --var-state
 # 跨运行持久化 Cookie（配合 -e 自动按环境隔离）
 rupost t login.http --cookie-file cookies.json -e dev
 ```
+
+> **注意**：`--var-state` 会把本次运行结束时变量表中的**全部键值**（含命令行
+> `--var key=value` 显式传入的值与 `@capture` 捕获的 token 等凭据）明文写入
+> `.rupost/vars.json`（文件权限 `0600`，不入快照/报告）。请勿把该文件提交到
+> 仓库；若只需回灌捕获变量，避免在同一次运行混用含敏感值的 `--var`。
 
 ---
 

@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added（F1 断言短尾 · C-F1-1…3）
+
+- **`matches` 正则断言**（C-F1-1，KI-15 承诺兑现）：`body.x matches "^user-[0-9]+$"`——右值为正则模式，regex 线性时间引擎（无灾难性回溯，ReDoS 复杂度护栏天然成立）+ 模式长度上限 512 + 空模式拒绝（防「永远绿」假守护）。**非法/空/超长模式在套件解析期即拒绝（exit 2）**，不等运行期才红；`{{var}}` 模板占位运行期展开，展开后非法按断言失败呈现。`matches` 与 `contains` 同为独立词运算符（`body.matches_flag` 路径名不误切）。
+- **`not exists` / `!exists` 反向存在性断言**（C-F1-2）：字段在→红、缺失→绿，两种拼写等价。与 `!=` 的语义分界写死：`not exists` 是结构性判定（显式 `null` 算在场→红），`!= None` 是泛化空值判定（null 与缺失同视→绿）。
+- **断言短尾 CI 黑盒守护**（C-F1-3）：`tests_e2e/test_f1_assertions.py` 三态退出码契约（正向 0 / 反向控制组 1 / 非法正则 2）进 `e2e-pytest` CI job，靶场用 rupost 自身 `mock` 子命令自举；quickstart 与 `batch_and_workflow` 架构档案恢复正式语法示例（KI-15 勘误闭合）。
+
 ### Changed（M0-Pre 安全底座 · C1-0a/C1-0b）
 
 - **报告管道策略感知升级**（C1-0a，S2/S3）：`@sensitive` / `@no-redact` 请求级标注与项目 `[export.redaction]` 自定义键全线生效于 JSON/JUnit/HTML 三格式报告出口与 stdout JSON；`url`/`error`/`warnings`/`diagnose_report.url` 升级为全量脱敏链（URL 凭据 → 内联键值 → PII）；`redact_url_audited` 遇模板/非标准 URL 解析失败不再原样返回明文（降级键值掩码，S4）；快照敏感 Header 含非 UTF-8 字节强制 `[REDACTED]`（S5）；`JsonTestReport` 新增 `masking` 标识（`builtin`/`custom:<n>`/`snapshot`，旧消费方按未知键忽略即可）。

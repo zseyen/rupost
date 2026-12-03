@@ -4,6 +4,9 @@
 //! C1-1 只冻结 trait；Tier 1/2/3 适配器在 C1-2 / C1-3 落地：
 //! `file.rs` / `http.rs`（C1-2）→ `cli_preset.rs` / `cmd.rs`（C1-3）→ `plugin.rs`（C1-3）。
 
+pub mod file;
+pub mod http;
+
 use crate::logs::types::{LogFetchResult, LogQuery};
 
 /// 日志来源适配器契约（冻结）。

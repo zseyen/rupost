@@ -23,7 +23,7 @@ members = [
 # 替代 default-tls（openssl-sys，musl 静态链接的结构性阻塞）。切换后 HTTPS 由
 # rustls 提供；原 load-bearing 注释保留以示风险记忆：TLS 后端变更必须跑
 # examples/run_all.sh 的外网用例（本地 http wiremock 无法捕获静默失效）。
-reqwest = { version = "0.13.4", default-features = false, features = ["json", "stream", "rustls"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "stream", "rustls", "blocking"] }
 rupost-ai = { path = "crates/rupost-ai" }
 tokio = { version = "1.49.0", features = ["full"] }
 serde = { version = "1.0.228", features = ["derive"] }

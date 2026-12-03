@@ -1,0 +1,103 @@
+[
+  {
+    "file_path": "./orders.http",
+    "results": [
+      {
+        "request_number": 1,
+        "name": "create_order",
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders",
+        "status": 201,
+        "duration_ms": 9,
+        "success": true,
+        "error": null,
+        "skipped": false,
+        "degraded": false,
+        "timing": {
+          "dns_ms": 0,
+          "tcp_ms": 0,
+          "ttfb_ms": 7,
+          "transfer_ms": 2
+        },
+        "assertions": [
+          {
+            "raw": "status == 201",
+            "passed": true,
+            "message": null,
+            "expected": "== 201",
+            "actual": "201",
+            "stream_event_index": null
+          }
+        ],
+        "warnings": [],
+        "diagnose_report": null,
+        "response_body_snippet": null,
+        "source_line": 5
+      },
+      {
+        "request_number": 2,
+        "name": "pay_order",
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders/ORD-2071/pay",
+        "status": 200,
+        "duration_ms": 7,
+        "success": true,
+        "error": null,
+        "skipped": false,
+        "degraded": false,
+        "timing": {
+          "dns_ms": 0,
+          "tcp_ms": 0,
+          "ttfb_ms": 5,
+          "transfer_ms": 2
+        },
+        "assertions": [
+          {
+            "raw": "status == 200",
+            "passed": true,
+            "message": null,
+            "expected": "== 200",
+            "actual": "200",
+            "stream_event_index": null
+          }
+        ],
+        "warnings": [],
+        "diagnose_report": null,
+        "response_body_snippet": null,
+        "source_line": 12
+      },
+      {
+        "request_number": 3,
+        "name": "ship_order",
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders/ORD-2071/ship",
+        "status": 500,
+        "duration_ms": 11,
+        "success": false,
+        "error": null,
+        "skipped": false,
+        "degraded": false,
+        "timing": {
+          "dns_ms": 0,
+          "tcp_ms": 0,
+          "ttfb_ms": 9,
+          "transfer_ms": 2
+        },
+        "assertions": [
+          {
+            "raw": "status == 200",
+            "passed": false,
+            "message": "expected 200, got 500",
+            "expected": "== 200",
+            "actual": "500",
+            "stream_event_index": null
+          }
+        ],
+        "warnings": [],
+        "diagnose_report": null,
+        "response_body_snippet": "{\"error\":{\"code\":\"INTERNAL\",\"message\":\"ship failed after payment\"}}",
+        "source_line": 17
+      }
+    ]
+  }
+]

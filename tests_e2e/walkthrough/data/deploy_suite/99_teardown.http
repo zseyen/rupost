@@ -1,0 +1,6 @@
+### F 类清理守卫（W12 靶点：失败路径也必须执行，靶场残余 0）
+# 结束后验真：GET /api/ephemeral/count → count == 0
+# @teardown
+# @name teardown_ephemeral_fixture
+# @assert status == 200
+DELETE {{base_url}}/api/ephemeral/{{ephemeral_fixture_id}}

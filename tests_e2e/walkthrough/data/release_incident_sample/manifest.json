@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "created_at": "2026-12-03T08:24:12.000000Z",
+  "source_paths": [
+    "./orders.http"
+  ],
+  "environment": "dev",
+  "total": 3,
+  "failed": 1,
+  "skipped": 0,
+  "artifacts": [
+    "manifest.json",
+    "report.json",
+    "snapshot.json"
+  ],
+  "masking": "secrets",
+  "max_snapshot_body_bytes": 262144,
+  "repro_file": "repro.http",
+  "log_artifacts": [
+    {
+      "file": "logs/1-3-target.log",
+      "file_path": "./orders.http",
+      "request_number": 3,
+      "source_name": "target_log",
+      "status": "matched",
+      "match_mode": "exact_correlation_id",
+      "truncated": false
+    }
+  ],
+  "artifact_digests": [
+    {
+      "file": "report.json",
+      "sha256": "1fca0e436de65bff7eeeb3e92282057155ffa1f3676c53cdc02fbb4754415296",
+      "bytes": 2613
+    },
+    {
+      "file": "snapshot.json",
+      "sha256": "1b3f07f3921f8803cc3a1f0ea882fbd5f6013d8b93e8f52ce4b78ba22afd1353",
+      "bytes": 3130
+    },
+    {
+      "file": "repro.http",
+      "sha256": "d1e8da8f1784fa2398f4f1a3766ee6d5842103f05bc70ecbb19e6471d2462c75",
+      "bytes": 854
+    },
+    {
+      "file": "logs/1-3-target.log",
+      "sha256": "100df60d77c59c599aafa16bcb5097af6f7dd4a09183a6cadc3c8e0dae644048",
+      "bytes": 471
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "manifest_version": "1.0",
+  "name": "fake-logs",
+  "version": "0.1.0",
+  "description": "W17 Tier 3 plugin:// log-source stub (Stdio IPC; planted secret verifies core second-pass redaction)",
+  "capabilities": ["log_source"],
+  "commands": []
+}

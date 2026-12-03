@@ -1,0 +1,21 @@
+### H 类时效/状态机数据：DRAFT → PAID → SHIP(500) 三步推进（W13/W14，M2 后）
+# 靶场植入缺陷：订单 PAID 后发货必 500 "ship failed after payment"；
+# 丢前置链（未支付直接 ship）只会得到 409，可验证 repro.http 前置推进链必要性。
+# 走查执行：rupost t state_machine_h.http -e dev --incident-out ./inc  → exit 1
+# @name create_order
+# @assert status == 201
+# @capture order_id from body.order_id
+POST {{base_url}}/api/orders
+Content-Type: application/json
+
+{"item": "probe-h", "qty": 1}
+
+### 第 2 步：支付（DRAFT → PAID）
+# @name pay_order
+# @assert status == 200
+POST {{base_url}}/api/orders/{{order_id}}/pay
+
+### 第 3 步：发货（植入缺陷：PAID 后必 500）
+# @name ship_order
+# @assert status == 200
+POST {{base_url}}/api/orders/{{order_id}}/ship

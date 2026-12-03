@@ -1,0 +1,23 @@
+### F1 断言短尾 —— 正向四连（全部应绿，套件 exit 0）
+# 靶点：body.name = "user-7"、body.role = "member"（/api/users/7 固定返回）
+
+### matches 正则命中（F1 / KI-15）
+# @name matches_ok
+# @assert status == 200
+# @assert body.name matches "^user-[0-9]+$"
+GET {{base_url}}/api/users/7
+
+### matches 第二模式（锚点 + 量词）
+# @name matches_role_anchored
+# @assert body.role matches "^mem.+r$"
+GET {{base_url}}/api/users/7
+
+### not exists：字段缺失 → 绿（F2）
+# @name not_exists_ok
+# @assert body.missing_field not exists
+GET {{base_url}}/api/users/7
+
+### !exists 等价短写（F2）
+# @name bang_exists_ok
+# @assert body.missing_field !exists
+GET {{base_url}}/api/users/7

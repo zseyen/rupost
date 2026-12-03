@@ -1,0 +1,4 @@
+### W18 触发日志抓取的失败请求（run_walkthrough.py W18 / Agent 手动走查用）
+# @name trigger_log_fetch
+# @assert status == 200
+GET {{base_url}}/api/boom

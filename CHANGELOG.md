@@ -6,6 +6,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Fixed（v0.5.2 候选 · 外部审计 Wave A / F0 补丁批）
+
+- **mock 变体级弱网延迟 `@mock-delay`**（KI-19）：文档承诺的延迟模拟能力此前完全没有实现入口；现变体头部区支持 `@mock-delay: <毫秒>`（亦兼容 `@mock-delay 2000` 与 `//` / `#` 注释前缀形态），命中变体后服务端真实等待再返回。上限 60000ms 超限截断并告警；非法取值（`@mock-delay: abc`）启动/重载即报错拒绝，绝不静默无延迟。实测：2000ms → 2.0025s，未配置 → 毫秒级。守护：解析三形态/非法 deny/编译穿透与截断/matcher 透传/真实 HTTP 120ms elapsed 六层测试；`doc/guides/mock_server.md` 与架构档案同步为真实语法（替换从未实现的 `@mock-variant` JSON 虚构写法）。
+- **`# @name:Fourth`（冒号无空格）解析**（KI-21）：KI-1c 残余缺口——冒号紧贴名字时整行落入未知指令静默无名（`--only @Fourth` / `export -n Fourth` 全部落空）；现 `:` 与 `=` 同为无空格分隔符回退。实测 `export curl -n Fourth` 命中。
+- **空 `@name` 报真实行号**（KI-22）：空名语法错误行号此前恒为 0；现 `parse_metadata_at` 为主线穿入真实行号，报错如 `Invalid metadata at line 1`。
+- **`default_env` 回退告警写明来源**（KI-23）：环境两层落空告警此前一律写 `--env <name>`，把配置回退误写成用户传参；现区分来源——回退场景报 `default_env <name>（来自 rupost.toml）…可显式传 --env 覆盖`，显式 `--env` 文案不变。
+- **`--explain` 路径缺失归因**（KI-20）：断言引用的响应路径不存在（actual=None）时，归因文本从此前零信息量的「期望 None，实际 None」改为指名断言、提示 Schema Drift/字段层级写错并引导对照响应片段兄弟字段。
+- **`--concurrency 0` 拒收**（N1，高危挂死）：并行模式下 `--concurrency 0` 使 `Semaphore(0)` 永久挂起；现 CLI 语法错误 exit 2 快速返回，并行执行器内单点 `effective_concurrency` 兜底钳制（0→1、上限 256，覆盖 TUI/Web 入口）。守护：挂死先实证（8s 仍存活）后修复 + 子进程 e2e 断言 15s 内返回。
+- **`import curl` 垃圾输入拒绝**（N7 前半）：裸词兜底此前把任意非旗标 token 当 URL（`notcurl` → rc=0 产出垃圾 `.http`）；现仅容忍真 URL 形态（`scheme://` 或 `host:port`），其余 exit 2 指名示例。合法裸 URL 与显式 curl 前缀不受影响。
+- **`ai triage` 非法 `--format` 拒绝**（N7 后半）：`--format yaml` 等未知值此前静默回退 markdown（rc=0）；现白名单 `markdown|json`（大小写不敏感），未知值 exit 2，`report` 与 `snapshot` 两条路径同源校验。
+- **单测隔离外部 `RUPOST_HISTORY_DIR`**（KI-24）：workspace 沙箱回退断言此前吃外部环境变量（设了必红，外部回归实证 `left /tmp/x/logs`）；现测试期间移除注入、退出恢复原值，持进程级锁防并行竞态（edition 2024 unsafe 契约）。
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

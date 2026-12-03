@@ -119,6 +119,13 @@ impl<'a> ParallelScheduler<'a> {
     pub async fn run(self) -> Result<ParallelRunOutput> {
         let mut results = Vec::new();
         let mut join_set = JoinSet::new();
+        if self.concurrency > MAX_CONCURRENCY {
+            // 与 mock delay 截断告警同风格：静默截断会让用户误以为请求了更高并发
+            eprintln!(
+                "[!] 并发度 {} 超上限 {MAX_CONCURRENCY}，已截断",
+                self.concurrency
+            );
+        }
         let semaphore = Arc::new(Semaphore::new(effective_concurrency(self.concurrency)));
         let has_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let started_files = Arc::new(std::sync::Mutex::new(HashSet::<PathBuf>::new()));

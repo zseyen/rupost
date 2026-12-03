@@ -12,7 +12,7 @@ pub struct TestArgs {
     #[arg(long, default_value = "sequential")]
     pub mode: String,
 
-    /// 并行模式下的并发数
+    /// 并行模式下的并发数（上限 256，超限截断；0 视为用法错误）
     #[arg(long, default_value = "4")]
     pub concurrency: usize,
 

@@ -226,9 +226,14 @@ fn parse_tokens(tokens: &[String]) -> std::result::Result<CurlCommand, String> {
                 if url.is_some() {
                     return Err("出现多个 URL".to_string());
                 }
-                // N7：裸词兜底仅容忍「真 URL」形态（scheme:// 或 host:port）——
-                // 其余裸词按输入错误拒绝，绝不 rc=0 产出垃圾 .http
-                if !url_token.contains("://") && !url_token.contains(':') {
+                // N7：裸词兜底仅容忍「真 URL」形态（scheme:// 或 host:port，端口必须
+                // 是数字）——其余裸词按输入错误拒绝，绝不 rc=0 产出垃圾 .http。
+                // 「冒号后必须数字」同时天然拒绝 Windows 盘符路径（tokenizer 会把
+                // `C:\Users` 的 `\` 按转义吞成 `C:Users`，冒号后跟字母而非端口）
+                let host_port_form = url_token.split_once(':').is_some_and(|(_, rest)| {
+                    rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+                });
+                if !url_token.contains("://") && !host_port_form {
                     return Err(format!(
                         "'{url_token}' 既不是 curl 命令也不是合法 URL（示例: curl https://api.example.com/users）"
                     ));
@@ -536,16 +541,19 @@ mod tests {
     }
 
     /// N7：裸词兜底只容忍「真 URL」形态——垃圾裸词拒绝（exit 2），合法裸 URL
-    /// （scheme:// 或 host:port）与显式 curl 前缀不受影响
+    /// （scheme:// 或 host:port〔端口为数字〕）与显式 curl 前缀不受影响；
+    /// Windows 盘符路径（tokenizer 吞 `\` 后形似 `C:Users`）同样拒绝
+    /// （回归锚：tests/import_curl_test.rs 子进程同步锁定）
     #[test]
     fn test_bare_garbage_word_rejected_valid_bare_urls_kept() {
         let err = parse_curl_to_entry("notcurl").unwrap_err();
         assert!(err.to_string().contains("既不是 curl 命令"), "{err}");
+        assert!(parse_curl_to_entry(r"C:\Users\overlap").is_err());
+        assert!(parse_curl_to_entry("C:/Users/overlap").is_err());
+        assert!(parse_curl_to_entry("localhost:users/health").is_err());
 
         assert!(parse_curl_to_entry("https://api.example.com/users").is_ok());
         assert!(parse_curl_to_entry("localhost:8080/health").is_ok());
         assert!(parse_curl_to_entry("curl http://x.dev/a").is_ok());
     }
 }
-
-// KI-24/N7 回归锚：裸词兜底只容忍真 URL 形态（tests/import_curl_test.rs 子进程同步锁定）

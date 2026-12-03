@@ -152,7 +152,7 @@ impl MockVariantParser {
                                 return Err(ParseError::InvalidFormat {
                                     line: line_no,
                                     message: format!(
-                                        "Invalid @mock-delay value '{value_text}' (expected integer milliseconds, e.g. `@mock-delay: 2000`)"
+                                        "Invalid @mock-delay value '{value_text}' (expected integer milliseconds, e.g. `@mock-delay: 2000`); note: line number is relative to the variant section"
                                     ),
                                 });
                             }
@@ -248,6 +248,16 @@ HTTP/1.1 200 OK
         // 非法延迟值必须 deny（防静默无延迟 = KI-19 的「文档说了但没做真」复发）
         let var_part = "@mock-default\n@mock-delay: abc\nHTTP/1.1 200 OK\n";
         let err = MockVariantParser::parse_mock_variants_part(var_part).unwrap_err();
+        assert!(err.to_string().contains("@mock-delay"), "{err}");
+    }
+
+    /// N7 管线穿透锁定（对抗审查补）：deny 必须沿真实解析管线
+    /// `HttpFileParser::parse_content → parse_request_block → parse_mock_variants_part`
+    /// 传播为 Err——防未来调用点改吞错误后单测仍绿。
+    #[test]
+    fn test_mock_delay_deny_propagates_through_http_file_parse() {
+        let content = "GET http://x.dev/a\n\n@mock-default\n@mock-delay: abc\nHTTP/1.1 200 OK\n";
+        let err = crate::parser::HttpFileParser::parse_content(content).unwrap_err();
         assert!(err.to_string().contains("@mock-delay"), "{err}");
     }
 

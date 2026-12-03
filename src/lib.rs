@@ -8,6 +8,7 @@ pub mod history;
 pub mod http;
 pub mod importer;
 pub mod logger;
+pub mod logs;
 pub mod middleware;
 pub mod mock;
 pub mod parser;

@@ -58,6 +58,12 @@ pub enum RupostError {
     #[error("契约基线工件错误: {0}")]
     ContractBaselineError(String),
 
+    /// 日志源配置期错误（M0 C1-1：命名源未找到 / 项目仓库源未放行 / slack 越界 /
+    /// 明文凭据拒收 / URI 形态非法——均为「用法与配置」类，main.rs 注册为 exit 2；
+    /// 抓取运行期来源故障不走此变体（三态 SourceError 上浮，不打断批次）
+    #[error("日志源错误: {0}")]
+    LogSourceError(String),
+
     /// 目标不存在（KI-8/KI-9：历史条目越界/短 ID 无匹配、导出 @name 过滤未命中）——
     /// 未命中必须可识别地非 0 退出；结构化变体同时满足 Other(String) 棘轮（登记簿 N1）
     #[error("{0}")]

@@ -89,6 +89,31 @@ impl ConfigLoader {
         Self::find_and_load_redaction_policy_with_sink(&StderrWarningSink)
     }
 
+    /// M0 C1-1：日志取证配置文档发现（F-20 优先级同源——用户级信任高于仓库级）：
+    /// `~/.rupost/logs.toml` 优先，回退 [`find_config_path`] 命中的 rupost.toml。
+    /// 返回 `(来源路径, 原文)`；两者皆缺 → `Ok(None)`（消费方取出厂默认）。
+    /// 读失败属配置期故障 → `LogSourceError`（exit 2），不静默降级。
+    pub fn find_logs_document() -> crate::Result<Option<(std::path::PathBuf, String)>> {
+        if let Some(home) = platform::home_dir() {
+            let user = home.join(".rupost").join("logs.toml");
+            if user.exists() {
+                let raw = std::fs::read_to_string(&user).map_err(|e| {
+                    crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", user.display()))
+                })?;
+                return Ok(Some((user, raw)));
+            }
+        }
+        match Self::find_config_path() {
+            Some(p) => {
+                let raw = std::fs::read_to_string(&p).map_err(|e| {
+                    crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", p.display()))
+                })?;
+                Ok(Some((p, raw)))
+            }
+            None => Ok(None),
+        }
+    }
+
     /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →
     /// `Ok(false)`（出厂默认 session_plaintext）；未知取值 → `Err`（防静默假绿）。
     pub fn find_history_mode() -> crate::Result<bool> {

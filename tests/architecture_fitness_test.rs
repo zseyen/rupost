@@ -112,6 +112,10 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("report", "utils"),
     // M0-Pre C1-0a：report 出口加载项目 RedactionPolicy（[export.redaction] extra_keys）
     ("report", "variable"),
+    // M0 C1-1：logs 取证管道——安全出口复用 redaction SSOT（ANSI→policy→PII），
+    // 配置发现复用 ConfigLoader（[logs] 段 + ~/.rupost/logs.toml 优先级）
+    ("logs", "security"),
+    ("logs", "variable"),
     // reporter（表现层）
     ("reporter", "http"),
     ("reporter", "report"),

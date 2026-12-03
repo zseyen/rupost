@@ -18,6 +18,7 @@
 *   📋 **[future_backlog.md](future_backlog.md)**：**统一未来待办需求池**。记录已收录但暂未排期的技术债务与前瞻特性（P1 / P2 / P3 / Won't Do）。
 *   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。
 *   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
+*   📐 **[2026-12-03-lifecycle-repro-logs-preflight/](2026-12-03-lifecycle-repro-logs-preflight/README.md)**：**全生命周期闭环需求与执行文档包**（`Proposed`，6 文件 SSOT 结构）——产品 PRD + A–H 八类数据契约、全日志源三层架构与接口冻结、L1–L4 测试与云电脑二进制走查方案、测试先行 MVP 执行计划、难点与待决疑惑点（Q1–Q7）。
 
 ---
 
@@ -110,5 +111,6 @@ doc/plans/
 ├── progress_summary.md            # [长青 SSOT] 项目唯一的进度事实来源
 ├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19/23、2026-12-02 回收登记节）
 ├── rupost_product_strategy.md     # [长青战略] 产品战略与竞争定位
-└── 2026-11-10-cross-scenario-engine-and-plugins/  # [规范] 插件/快照契约系列（代码引用锚点，见 ci.yml 守护）
+├── 2026-11-10-cross-scenario-engine-and-plugins/  # [规范] 插件/快照契约系列（代码引用锚点，见 ci.yml 守护）
+└── 2026-12-03-lifecycle-repro-logs-preflight/     # [Proposed] 调试复现/部署初始化/发布取证多文件执行方案（6 文件）
 ```

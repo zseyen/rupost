@@ -36,6 +36,11 @@ pub enum AssertExpr {
     },
     /// 存在性断言: path exists
     Exists { path: ValuePath },
+    /// C-F1-2（F2）：反向存在性断言 `path not exists` / `path !exists`——
+    /// 字段在→红、缺失→绿。与 `!=` 的语义分界（写死，勿混）：`not exists`
+    /// 是**结构性**判定——显式 `null` 值算「在场」（红）；`!= None` 是
+    /// **泛化空值**判定——null 与缺失同视（`body.x != None` 对两者都绿）。
+    NotExists { path: ValuePath },
 }
 
 /// 值路径 - 用于从响应中提取值

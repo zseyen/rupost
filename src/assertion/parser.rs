@@ -61,8 +61,20 @@ pub fn find_operator(input: &str) -> Option<(usize, &'static str)> {
 /// - `body.user.id > 0`
 /// - `response.time < 1000`
 /// - `body.token exists`
+/// - `body.token not exists` / `body.token !exists`（C-F1-2：在→红，缺失→绿）
 pub fn parse_assertion(input: &str) -> Result<AssertExpr, AssertError> {
     let input = input.trim();
+
+    // C-F1-2（F2）：反向存在性——`not exists` / `!exists`。判定顺序必须在
+    // 裸 `exists` 之前（两者都以 "exists" 结尾）；在→红、缺失→绿。
+    if let Some(rest) = input.strip_suffix("not exists") {
+        let path = parse_value_path(rest.trim())?;
+        return Ok(AssertExpr::NotExists { path });
+    }
+    if let Some(rest) = input.strip_suffix("!exists") {
+        let path = parse_value_path(rest.trim())?;
+        return Ok(AssertExpr::NotExists { path });
+    }
 
     // 检查是否是 exists 断言
     if let Some(path_str) = input.strip_suffix("exists") {
@@ -429,6 +441,30 @@ mod tests {
             }
             _ => panic!("Expected Exists assertion"),
         }
+    }
+
+    /// C-F1-2（F2）：`not exists` / `!exists` 两种拼写等价、非流左值路径、
+    /// 裸 exists 不受影响。（反假守护：删任一 strip_suffix 臂 → 对应用例红；
+    /// 调换判定顺序 → not exists 被 `exists` 臂吃成坏路径红。）
+    #[test]
+    fn test_parse_not_exists_assertion() {
+        // 全拼
+        let expr = parse_assertion("body.missing_field not exists").unwrap();
+        match expr {
+            AssertExpr::NotExists { path } => {
+                assert_eq!(path, ValuePath::Body(vec!["missing_field".to_string()]));
+            }
+            _ => panic!("Expected NotExists assertion"),
+        }
+        // 短写（W-F1 fixture 同款）
+        let expr = parse_assertion("body.missing_field !exists").unwrap();
+        assert!(matches!(expr, AssertExpr::NotExists { .. }));
+        // 非流左值：headers / status 同样可用
+        let expr = parse_assertion("headers.x-legacy not exists").unwrap();
+        assert!(matches!(expr, AssertExpr::NotExists { .. }));
+        // 裸 exists 不受影响
+        let expr = parse_assertion("body.token exists").unwrap();
+        assert!(matches!(expr, AssertExpr::Exists { .. }));
     }
 
     /// C-F1-1（KI-15/F1）：`matches` 解析端到端 + 词边界（反假守护：把

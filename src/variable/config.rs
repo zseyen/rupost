@@ -218,7 +218,10 @@ impl ConfigLoader {
         env_file: Option<(&str, bool)>,
     ) -> (VariableContext, Vec<String>) {
         // KI-2：未显式指定环境时回退 rupost.toml 顶层 default_env（显式 -e 永远优先）；
-        // 回落后的行为与显式 -e 完全一致
+        // 回落后的行为与显式 -e 完全一致。
+        // KI-23：来源必须区分——`--env` 点名 vs `default_env` 回退，告警文案不得把
+        // 回退环境写成用户传了 `--env`。
+        let explicit_env = env_name.is_some();
         let env_name = env_name.or(config.default_env.as_deref());
         let mut context = VariableContext::new();
         let mut vars = HashMap::new();
@@ -266,9 +269,15 @@ impl ConfigLoader {
             && env_specific_missed
             && !config.environments.is_empty()
         {
-            warnings.push(format!(
-                "--env {name}: rupost.toml 中不存在 [environments.{name}] 且未找到 .env.{name}，环境切换未生效"
-            ));
+            if explicit_env {
+                warnings.push(format!(
+                    "--env {name}: rupost.toml 中不存在 [environments.{name}] 且未找到 .env.{name}，环境切换未生效"
+                ));
+            } else {
+                warnings.push(format!(
+                    "default_env {name}（来自 rupost.toml）: 未找到 [environments.{name}] 或 .env.{name}，环境回退未生效——可显式传 --env 覆盖"
+                ));
+            }
         }
 
         // 3. 应用当前进程的系统环境变量进行同名覆盖 (覆盖 .env & toml)
@@ -671,6 +680,42 @@ base_url = "http://localhost:8080"
         let _ = fs::remove_file(probe);
         assert!(warnings.is_empty(), "env 文件命中时不得告警: {warnings:?}");
         assert_eq!(context.get("probe_key").as_deref(), Some("probe_val"));
+    }
+
+    /// KI-23：default_env 回退命中的告警必须写明「来自 rupost.toml default_env」，
+    /// 不得把回退环境写成用户传了 `--env`（反假守护：删 else 分支回落旧文案必红）。
+    #[test]
+    fn test_default_env_fallback_warning_names_source_not_fake_cli_flag() {
+        // 场景：toml 声明了 default_env = "stagging"（拼错名）+ 其他环境段 →
+        // 两层落空 → 告警来源必须是 default_env
+        let config_content = r#"
+default_env = "stagging"
+
+[environments.dev]
+base_url = "http://localhost:8080"
+"#;
+        let config: VariableConfig = toml::from_str(config_content).unwrap();
+
+        // 未显式传环境 → default_env 回退落空 → 告警写 default_env 来源，无假 --env
+        let (_, warnings) = ConfigLoader::build_context(&config, None, &[], None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("default_env stagging")
+                && warnings[0].contains("来自 rupost.toml"),
+            "告警必须写 default_env 来源: {warnings:?}"
+        );
+        assert!(
+            !warnings[0].contains("--env stagging"),
+            "回退场景不得出现假 --env 文案: {warnings:?}"
+        );
+
+        // 对照：显式 --env 同样落空 → 仍用 --env 文案
+        let (_, warnings) = ConfigLoader::build_context(&config, Some("stagging"), &[], None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("--env stagging"),
+            "显式 --env 落空应保留 --env 文案: {warnings:?}"
+        );
     }
 
     #[test]

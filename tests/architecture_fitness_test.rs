@@ -107,6 +107,8 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("report", "runner"),
     ("report", "security"),
     ("report", "utils"),
+    // M0-Pre C1-0a：report 出口加载项目 RedactionPolicy（[export.redaction] extra_keys）
+    ("report", "variable"),
     // reporter（表现层）
     ("reporter", "http"),
     ("reporter", "report"),

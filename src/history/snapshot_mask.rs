@@ -1,13 +1,13 @@
 //! 黑匣子契约快照与重放快照脱敏（02-artifact-contract-for-plugins.md §4 凭据掩码 SSOT）。
 
 use crate::security::redact::{
-    is_sensitive_key, mask_body_secrets, mask_inline_secrets, mask_pii, order_secret_values,
-    redact_explicit_secrets_ordered, redact_free_text, redact_header_value, redact_url,
+    is_sensitive_key, mask_body_secrets, order_secret_values, redact_explicit_secrets_ordered,
+    redact_header_value, redact_url,
 };
 
-/// 自由文本脱敏 SSOT：URL 凭据 -> 内联键值/Bearer/Basic -> PII（邮箱/卡号/手机号）
+/// 自由文本脱敏 SSOT：委托 `RedactionPolicy::builtin().mask_free_text_and_secrets`
 fn mask_free_text_and_secrets(text: &str) -> String {
-    mask_pii(&mask_inline_secrets(&redact_free_text(text)))
+    crate::security::redact::RedactionPolicy::builtin().mask_free_text_and_secrets(text)
 }
 
 /// 判断断言表达式引用的字段名（引号之外的标识符）是否命中敏感键规则
@@ -117,7 +117,16 @@ pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
                     }
                 }
                 Err(_) => {
-                    map.append(name, value);
+                    // S5（M0-Pre C1-0a）：敏感 Header 含非 UTF-8 字节时强制替换为 [REDACTED]，
+                    // 绝不透传原始凭据字节；非敏感头保留原始字节不损伤结构
+                    if is_sensitive_key(name.as_str()) {
+                        map.append(
+                            name,
+                            reqwest::header::HeaderValue::from_static("[REDACTED]"),
+                        );
+                    } else {
+                        map.append(name, value);
+                    }
                 }
             }
         }
@@ -267,6 +276,52 @@ mod tests {
             "按值掩码必须覆盖 url/headers/body 全表面: {combined}"
         );
         assert!(combined.contains("[REDACTED]"));
+    }
+
+    /// S5（M0-Pre C1-0a）：`mask_snapshot_entry` 遇敏感 Header 含非 UTF-8 字节时
+    /// 必须强制替换为 `[REDACTED]`，严禁透传原始敏感字节；非敏感非 UTF-8 头保持原样。
+    #[test]
+    fn test_mask_snapshot_entry_redacts_sensitive_non_utf8_header() {
+        use crate::history::model::{RequestSnapshot, SnapshotEntry};
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut headers = HeaderMap::new();
+        headers.append(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_bytes(b"Bearer \xff\xfe_raw_secret").unwrap(),
+        );
+        headers.append(
+            HeaderName::from_static("x-note"),
+            HeaderValue::from_bytes(b"note-\xff-keep").unwrap(),
+        );
+
+        let mut entry = SnapshotEntry {
+            id: "s5".to_string(),
+            request: RequestSnapshot {
+                method: "GET".to_string(),
+                url: "https://api.example.com/v1".to_string(),
+                headers,
+                body: None,
+                timeout: None,
+            },
+            response: None,
+            error: None,
+        };
+
+        mask_snapshot_entry(&mut entry);
+
+        let auth = entry.request.headers.get("authorization").unwrap();
+        assert_eq!(
+            auth.as_bytes(),
+            b"[REDACTED]",
+            "sensitive non-UTF-8 header must be forced to [REDACTED]"
+        );
+        let note = entry.request.headers.get("x-note").unwrap();
+        assert_eq!(
+            note.as_bytes(),
+            b"note-\xff-keep",
+            "non-sensitive non-UTF-8 header should be preserved"
+        );
     }
 
     #[test]

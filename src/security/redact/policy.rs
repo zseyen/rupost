@@ -124,28 +124,33 @@ impl RedactionPolicy {
         policy
     }
 
-    /// 结合请求级元数据 (@sensitive / @no-redact) 派生新策略（活文档就地标注优先于全局配置）
-    pub fn with_request_metadata(&self, meta: &crate::parser::types::RequestMetadata) -> Self {
-        self.with_request_metadata_with_sink(meta, &crate::diagnostics::StderrWarningSink)
+    /// 结合请求级键列表派生新策略（供 `report` 等无 `parser` 依赖模块复用；护栏与 `@no-redact` 同源）
+    pub fn with_key_overrides(&self, extra_keys: &[String], ignore_keys: &[String]) -> Self {
+        self.with_key_overrides_with_sink(
+            extra_keys,
+            ignore_keys,
+            &crate::diagnostics::StderrWarningSink,
+        )
     }
 
-    /// 结合请求级元数据派生新策略（通过 `WarningSink` 传递护栏阻断告警）
-    pub fn with_request_metadata_with_sink(
+    /// 结合请求级键列表派生新策略（通过 `WarningSink` 传递护栏阻断告警）
+    pub fn with_key_overrides_with_sink(
         &self,
-        meta: &crate::parser::types::RequestMetadata,
+        extra_keys: &[String],
+        ignore_keys: &[String],
         sink: &dyn crate::diagnostics::WarningSink,
     ) -> Self {
-        if meta.sensitive_keys.is_empty() && meta.no_redact_keys.is_empty() {
+        if extra_keys.is_empty() && ignore_keys.is_empty() {
             return self.clone();
         }
         let mut derived = self.clone();
-        for k in &meta.sensitive_keys {
+        for k in extra_keys {
             let normalized = k.trim().to_ascii_lowercase();
             if !normalized.is_empty() {
                 derived.extra_keys.insert(normalized);
             }
         }
-        for k in &meta.no_redact_keys {
+        for k in ignore_keys {
             let normalized = k.trim().to_ascii_lowercase();
             if normalized.is_empty() {
                 continue;
@@ -161,6 +166,26 @@ impl RedactionPolicy {
             derived.ignore_keys.insert(normalized);
         }
         derived
+    }
+
+    /// 结合请求级元数据 (@sensitive / @no-redact) 派生新策略（活文档就地标注优先于全局配置）
+    pub fn with_request_metadata(&self, meta: &crate::parser::types::RequestMetadata) -> Self {
+        self.with_request_metadata_with_sink(meta, &crate::diagnostics::StderrWarningSink)
+    }
+
+    /// 结合请求级元数据派生新策略（通过 `WarningSink` 传递护栏阻断告警）
+    pub fn with_request_metadata_with_sink(
+        &self,
+        meta: &crate::parser::types::RequestMetadata,
+        sink: &dyn crate::diagnostics::WarningSink,
+    ) -> Self {
+        self.with_key_overrides_with_sink(&meta.sensitive_keys, &meta.no_redact_keys, sink)
+    }
+
+    /// 项目级自定义敏感键数量（`[export.redaction] extra_keys` + `@sensitive`；
+    /// 供报告 `masking` 标识判定 `custom:<n>` 形态）
+    pub fn extra_key_count(&self) -> usize {
+        self.extra_keys.len()
     }
 
     /// 核心判定函数：判断键名是否属于敏感信息
@@ -261,7 +286,9 @@ impl RedactionPolicy {
         mut audit_log: Option<&mut RedactionAuditLog>,
     ) -> String {
         let Ok(mut parsed) = url::Url::parse(raw_url) else {
-            return raw_url.to_string();
+            // S4（M0-Pre C1-0a）：非标准/模板 URL（如 `{{base_url}}/v1?api_key=...`）
+            // 解析失败时绝不原样返回明文——先按策略扫 query/fragment 键值，再过内联凭据兜底
+            return self.redact_unparsed_url(raw_url, audit_log);
         };
         let mut changed = false;
 
@@ -337,9 +364,50 @@ impl RedactionPolicy {
         }
     }
 
+    /// S4 兜底：对无法被 `url::Url::parse` 解析的模板/相对 URL，对 `?query` / `#fragment`
+    /// 按策略脱敏敏感键值，并再过一遍 `mask_inline_secrets` 覆盖路径/正文内联凭据。
+    fn redact_unparsed_url(
+        &self,
+        raw_url: &str,
+        mut audit_log: Option<&mut RedactionAuditLog>,
+    ) -> String {
+        let mut out = if let Some((head, tail)) = raw_url.split_once('?') {
+            let (query_part, frag_part) = match tail.split_once('#') {
+                Some((q, f)) => (q, Some(f)),
+                None => (tail, None),
+            };
+            let masked_query = query_part
+                .split('&')
+                .map(|seg| match seg.split_once('=') {
+                    Some((k, v)) if self.is_sensitive(k) => {
+                        if let Some(ref mut log) = audit_log {
+                            log.record(k, None, v.len(), RedactionSource::UrlQuery);
+                        }
+                        format!("{k}=[REDACTED]")
+                    }
+                    _ => seg.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            match frag_part {
+                Some(f) => format!("{head}?{masked_query}#{f}"),
+                None => format!("{head}?{masked_query}"),
+            }
+        } else {
+            raw_url.to_string()
+        };
+        out = mask_inline_secrets(&out);
+        out
+    }
+
     /// 脱敏 URL Query 参数中的敏感键值
     pub fn redact_url(&self, raw_url: &str) -> String {
         self.redact_url_audited(raw_url, None)
+    }
+
+    /// 脱敏 URL 凭据并擦除路径/参数中裸露的 PII（S3：报告 URL 出口 SSOT）
+    pub fn redact_url_with_pii(&self, raw_url: &str) -> String {
+        mask_pii(&self.redact_url(raw_url))
     }
 
     /// 自由文本 URL 掩码
@@ -349,6 +417,35 @@ impl RedactionPolicy {
             .get_or_init(|| regex::Regex::new(r#"https?://[^\s"'<>`)]+"#).expect("url regex"));
         re.replace_all(text, |caps: &regex::Captures| self.redact_url(&caps[0]))
             .into_owned()
+    }
+
+    /// 自由文本全量脱敏 SSOT：URL 凭据 -> 内联键值/Bearer/Basic -> PII（邮箱/卡号/手机号）
+    pub fn mask_free_text_and_secrets(&self, text: &str) -> String {
+        mask_pii(&mask_inline_secrets(&self.redact_free_text(text)))
+    }
+
+    /// 判断断言表达式引用的字段是否命中本策略敏感键（含项目 extra_keys 与 @sensitive）
+    pub fn assertion_targets_sensitive_key(&self, raw: &str) -> bool {
+        raw.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|tok| self.is_sensitive(tok))
+    }
+
+    /// 策略感知的断言期望/实际/消息值脱敏（S2/S3：命中敏感键整体 `[REDACTED]`，
+    /// 否则走全量自由文本脱敏 + 200B UTF-8 安全截断）
+    pub fn redact_assertion_value(&self, raw: &str, value: Option<&str>) -> Option<String> {
+        if self.assertion_targets_sensitive_key(raw) {
+            value.map(|_| "[REDACTED]".to_string())
+        } else {
+            value.map(|s| {
+                super::primitives::truncate_utf8_safe(&self.mask_free_text_and_secrets(s), 200)
+            })
+        }
+    }
+
+    /// 策略感知的响应体脱敏并安全截断至 `max_bytes`
+    pub fn redact_and_truncate_body(&self, body: &str, max_bytes: usize) -> String {
+        let masked = self.mask_body_secrets(body);
+        super::primitives::truncate_utf8_safe(&masked, max_bytes)
     }
 
     /// 快照 body 掩码：支持注入定制策略，豁免无需打码的字段

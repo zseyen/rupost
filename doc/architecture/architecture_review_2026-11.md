@@ -23,6 +23,7 @@ history     -> http       parser  runner ✗
 generator   -> history
 tui         -> assertion  history  http  parser  runner  variable   （表现层，方向正确）
 reporter    -> http       runner  utils                       （表现层，方向正确）
+report      -> security   variable（M0-Pre C1-0a：报告出口加载项目 RedactionPolicy，fitness ALLOWED_EDGES 同源登记）
 utils       -> http ✗
 runner      -> assertion  history  http  middleware  parser  reporter ✗  variable  ws
 ```

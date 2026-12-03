@@ -448,6 +448,7 @@ mod tests {
             warnings: vec![],
             diagnose_report: None,
             response_body_snippet: None,
+            masking: None,
         }
     }
 

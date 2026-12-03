@@ -88,6 +88,10 @@ pub struct TestResult {
 
     /// M7-A: 时序归属精度
     pub timing_attribution: Option<crate::http::timing::TimingAttribution>,
+
+    /// M0-Pre (C1-0a)：请求级 `@sensitive` / `@no-redact` 元数据透传给报告脱敏管道
+    pub sensitive_keys: Vec<String>,
+    pub no_redact_keys: Vec<String>,
 }
 
 impl TestResult {
@@ -125,6 +129,8 @@ impl TestResult {
             connect_span: None,
             timing_source: None,
             timing_attribution: None,
+            sensitive_keys: Vec::new(),
+            no_redact_keys: Vec::new(),
         }
     }
 
@@ -159,6 +165,8 @@ impl TestResult {
             connect_span: None,
             timing_source: None,
             timing_attribution: None,
+            sensitive_keys: Vec::new(),
+            no_redact_keys: Vec::new(),
         }
     }
 
@@ -191,6 +199,8 @@ impl TestResult {
             connect_span: None,
             timing_source: None,
             timing_attribution: None,
+            sensitive_keys: Vec::new(),
+            no_redact_keys: Vec::new(),
         }
     }
 }

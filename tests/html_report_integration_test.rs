@@ -247,6 +247,7 @@ fn test_offline_json_report_to_html_generation() {
         warnings: vec![],
         diagnose_report: None,
         response_body_snippet: None,
+        masking: None,
     };
 
     let file_report = JsonFileReport {

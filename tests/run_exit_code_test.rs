@@ -146,3 +146,48 @@ async fn test_empty_scan_writes_no_report_file() {
         "empty scan must not write a report file"
     );
 }
+
+/// N1：`--concurrency 0` 语法错误必须 exit 2 且快速返回（此前 Semaphore(0) 永久挂起）
+#[test]
+fn test_concurrency_zero_rejected_with_exit_2() {
+    let dir = tempdir().unwrap();
+    let hist = tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("suite.http"),
+        "### a\nGET http://127.0.0.1:9/a\n",
+    )
+    .unwrap();
+
+    let started = std::time::Instant::now();
+    let output = Command::new(env!("CARGO_BIN_EXE_rupost"))
+        .env("RUPOST_HISTORY_DIR", hist.path())
+        .current_dir(dir.path())
+        .args([
+            "t",
+            "suite.http",
+            "--mode",
+            "parallel",
+            "--concurrency",
+            "0",
+            "--no-history",
+        ])
+        .output()
+        .expect("spawn rupost test subprocess");
+    let elapsed = started.elapsed();
+
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "concurrency 0 must be a usage error (exit 2), stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--concurrency"),
+        "错误信息必须点名 --concurrency: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(15),
+        "必须在 15s 内返回（防挂死回归），实际 {elapsed:?}"
+    );
+}

@@ -73,6 +73,13 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                     "无效的 --mode '{mode}'（合法取值: sequential|parallel）"
                 )));
             }
+            // N1：--concurrency 0 会使并行 Semaphore 永久挂起——语法错误 exit 2；
+            // 上限钳制在并行执行器内单点生效（MAX_CONCURRENCY=256）
+            if concurrency == 0 {
+                return Err(rupost::RupostError::ParseError(
+                    "无效的 --concurrency '0'（并发度必须 ≥ 1）".to_string(),
+                ));
+            }
             match report.to_ascii_lowercase().as_str() {
                 "terminal" | "json" | "html" | "junit" | "xml" => {}
                 other => {

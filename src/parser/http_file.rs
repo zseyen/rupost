@@ -248,7 +248,7 @@ impl HttpFileParser {
             let skip_metadata = passed_empty_line && request.metadata.websocket;
 
             let metadata = if directive_candidate.starts_with('@') && !skip_metadata {
-                metadata::parse_metadata(directive_candidate)?
+                metadata::parse_metadata_at(directive_candidate, current_line)?
             } else {
                 None
             };

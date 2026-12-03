@@ -455,10 +455,23 @@ snapshots_dir = "/etc/evil"
         use crate::diagnostics::{BufferedWarningSink, WarningSeverity};
         use std::os::unix::fs::symlink;
 
+        // KI-24：默认路径回退根受外部 RUPOST_HISTORY_DIR 影响（设了即断言
+        // `<work>/.rupost` 落空）。测试期间把根钉到沙箱内、退出前恢复原值；
+        // 持进程级锁防并行 harness 下与其他读 env 的 lib 测试竞态。
+        static HISTORY_DIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = HISTORY_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved_history_dir = std::env::var_os("RUPOST_HISTORY_DIR");
+
         let work = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let outside_target = outside.path().join("stolen_reports");
         std::fs::create_dir_all(&outside_target).unwrap();
+        // 默认回退根 = `<project_root>/.rupost` 仅在 env 未设置时成立——
+        // 测试期间移除外部注入，退出前恢复原值
+        // SAFETY：单线程测试内进程级 env 突变（edition 2024 要求 unsafe；持锁防并行竞态）
+        unsafe {
+            std::env::remove_var("RUPOST_HISTORY_DIR");
+        }
 
         // 1. 直接目录 symlink 指向工作区外
         symlink(&outside_target, work.path().join("direct_sym")).unwrap();
@@ -501,6 +514,15 @@ history_file = "dangling_sym"
             "三类 symlink 逃逸必须全部拦截并产生 Security 告警: {recs:?}"
         );
         assert!(recs.iter().all(|r| r.severity == WarningSeverity::Security));
+
+        // KI-24：恢复外部 env 原值（Some → 还原，None → 移除），避免污染并行测试
+        // SAFETY：同上，进程级 env 突变在测试线程内完成
+        unsafe {
+            match saved_history_dir {
+                Some(v) => std::env::set_var("RUPOST_HISTORY_DIR", v),
+                None => std::env::remove_var("RUPOST_HISTORY_DIR"),
+            }
+        }
     }
 
     #[test]

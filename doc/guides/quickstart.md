@@ -99,6 +99,16 @@ X-Request-Id: {{$uuid}}
 @assert body.username == "alice"
 ```
 
+断言还支持正则与反向存在性（正式语法，非法正则在套件加载时即报错退出）：
+
+```http
+GET {{base_url}}/me
+
+@assert body.username matches "^alice-[0-9]+$"
+@assert body.legacy_token not exists
+@assert body.cache_hint !exists
+```
+
 **`.md` 示例（`api-doc.md`）**：直接把请求放在 Markdown 的 ```` ```http ```` 代码块中，文档和测试用例合二为一：
 
 ````markdown

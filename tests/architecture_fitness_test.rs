@@ -91,6 +91,9 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("parser", "error"),
     ("parser", "http"),
     ("parser", "utils"),
+    // F1 C-F1-1：@assert 载入期经 assertion SSOT 校验 matches 静态模式
+    // （非法正则解析期 exit 2）；校验与求值共用同一 find_operator 切分
+    ("parser", "assertion"),
     // platform
     ("platform", "diagnostics"),
     ("platform", "variable"),

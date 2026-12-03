@@ -303,6 +303,15 @@ fn parse_timeout(content: &str) -> ParseResult<Metadata> {
 }
 
 fn parse_assert(content: &str) -> ParseResult<Metadata> {
+    // C-F1-1（KI-15/F1）：`matches` 静态正则模式解析期严检——非法正则/空/超长
+    // 模式属配置错误（suite 加载即报错 → exit 2），不等运行期才红。`{{var}}`
+    // 模板运行期才展开，此处跳过（展开后非法由求值期捕获为断言失败）。
+    if let Err(e) = crate::assertion::validate_matches_pattern(content) {
+        return Err(ParseError::InvalidMetadata {
+            line: 0,
+            message: e.to_string(),
+        });
+    }
     Ok(Metadata::Assert(content.to_string()))
 }
 
@@ -538,6 +547,30 @@ mod tests {
     fn test_parse_assert() {
         let result = parse_metadata("@assert status == 200").unwrap().unwrap();
         assert!(matches!(result, Metadata::Assert(ref s) if s == "status == 200"));
+    }
+
+    /// C-F1-1（KI-15/F1）：`matches` 静态非法正则在 @assert 解析期即拒绝
+    /// （ParseError::InvalidMetadata → RupostError::ParseError → exit 2），
+    /// 合法正则照常通过。（反假守护：删 parse_assert 内的校验调用 → 两臂
+    /// 确定性变红——非法臂变 Ok，契约测试锁定黑盒 rc=2 行为。）
+    #[test]
+    fn test_parse_assert_matches_regex_validated_at_parse_time() {
+        // 非法正则 → 解析错误
+        let err = parse_metadata(r#"@assert body.name matches "^user-[unclosed""#).unwrap_err();
+        assert!(
+            err.to_string().contains("Invalid regex"),
+            "expected invalid-regex parse error, got: {err}"
+        );
+        // 合法正则 → 照常存储
+        let result = parse_metadata(r#"@assert body.name matches "^user-[0-9]+$""#)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Metadata::Assert(_)));
+        // {{var}} 模板占位 → 运行期才展开，解析期放行
+        let result = parse_metadata(r#"@assert body.name matches "{{pattern}}""#)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Metadata::Assert(_)));
     }
 
     #[test]

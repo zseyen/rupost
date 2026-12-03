@@ -1,7 +1,7 @@
 use crate::assertion::types::{AssertError, AssertExpr, AssertValue, CompareOp, ValuePath};
 
 /// 支持的比较运算符。按长度降序排列，使同一位置命中时最长者优先（`>=` 胜 `>`）。
-const OPERATORS: [&str; 7] = ["contains", ">=", "<=", "==", "!=", ">", "<"];
+const OPERATORS: [&str; 8] = ["contains", "matches", ">=", "<=", "==", "!=", ">", "<"];
 
 /// 在断言/匹配表达式中定位**最左侧**的运算符，返回 (字节位置, 运算符)。
 ///
@@ -36,7 +36,7 @@ pub fn find_operator(input: &str) -> Option<(usize, &'static str)> {
             if !rest.starts_with(op) {
                 continue;
             }
-            if op == "contains" {
+            if op == "contains" || op == "matches" {
                 let before_ok = prev.is_none_or(|p| p.is_whitespace());
                 let after_ok = rest[op.len()..]
                     .chars()
@@ -225,6 +225,52 @@ pub fn parse_assert_value(input: &str) -> Result<AssertValue, AssertError> {
     Ok(AssertValue::String(input.to_string()))
 }
 
+/// C-F1-1（KI-15/F1）：`matches` 断言静态模式的解析期校验——非法正则/空模式/
+/// 超长模式属配置错误（suite 解析即报错 → exit 2），不等运行期才红。
+///
+/// 契约：
+/// - 仅校验 `matches` 断言的右值模式；其余断言返回 `Ok`（语法错误由求值期
+///   `parse_assertion` 以断言失败呈现，职责不在此）；
+/// - 含 `{{var}}` 模板占位返回 `Ok`——解析期是未展开文本，展开后非法由求值期
+///   捕获（AssertError::InvalidValue → 断言红）；
+/// - 与求值期共用同一切分（[`find_operator`] + [`parse_assert_value`]），同一
+///   表达式不会「解析期过关、求值期另案」。
+pub fn validate_matches_pattern(assertion: &str) -> Result<(), AssertError> {
+    let Some((op_pos, op_str)) = find_operator(assertion) else {
+        return Ok(());
+    };
+    if op_str != "matches" {
+        return Ok(());
+    }
+    let right = assertion[op_pos + op_str.len()..].trim();
+    let pattern = match parse_assert_value(right) {
+        Ok(AssertValue::String(p)) => p,
+        // 数字/字面右值不是正则模式（求值期按类型不匹配报错）；切分失败同理由跳过
+        _ => return Ok(()),
+    };
+    if pattern.contains("{{") {
+        return Ok(());
+    }
+    if pattern.is_empty() {
+        return Err(AssertError::InvalidValue(format!(
+            "Assertion uses empty regex pattern (would match everything): {assertion}"
+        )));
+    }
+    if pattern.len() > crate::assertion::types::MAX_MATCHES_PATTERN_LEN {
+        return Err(AssertError::InvalidValue(format!(
+            "Regex pattern too long: {} bytes > {} limit in: {assertion}",
+            pattern.len(),
+            crate::assertion::types::MAX_MATCHES_PATTERN_LEN
+        )));
+    }
+    if let Err(e) = regex::Regex::new(&pattern) {
+        return Err(AssertError::InvalidValue(format!(
+            "Invalid regex in assertion: {assertion} ({e})"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,6 +429,71 @@ mod tests {
             }
             _ => panic!("Expected Exists assertion"),
         }
+    }
+
+    /// C-F1-1（KI-15/F1）：`matches` 解析端到端 + 词边界（反假守护：把
+    /// `OPERATORS` 里的 "matches" 删掉 → find_operator 返回 None 或误切，
+    /// 两个解析用例确定性变红；删词边界条件 → `body.matches_flag` 用例变红）。
+    #[test]
+    fn test_parse_matches_assertion() {
+        // 引号模式（正规格式，quickstart 示例同款）
+        let expr = parse_assertion(r#"body.name matches "^user-[0-9]+$""#).unwrap();
+        match expr {
+            AssertExpr::Compare { left, op, right } => {
+                assert_eq!(left, ValuePath::Body(vec!["name".to_string()]));
+                assert_eq!(op, CompareOp::Matches);
+                assert_eq!(right, AssertValue::String("^user-[0-9]+$".to_string()));
+            }
+            _ => panic!("Expected Compare assertion"),
+        }
+
+        // 引号模式内嵌运算符字符不被撕裂（引号感知）
+        let expr = parse_assertion(r#"body.name matches "a==b|c""#).unwrap();
+        match expr {
+            AssertExpr::Compare { op, right, .. } => {
+                assert_eq!(op, CompareOp::Matches);
+                assert_eq!(right, AssertValue::String("a==b|c".to_string()));
+            }
+            _ => panic!("Expected Compare assertion"),
+        }
+
+        // 非 ASCII 值不 panic
+        let expr = parse_assertion(r#"body.msg matches "^中文""#).unwrap();
+        assert!(matches!(expr, AssertExpr::Compare { .. }));
+    }
+
+    /// `matches` 必须独立成词：路径名里的 matches 不算运算符
+    #[test]
+    fn test_matches_operator_word_boundary() {
+        // 路径名含 matches → 真运算符是 ==（"body.matches_flag " 长 18 字节）
+        assert_eq!(find_operator("body.matches_flag == true"), Some((18, "==")));
+        // 真运算符命中（"body.name " 长 10 字节）
+        assert_eq!(
+            find_operator(r#"body.name matches "x""#),
+            Some((10, "matches"))
+        );
+    }
+
+    /// C-F1-1 静态校验决策表：非法正则 Err / 合法 Ok / 空模式 Err / 超长 Err /
+    /// {{var}} 占位跳过 / 非本运算符职责跳过。（反假守护：删 Regex::new 校验
+    /// 分支 → 非法正则臂变红；删空模式臂 → 空模式臂变红。）
+    #[test]
+    fn test_validate_matches_pattern_table() {
+        // 非法正则 → Err（W-F1 bad_regex 契约：解析期 exit 2）
+        assert!(validate_matches_pattern(r#"body.name matches "^user-[unclosed""#).is_err());
+        // 合法正则 → Ok
+        assert!(validate_matches_pattern(r#"body.name matches "^user-[0-9]+$""#).is_ok());
+        // 空模式 → Err（防永远绿假守护）
+        assert!(validate_matches_pattern(r#"body.name matches """#).is_err());
+        // 超长 → Err
+        let long = format!(r#"body.name matches "{}""#, "a".repeat(513));
+        assert!(validate_matches_pattern(&long).is_err());
+        // {{var}} 模板占位 → Ok（运行期展开，展开后非法由求值期捕获）
+        assert!(validate_matches_pattern(r#"body.name matches "{{pattern}}""#).is_ok());
+        // 非 matches 断言 → Ok（职责外）
+        assert!(validate_matches_pattern("status == 200").is_ok());
+        // 未带引号的合法模式 → Ok
+        assert!(validate_matches_pattern(r"body.name matches ^user-[0-9]+$").is_ok());
     }
 
     #[test]

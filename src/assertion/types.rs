@@ -105,7 +105,12 @@ pub enum CompareOp {
     GreaterOrEqual, // >=
     LessOrEqual,    // <=
     Contains,       // contains
+    Matches,        // matches（正则，右值为模式）
 }
+
+/// C-F1-1（KI-15/F1）：`matches` 正则模式长度上限（字节）。ReDoS 复杂度护栏
+/// 由 regex crate 线性时间引擎天然保证，此处只限模式本身的体量。
+pub const MAX_MATCHES_PATTERN_LEN: usize = 512;
 
 impl CompareOp {
     /// 从字符串解析运算符
@@ -118,6 +123,7 @@ impl CompareOp {
             ">=" => Some(Self::GreaterOrEqual),
             "<=" => Some(Self::LessOrEqual),
             "contains" => Some(Self::Contains),
+            "matches" => Some(Self::Matches),
             _ => None,
         }
     }
@@ -132,6 +138,7 @@ impl CompareOp {
             Self::GreaterOrEqual => ">=",
             Self::LessOrEqual => "<=",
             Self::Contains => "contains",
+            Self::Matches => "matches",
         }
     }
 }
@@ -181,7 +188,7 @@ impl AssertValue {
                 CompareOp::Less => a < b,
                 CompareOp::GreaterOrEqual => a >= b,
                 CompareOp::LessOrEqual => a <= b,
-                CompareOp::Contains => {
+                CompareOp::Contains | CompareOp::Matches => {
                     return Err(AssertError::TypeMismatch {
                         expected: "string".to_string(),
                         actual: "number".to_string(),
@@ -194,6 +201,31 @@ impl AssertValue {
                 CompareOp::Equal => a == b,
                 CompareOp::NotEqual => a != b,
                 CompareOp::Contains => a.contains(b),
+                // C-F1-1（KI-15/F1）：正则匹配——右值为模式。空模式拒绝（防
+                // 「永远绿」假守护）；超长拒绝（体量护栏）；非法正则显式报错。
+                // 复杂度爆炸不可能：regex crate 为线性时间引擎。
+                CompareOp::Matches => {
+                    if b.is_empty() {
+                        return Err(AssertError::InvalidValue(
+                            "Empty regex pattern is rejected (would match everything)".to_string(),
+                        ));
+                    }
+                    if b.len() > MAX_MATCHES_PATTERN_LEN {
+                        return Err(AssertError::InvalidValue(format!(
+                            "Regex pattern too long: {} bytes > {} limit",
+                            b.len(),
+                            MAX_MATCHES_PATTERN_LEN
+                        )));
+                    }
+                    match regex::Regex::new(b) {
+                        Ok(re) => re.is_match(a),
+                        Err(e) => {
+                            return Err(AssertError::InvalidValue(format!(
+                                "Invalid regex pattern {b:?}: {e}"
+                            )));
+                        }
+                    }
+                }
                 _ => {
                     return Err(AssertError::TypeMismatch {
                         expected: "number".to_string(),
@@ -371,7 +403,78 @@ mod tests {
         assert_eq!(CompareOp::parse(">="), Some(CompareOp::GreaterOrEqual));
         assert_eq!(CompareOp::parse("<="), Some(CompareOp::LessOrEqual));
         assert_eq!(CompareOp::parse("contains"), Some(CompareOp::Contains));
+        // C-F1-1（KI-15/F1）
+        assert_eq!(CompareOp::parse("matches"), Some(CompareOp::Matches));
+        assert_eq!(CompareOp::Matches.as_str(), "matches");
         assert_eq!(CompareOp::parse("invalid"), None);
+    }
+
+    /// C-F1-1（KI-15/F1）`matches` 决策表：命中/不命中/锚点量词/空模式/超长/
+    /// 非法正则/数字左值类型不匹配。反假守护：删字符串臂的 Matches 分支 →
+    /// 落入 `_` 捕获报 TypeMismatch，前两臂确定性变红。
+    #[test]
+    fn test_matches_regex_decision_table() {
+        let actual = AssertValue::String("user-7".to_string());
+        // 命中
+        assert!(
+            actual
+                .compare(
+                    CompareOp::Matches,
+                    &AssertValue::String("^user-[0-9]+$".to_string())
+                )
+                .unwrap()
+        );
+        // 不命中
+        assert!(
+            !actual
+                .compare(
+                    CompareOp::Matches,
+                    &AssertValue::String("^admin$".to_string())
+                )
+                .unwrap()
+        );
+        // 部分匹配语义（无锚点 = 搜索）
+        assert!(
+            actual
+                .compare(
+                    CompareOp::Matches,
+                    &AssertValue::String("er-[0-9]".to_string())
+                )
+                .unwrap()
+        );
+
+        // 空模式拒绝（防永远绿假守护）
+        let err = actual
+            .compare(CompareOp::Matches, &AssertValue::String(String::new()))
+            .unwrap_err();
+        assert!(err.to_string().contains("Empty regex pattern"), "{err}");
+
+        // 超长拒绝（体量护栏）
+        let long = AssertValue::String("a".repeat(MAX_MATCHES_PATTERN_LEN + 1));
+        let err = actual.compare(CompareOp::Matches, &long).unwrap_err();
+        assert!(err.to_string().contains("too long"), "{err}");
+        // 上限内合法（求值成功与否无关命中，只关不报错）
+        let at_limit = AssertValue::String("a".repeat(MAX_MATCHES_PATTERN_LEN));
+        assert!(actual.compare(CompareOp::Matches, &at_limit).is_ok());
+
+        // 非法正则显式报错
+        let err = actual
+            .compare(
+                CompareOp::Matches,
+                &AssertValue::String("^user-[unclosed".to_string()),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("Invalid regex"), "{err}");
+
+        // 数字左值 → 类型不匹配（同 contains 语义）
+        let num = AssertValue::Number(7.0);
+        let err = num
+            .compare(
+                CompareOp::Matches,
+                &AssertValue::String("[0-9]+".to_string()),
+            )
+            .unwrap_err();
+        assert!(matches!(err, AssertError::TypeMismatch { .. }), "{err}");
     }
 
     #[test]

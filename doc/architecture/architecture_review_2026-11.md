@@ -13,6 +13,7 @@
 
 ```
 parser      -> runner ✗   variable
+parser      -> assertion（F1 C-F1-1：@assert 载入期经 assertion SSOT 校验 matches 静态模式——非法正则解析期 exit 2；校验与求值共用 find_operator 切分，fitness ALLOWED_EDGES 同源登记）
 assertion   -> http ✗     utils
 variable    -> parser
 http        -> parser     variable

@@ -155,7 +155,16 @@ pub fn infer_possible_causes(ctx: &FailureContext) -> Vec<String> {
     // 4. 断言不匹配特征
     for fa in &ctx.failed_assertions {
         if fa.raw.contains("body.") || fa.raw.contains("jsonpath") {
-            if fa.actual.as_deref() == Some("null") || fa.actual.as_deref() == Some("<missing>") {
+            if fa.actual.is_none() {
+                // KI-20：actual=None = 断言引用的路径在响应中不存在——
+                // 「期望 None，实际 None」零信息量，改为指路 + 引导对照兄弟字段
+                causes.push(format!(
+                    "断言 `{}` 引用的响应路径在本次响应中不存在——多为 JSON 结构漂移 (Schema Drift) 或字段名/层级写错；请对照上方响应片段确认兄弟字段后修正断言路径。",
+                    fa.raw
+                ));
+            } else if fa.actual.as_deref() == Some("null")
+                || fa.actual.as_deref() == Some("<missing>")
+            {
                 causes.push(format!(
                     "断言 `{}` 提取值为空，可能是响应 JSON 结构发生漂移 (Schema Drift) 或错误响应未返回业务字段。",
                     fa.raw
@@ -472,6 +481,39 @@ mod tests {
         let causes = infer_possible_causes(&ctx);
         assert!(causes.iter().any(|c| c.contains("未定义变量")));
         assert!(causes.iter().any(|c| c.contains("401")));
+    }
+
+    /// KI-20：断言引用的响应路径缺失（actual=None）时，归因必须提示「路径不存在 +
+    /// 对照兄弟字段」，不得输出无信息量的「期望 None，实际 None」。
+    #[test]
+    fn test_infer_possible_causes_missing_path_never_says_expected_none() {
+        let ctx = FailureContext {
+            request_name: None,
+            method: "GET".to_string(),
+            url: "http://localhost/api".to_string(),
+            status_code: Some(200),
+            error: None,
+            failed_assertions: vec![FailedAssertionInfo {
+                raw: "body.user.id == \"1001\"".to_string(),
+                expected: Some("1001".to_string()),
+                actual: None, // 路径在响应中不存在
+                message: None,
+            }],
+            response_body_snippet: Some(r#"{"user":{"name":"alice"}}"#.to_string()),
+            warnings: vec![],
+            trace_id: None,
+        };
+        let causes = infer_possible_causes(&ctx);
+        assert!(
+            causes.iter().all(|c| !c.contains("期望 None")),
+            "不得出现「期望 None」: {causes:?}"
+        );
+        assert!(
+            causes
+                .iter()
+                .any(|c| c.contains("body.user.id") && c.contains("不存在")),
+            "必须提示路径不存在并指名断言: {causes:?}"
+        );
     }
 
     #[test]

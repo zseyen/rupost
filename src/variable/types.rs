@@ -106,6 +106,14 @@ pub struct Environment {
     pub variables: HashMap<String, String>,
 }
 
+/// Q13（M0-Pre C1-0b）：`[history]` 段配置
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct HistorySectionToml {
+    /// `session_plaintext`（默认，明文 0600 本地私有）| `redacted`（落盘前不可逆脱敏）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
 /// 完整的变量配置文件
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct VariableConfig {
@@ -124,6 +132,11 @@ pub struct VariableConfig {
     /// Wave 2.1：`rupost.toml [paths]` 自定义路径段（仅允许工作区沙箱内相对路径）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paths: Option<WorkspacePathsToml>,
+    /// Q13（M0-Pre C1-0b）：`[history]` 段——`mode = session_plaintext | redacted`
+    /// （出厂默认 session_plaintext，0600 本地私有；redacted 落盘前不可逆脱敏）。
+    /// 旧 toml 无该段 → None（追加式演进，零破坏）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistorySectionToml>,
 }
 
 /// `rupost.toml [paths]` 原始配置段（全部字段可选，向后兼容）。

@@ -89,6 +89,22 @@ impl ConfigLoader {
         Self::find_and_load_redaction_policy_with_sink(&StderrWarningSink)
     }
 
+    /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →
+    /// `Ok(false)`（出厂默认 session_plaintext）；未知取值 → `Err`（防静默假绿）。
+    pub fn find_history_mode() -> crate::Result<bool> {
+        let Some(path) = Self::find_config_path() else {
+            return Ok(false);
+        };
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(_) => return Ok(false),
+        };
+        let cfg: crate::variable::types::VariableConfig = toml::from_str(&raw)
+            .map_err(|e| crate::RupostError::ParseError(format!("[history] 配置解析失败: {e}")))?;
+        let mode = cfg.history.as_ref().and_then(|h| h.mode.as_deref());
+        parse_history_mode(mode)
+    }
+
     /// 查找并加载脱敏策略配置 [export.redaction]（通过 `WarningSink` 输出异常告警）
     pub fn find_and_load_redaction_policy_with_sink(sink: &dyn WarningSink) -> RedactionPolicy {
         let Some(path) = Self::find_config_path() else {
@@ -1016,5 +1032,42 @@ sensitive_keys = ["x_custom_secret"]
         let formatted = format_stderr_line(recs[0].severity, &recs[0].message);
         assert!(formatted.starts_with("[!] "));
         assert!(!formatted.contains("[!] [!]") && !formatted.contains("[WARN] [!]"));
+    }
+}
+
+/// Q13（M0-Pre C1-0b）：`[history] mode` 解析——`session_plaintext`（出厂默认）
+/// 记录明文（0600 本地私有），`redacted` 记录前就地脱敏（凭据/PII 不可逆打码）。
+/// 未知取值**显式报错**（防 KI-7 静默回退把"以为开了脱敏"变成假绿）。
+pub fn parse_history_mode(mode: Option<&str>) -> crate::Result<bool> {
+    match mode.map(str::trim) {
+        None => Ok(false),
+        Some("session_plaintext") => Ok(false),
+        Some("redacted") => Ok(true),
+        Some(other) => Err(crate::RupostError::ParseError(format!(
+            "无效的 [history] mode '{other}'（合法取值: session_plaintext|redacted）"
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod history_mode_tests {
+    use super::parse_history_mode;
+
+    /// Q13（M0-Pre C1-0b）决策表：默认明文；显式 redacted 开；未知值显式报错
+    /// （反假守护：未知值若静默回退 → 第三臂变红）。
+    #[test]
+    fn test_parse_history_mode_decision_table() {
+        assert!(
+            !parse_history_mode(None).unwrap(),
+            "缺省 = session_plaintext"
+        );
+        assert!(!parse_history_mode(Some("session_plaintext")).unwrap());
+        assert!(parse_history_mode(Some("redacted")).unwrap());
+        assert!(parse_history_mode(Some(" redacted ")).unwrap(), "容忍空白");
+        let err = parse_history_mode(Some("encrypted")).unwrap_err();
+        assert!(
+            err.to_string().contains("session_plaintext|redacted"),
+            "{err}"
+        );
     }
 }

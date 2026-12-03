@@ -164,9 +164,19 @@ async fn test_json_report_carries_on_failure_hook_warning() {
         .await;
     let case = write_failing_case(dir.path(), &server.uri());
 
+    // B4（M0-Pre C1-0b）：测试进程非 TTY，钩子默认门禁跳过——本用例验证
+    // 「钩子失败事实进 JSON 报告」，故显式 --allow-exec 放行执行。
     let out = run(
         dir.path(),
-        &["t", &case, "--report", "json", "--on-failure", "exit 3"],
+        &[
+            "t",
+            &case,
+            "--allow-exec",
+            "--report",
+            "json",
+            "--on-failure",
+            "exit 3",
+        ],
     );
     assert!(!out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);

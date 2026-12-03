@@ -2,8 +2,8 @@ use crate::ai::rules::{failure_signature, infer_possible_causes};
 use crate::runner::TestResult;
 use crate::runner::on_failure::extract_trace_id;
 use crate::security::redact::{
-    DEFAULT_SNIPPET_MAX_BYTES, redact_and_truncate_body, redact_assertion_value, redact_free_text,
-    redact_url, truncate_utf8_safe,
+    DEFAULT_SNIPPET_MAX_BYTES, mask_inline_secrets, mask_pii, redact_and_truncate_body,
+    redact_assertion_value, redact_free_text, redact_url, truncate_utf8_safe,
 };
 use colored::Colorize;
 use rupost_ai::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
@@ -13,6 +13,37 @@ use std::collections::HashSet;
 pub const MAX_AI_EXPLAIN_CALLS: usize = 3;
 /// 连续 AI 调用报错/超时熔断阈值
 pub const CIRCUIT_BREAKER_THRESHOLD: usize = 2;
+
+/// G14（M0-Pre C1-0b）：LLM 出网前**独立**二次脱敏防线（兜底守门员）。
+/// 上游各字段已按自身口径脱敏（S2/S3 管道），本函数对全上下文再做一轮
+/// inline-secrets + PII 擦除——任意上游一环未来漂移，凭据也到不了外网 LLM。
+/// 反假守护：删除本函数调用或清空其实现为恒等 → 泄密红线测试确定性变红。
+pub fn sanitize_failure_context_outbound(mut ctx: FailureContext) -> FailureContext {
+    let guard = |s: &str| -> String { mask_pii(&mask_inline_secrets(s)) };
+    ctx.url = guard(&ctx.url);
+    if let Some(ref mut err) = ctx.error {
+        *err = guard(err);
+    }
+    for a in &mut ctx.failed_assertions {
+        a.raw = guard(&a.raw);
+        if let Some(ref mut v) = a.expected {
+            *v = guard(v);
+        }
+        if let Some(ref mut v) = a.actual {
+            *v = guard(v);
+        }
+        if let Some(ref mut v) = a.message {
+            *v = guard(v);
+        }
+    }
+    if let Some(ref mut snippet) = ctx.response_body_snippet {
+        *snippet = guard(snippet);
+    }
+    for w in &mut ctx.warnings {
+        *w = guard(w);
+    }
+    ctx
+}
 
 /// 跟踪单次 `rupost test --explain` 周期内的 AI 调用计数、签名去重与熔断状态
 #[derive(Debug, Default)]
@@ -108,6 +139,10 @@ impl ExplainSession {
         ctx: FailureContext,
         client: Option<&dyn AiClient>,
     ) {
+        // G14（M0-Pre C1-0b）：LLM 出网前的**独立**二次脱敏防线——上游各字段
+        // 已按自身口径脱敏（S2/S3 管道），此处对全上下文再兜底一轮
+        // inline-secrets + PII 擦除，防任意一环未来漂移后凭据流向外网 LLM。
+        let ctx = sanitize_failure_context_outbound(ctx);
         Self::print_deterministic_causes(&ctx);
 
         // GAP-2（PRD US1）：按错误签名去重——同签名失败只消耗一次 AI 配额
@@ -355,5 +390,54 @@ mod tests {
             session.explain_failure_with_client(&r, None).await;
         }
         assert!(session.no_key_warned, "无 Key 应置位一次性警告标记");
+    }
+
+    /// G14（M0-Pre C1-0b）出网二次脱敏红线：上游某环漂移后残留的内联凭据/PII
+    /// 必须在 `sanitize_failure_context_outbound` 兜底防线被拦下。
+    /// 反假守护：把 explain_context_with_client 的 sanitize 调用删掉或把实现
+    /// 改为恒等 → 本测试确定性变红。
+    #[test]
+    fn test_sanitize_failure_context_outbound_masks_leftovers() {
+        let ctx = FailureContext {
+            request_name: None,
+            method: "GET".to_string(),
+            url: "https://api.example.com/v1".to_string(),
+            status_code: Some(500),
+            error: Some("upstream leaked api_key=sk_live_residual_9876 in trace".to_string()),
+            failed_assertions: vec![rupost_ai::FailedAssertionInfo {
+                raw: "body.phone == \"13800138000\"".to_string(),
+                expected: Some("Bearer leftover_bearer_token_4567".to_string()),
+                actual: None,
+                message: Some("contact user@example.com for details".to_string()),
+            }],
+            response_body_snippet: Some("token=leftover_inline_token_1122 ok".to_string()),
+            warnings: vec![],
+            trace_id: None,
+        };
+        let out = sanitize_failure_context_outbound(ctx);
+
+        let combined = format!(
+            "{}{:?}{:?}{:?}{}",
+            out.url,
+            out.error,
+            out.failed_assertions,
+            out.response_body_snippet,
+            out.warnings.join(" ")
+        );
+        for secret in [
+            "sk_live_residual_9876",
+            "leftover_bearer_token_4567",
+            "leftover_inline_token_1122",
+            "13800138000",
+            "user@example.com",
+        ] {
+            assert!(
+                !combined.contains(secret),
+                "PII/凭据残留: {secret} in {combined}"
+            );
+        }
+        assert!(combined.contains("[REDACTED]") || combined.contains("***"));
+        // 非敏感结构信息保留（可排障）
+        assert!(out.url.contains("api.example.com"));
     }
 }

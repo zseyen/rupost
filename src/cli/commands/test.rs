@@ -99,9 +99,14 @@ pub struct TestArgs {
     #[arg(long, value_name = "N|@NAME")]
     pub only: Option<String>,
 
-    /// 失败时执行的 shell 命令（每个失败请求一次；env: RUPOST_FAILED_URL/STATUS/TRACE_ID）
+    /// 失败时执行的 shell 命令（每个失败请求一次；env: RUPOST_FAILED_URL/STATUS/TRACE_ID）。
+    /// 非 TTY（CI/Agent）环境默认不执行；确认脚本可信请加 `--allow-exec`
     #[arg(long, value_name = "CMD")]
     pub on_failure: Option<String>,
+
+    /// 显式放行非 TTY 环境执行 `--on-failure` 外部命令（M0-Pre B4 安全门控）
+    #[arg(long)]
+    pub allow_exec: bool,
 
     /// `--only` 时先执行目标文件的 @depends-on 依赖闭包（免重填：上游登录/取号自动先跑）
     #[arg(long)]
@@ -112,9 +117,14 @@ pub struct TestArgs {
     #[arg(long)]
     pub strict_vars: bool,
 
-    /// 捕获变量持久化文件（免重填：结束落盘 @capture/插件变量，下次运行回灌补缺；默认 .rupost/vars.json）
+    /// 捕获变量持久化文件（免重填：结束落盘 @capture/插件变量，下次运行回灌补缺；默认 .rupost/vars.json）。
+    /// CLI `--var` 注入键默认不落盘（M0-Pre B1：防密钥面随文件漂移）
     #[arg(long, value_name = "FILE", num_args = 0..=1, default_missing_value = ".rupost/vars.json")]
     pub var_state: Option<String>,
+
+    /// 显式危险开关：CLI `--var` 注入键随 var-state 落盘（M0-Pre B1；默认排除）
+    #[arg(long)]
+    pub var_state_include_cli: bool,
 
     /// 插件缺失/失败时降级为警告跳过，请求按 .http 原样外发（03-plugin-spi-and-degradation.md §2；现场排障）
     #[arg(long)]

@@ -65,6 +65,8 @@ GET http://example.com/api/test
         allow_project_plugins: false,
         with_deps: false,
         var_state: None,
+        var_state_include_cli: false,
+        allow_exec: false,
         strict_vars: false,
     };
 
@@ -191,6 +193,8 @@ Accept: text/event-stream
         allow_project_plugins: false,
         with_deps: false,
         var_state: None,
+        var_state_include_cli: false,
+        allow_exec: false,
         strict_vars: false,
     };
 

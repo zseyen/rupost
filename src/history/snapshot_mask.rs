@@ -5,6 +5,58 @@ use crate::security::redact::{
     redact_header_value, redact_url,
 };
 
+/// Q13（M0-Pre C1-0b）：`[history] mode = "redacted"` 的就地掩码——
+/// url/headers/body/响应体全部过 Secrets Masker SSOT（与快照同一组 redactor），
+/// 凭据/PII 不可逆打码后落盘（0600 本地私有文件）。
+pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
+    entry.request.url = redact_url(&entry.request.url);
+    let mut headers = std::mem::take(&mut entry.request.headers);
+    mask_header_map(&mut headers);
+    entry.request.headers = headers;
+    entry.request.body = entry.request.body.as_ref().map(|b| mask_body_secrets(b));
+    entry.response.body = entry.response.body.as_ref().map(|b| mask_body_secrets(b));
+    let mut resp_headers = std::mem::take(&mut entry.response.headers);
+    mask_header_map(&mut resp_headers);
+    entry.response.headers = resp_headers;
+}
+
+/// 敏感 Header 非 UTF-8 强制 `[REDACTED]` + 敏感值掩码（S5 与 Q13 共享实现）；
+/// 多值 Header（Set-Cookie 等同名多值）逐值掩码，结构保真。
+pub(crate) fn mask_header_map(map: &mut reqwest::header::HeaderMap) {
+    let mut last_name: Option<reqwest::header::HeaderName> = None;
+    let drained: Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> = map
+        .drain()
+        .filter_map(|(name, value)| {
+            if let Some(n) = name {
+                last_name = Some(n);
+            }
+            last_name.clone().map(|n| (n, value))
+        })
+        .collect();
+    for (name, value) in drained {
+        match value.to_str() {
+            Ok(val) => {
+                let masked = redact_header_value(name.as_str(), val);
+                if let Ok(hv) = reqwest::header::HeaderValue::from_str(&masked) {
+                    map.append(name, hv);
+                }
+            }
+            Err(_) => {
+                // S5（M0-Pre C1-0a）：敏感 Header 含非 UTF-8 字节时强制替换为
+                // `[REDACTED]`，绝不透传原始凭据字节；非敏感头保留原始字节
+                if is_sensitive_key(name.as_str()) {
+                    map.append(
+                        name,
+                        reqwest::header::HeaderValue::from_static("[REDACTED]"),
+                    );
+                } else {
+                    map.append(name, value);
+                }
+            }
+        }
+    }
+}
+
 /// 自由文本脱敏 SSOT：委托 `RedactionPolicy::builtin().mask_free_text_and_secrets`
 fn mask_free_text_and_secrets(text: &str) -> String {
     crate::security::redact::RedactionPolicy::builtin().mask_free_text_and_secrets(text)
@@ -95,46 +147,11 @@ fn mask_snapshot_assertion(a: &mut crate::history::model::SnapshotAssertion) {
 /// Secrets Masker（重放格式 SnapshotEntry）：URL 走 `redact_url`，headers 走 `redact_header_value`，
 /// body 走 `mask_body_secrets`，error 走 `redact_free_text` + 内联凭据 + PII 擦除。
 pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
-    // 多值 Header（Set-Cookie 等同名多值）逐值掩码——drain 后 append 重建，
-    // 非 UTF-8 值原样保留（掩码通道不损伤结构）
-    let mask_headers = |map: &mut reqwest::header::HeaderMap| {
-        let mut last_name: Option<reqwest::header::HeaderName> = None;
-        let drained: Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> = map
-            .drain()
-            .filter_map(|(name, value)| {
-                if let Some(n) = name {
-                    last_name = Some(n);
-                }
-                last_name.clone().map(|n| (n, value))
-            })
-            .collect();
-        for (name, value) in drained {
-            match value.to_str() {
-                Ok(val) => {
-                    let masked = redact_header_value(name.as_str(), val);
-                    if let Ok(hv) = reqwest::header::HeaderValue::from_str(&masked) {
-                        map.append(name, hv);
-                    }
-                }
-                Err(_) => {
-                    // S5（M0-Pre C1-0a）：敏感 Header 含非 UTF-8 字节时强制替换为 [REDACTED]，
-                    // 绝不透传原始凭据字节；非敏感头保留原始字节不损伤结构
-                    if is_sensitive_key(name.as_str()) {
-                        map.append(
-                            name,
-                            reqwest::header::HeaderValue::from_static("[REDACTED]"),
-                        );
-                    } else {
-                        map.append(name, value);
-                    }
-                }
-            }
-        }
-    };
+    // 多值 Header（Set-Cookie 等同名多值）逐值掩码——共享 SSOT（S5/Q13 同源）
     entry.request.url = redact_url(&entry.request.url);
-    mask_headers(&mut entry.request.headers);
+    mask_header_map(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
-        mask_headers(&mut resp.headers);
+        mask_header_map(&mut resp.headers);
         resp.body = mask_body_secrets(resp.body.as_str());
     }
     entry.request.body = entry.request.body.as_ref().map(|b| mask_body_secrets(b));
@@ -252,6 +269,69 @@ mod tests {
                 "redirect https://u:p@h/x?api_key=warn_query_secret".to_string(),
             ],
         }
+    }
+
+    /// Q13（M0-Pre C1-0b）：`[history] mode = "redacted"` 就地掩码红线——
+    /// url query token / Authorization 头 / body 密码 / 响应体 token 全部打码。
+    /// 反假守护：record_history 的 redacted 分支被删或 mask 实现清空 → 变红。
+    #[test]
+    fn test_mask_history_entry_redacts_all_credential_surfaces() {
+        use crate::history::model::{HistoryEntry, RequestSnapshot, ResponseMeta};
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_static("Bearer sk_live_history_secret"),
+        );
+
+        let mut entry = HistoryEntry {
+            id: "q13".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 1,
+            request: RequestSnapshot {
+                method: "GET".to_string(),
+                url: "https://api.example.com/v1?access_token=leaky_history_tok&page=2".to_string(),
+                headers,
+                body: Some(r#"{"password":"P@ssw0rd-Test-42","memo":"ok"}"#.to_string()),
+                timeout: None,
+            },
+            source: Some("cli".to_string()),
+            response: ResponseMeta {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: Some(r#"{"phone":"13800138000","ok":true}"#.to_string()),
+            },
+        };
+
+        mask_history_entry(&mut entry);
+
+        assert!(
+            !entry.request.url.contains("leaky_history_tok"),
+            "url query token must be masked: {}",
+            entry.request.url
+        );
+        assert!(
+            !entry
+                .request
+                .headers
+                .get("authorization")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("sk_live_history_secret"),
+            "authorization must be masked"
+        );
+        let req_body = entry.request.body.as_deref().unwrap();
+        assert!(
+            !req_body.contains("P@ssw0rd-Test-42"),
+            "body password masked: {req_body}"
+        );
+        let resp_body = entry.response.body.as_deref().unwrap();
+        assert!(
+            !resp_body.contains("13800138000"),
+            "response PII masked: {resp_body}"
+        );
     }
 
     #[test]

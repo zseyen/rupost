@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Changed（M0-Pre 安全底座 · C1-0a/C1-0b）
+
+- **报告管道策略感知升级**（C1-0a，S2/S3）：`@sensitive` / `@no-redact` 请求级标注与项目 `[export.redaction]` 自定义键全线生效于 JSON/JUnit/HTML 三格式报告出口与 stdout JSON；`url`/`error`/`warnings`/`diagnose_report.url` 升级为全量脱敏链（URL 凭据 → 内联键值 → PII）；`redact_url_audited` 遇模板/非标准 URL 解析失败不再原样返回明文（降级键值掩码，S4）；快照敏感 Header 含非 UTF-8 字节强制 `[REDACTED]`（S5）；`JsonTestReport` 新增 `masking` 标识（`builtin`/`custom:<n>`/`snapshot`，旧消费方按未知键忽略即可）。
+- **`--var-state` 默认不落盘 CLI `--var`**（C1-0b，B1/KI-14 行为变更）：CLI 注入键值默认排除（防密钥面随文件漂移），**按值**过滤——运行期 `@capture` 覆盖出的新值照常持久化；需旧行为请显式加 `--var-state-include-cli`。
+- **非 TTY 环境默认不执行 `--on-failure`**（C1-0b，B4 行为变更）：CI/Agent/管道下外部命令默认跳过并给出 stderr 提示，确认脚本可信请加 `--allow-exec`；交互终端行为不变。
+- **失败钩子子进程环境白名单**（C1-0b，G13 行为变更）：钩子脚本不再继承父进程完整环境（防 `RUPOST_AI_API_KEY`/云凭证外泄），仅保留系统 allowlist（PATH/HOME 等）+ `RUPOST_*`（除 AI 密钥）+ `RUPOST_FAILED_*` 锚点——依赖自定义环境变量的钩子请改为在命令内显式取值（如 `printenv` 前置于自身脚本）或经包装脚本注入。
+- **`[history] mode` 配置**（C1-0b，Q13）：`session_plaintext`（出厂默认，0600 本地私有）| `redacted`（落盘前对凭据/PII 不可逆打码）；未知取值显式报错（防静默假绿）；git 仓库 `.gitignore` 未声明 `.rupost/` 时一次性安全提示。
+- **AI 出网二次脱敏**（C1-0b，G14）：`--explain`/AI 归因出网前对全上下文再兜底一轮 inline-secrets + PII 擦除（独立防线，任一上游环节漂移也不外泄）。
+
 ### Fixed（v0.5.2 候选 · 外部审计 Wave A / F0 补丁批）
 
 - **mock 变体级弱网延迟 `@mock-delay`**（KI-19）：文档承诺的延迟模拟能力此前完全没有实现入口；现变体头部区支持 `@mock-delay: <毫秒>`（亦兼容 `@mock-delay 2000` 与 `//` / `#` 注释前缀形态），命中变体后服务端真实等待再返回。上限 60000ms 超限截断并告警；非法取值（`@mock-delay: abc`）启动/重载即报错拒绝，绝不静默无延迟。实测：2000ms → 2.0025s，未配置 → 毫秒级。守护：解析三形态/非法 deny/编译穿透与截断/matcher 透传/真实 HTTP 120ms elapsed 六层测试；`doc/guides/mock_server.md` 与架构档案同步为真实语法（替换从未实现的 `@mock-variant` JSON 虚构写法）。

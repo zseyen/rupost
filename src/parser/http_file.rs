@@ -213,7 +213,7 @@ impl HttpFileParser {
         // 接入统一组件 MockVariantParser：提取切分出的 Mock 变体（打通 .http 双角色能力）
         let (request_part, mock_variants) =
             if let Some((req_part, var_part)) = MockVariantParser::split_mock_variants(block) {
-                let vars = MockVariantParser::parse_mock_variants_part(&var_part);
+                let vars = MockVariantParser::parse_mock_variants_part(&var_part)?;
                 (req_part, vars)
             } else {
                 (block.to_string(), Vec::new())

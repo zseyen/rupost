@@ -139,6 +139,7 @@ pub fn build_mock_matcher(file_path: &str) -> Result<(TrieRouteMatcher, usize)> 
                     status: resp.status,
                     headers,
                     response_body: resp.body.clone(),
+                    delay_ms: 0, // 快照回放路径无延迟配置面（KI-19 仅文档变体）
                 };
                 groups.entry((method, path)).or_default().push(variant);
             }

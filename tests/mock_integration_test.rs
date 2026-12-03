@@ -21,6 +21,7 @@ async fn test_mock_server_integration_flow() {
             h
         },
         response_body: r#"{"user_id": "{{id}}", "status": "active"}"#.to_string(),
+        delay_ms: 0,
     };
     matcher.add_route("GET", "/api/users/:id", vec![user_variant]);
 
@@ -35,6 +36,7 @@ async fn test_mock_server_integration_flow() {
         status: 200,
         headers: HashMap::new(),
         response_body: r#"{"message": "admin payment processed"}"#.to_string(),
+        delay_ms: 0,
     };
     let guest_pay_variant = MockVariant {
         condition: Some(VariantCondition {
@@ -46,6 +48,7 @@ async fn test_mock_server_integration_flow() {
         status: 403,
         headers: HashMap::new(),
         response_body: r#"{"error": "forbidden for guest"}"#.to_string(),
+        delay_ms: 0,
     };
     matcher.add_route(
         "POST",

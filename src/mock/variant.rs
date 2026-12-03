@@ -25,12 +25,18 @@ pub struct VariantCondition {
     pub expected_value: String,
 }
 
+/// 单变体模拟延迟上限（毫秒）。超限在编译期截断并告警（07 F0 C-F0-1）
+pub const MAX_MOCK_DELAY_MS: u64 = 60_000;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MockVariant {
     pub condition: Option<VariantCondition>,
     pub status: u16,
     pub headers: HashMap<String, String>,
     pub response_body: String,
+    /// 命中后服务端注入的响应延迟（毫秒），0 = 不延迟；编译期已按 `MAX_MOCK_DELAY_MS` 截断（KI-19）
+    #[serde(default)]
+    pub delay_ms: u64,
 }
 
 fn is_none_value(val: &str) -> bool {
@@ -165,6 +171,12 @@ impl VariantCondition {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_mock_variant_delay_cap_constant() {
+        // KI-19：延迟上限单点权威（07 F0 C-F0-1：超上限告警/截断）
+        assert_eq!(MAX_MOCK_DELAY_MS, 60_000);
+    }
 
     #[test]
     fn test_condition_header() {

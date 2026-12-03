@@ -15,6 +15,7 @@ fn bench_trie_matcher(c: &mut Criterion) {
             status: 200,
             headers: HashMap::new(),
             response_body: "OK".to_string(),
+            delay_ms: 0,
         }],
     );
 
@@ -35,12 +36,14 @@ fn bench_trie_matcher(c: &mut Criterion) {
                 status: 200,
                 headers: HashMap::new(),
                 response_body: "{\"role\":\"admin\"}".to_string(),
+                delay_ms: 0,
             },
             MockVariant {
                 condition: None,
                 status: 403,
                 headers: HashMap::new(),
                 response_body: "{\"error\":\"forbidden\"}".to_string(),
+                delay_ms: 0,
             },
         ],
     );
@@ -60,6 +63,7 @@ fn bench_trie_matcher(c: &mut Criterion) {
             status: 200,
             headers: HashMap::new(),
             response_body: "{\"eligible\":true}".to_string(),
+            delay_ms: 0,
         }],
     );
 

@@ -1,7 +1,9 @@
 use crate::Result;
 use crate::error::RupostError;
 use crate::mock::matcher::MockRouteConfig;
-use crate::mock::variant::{CompareOp, ConditionSource, MockVariant, VariantCondition};
+use crate::mock::variant::{
+    CompareOp, ConditionSource, MAX_MOCK_DELAY_MS, MockVariant, VariantCondition,
+};
 use crate::parser::types::ParsedFile;
 use std::collections::HashMap;
 
@@ -48,11 +50,23 @@ impl MockCompiler {
                     headers.insert(key.clone(), val.clone());
                 }
 
+                let delay_ms = match var.delay_ms {
+                    Some(raw) if raw > MAX_MOCK_DELAY_MS => {
+                        eprintln!(
+                            "[!] @mock-delay {raw}ms 超上限 {MAX_MOCK_DELAY_MS}ms，已截断（{method} {path}）"
+                        );
+                        MAX_MOCK_DELAY_MS
+                    }
+                    Some(raw) => raw,
+                    None => 0,
+                };
+
                 variants.push(MockVariant {
                     condition,
                     status: var.status,
                     headers,
                     response_body: var.body.clone().unwrap_or_default(),
+                    delay_ms,
                 });
             }
 
@@ -176,6 +190,7 @@ mod tests {
             status: 201,
             headers: vec![("Content-Type".to_string(), "application/json".to_string())],
             body: Some(r#"{"status": "created"}"#.to_string()),
+            delay_ms: None,
         });
 
         req_mock.metadata.mock_variants.push(ParsedMockVariant {
@@ -183,6 +198,7 @@ mod tests {
             status: 401,
             headers: Vec::new(),
             body: Some("Unauthorized".to_string()),
+            delay_ms: None,
         });
 
         parsed_file.add_request(req_mock);
@@ -217,6 +233,34 @@ mod tests {
     }
 
     #[test]
+    fn test_compile_threads_and_caps_delay_ms() {
+        // KI-19：delay_ms 编译穿透；超上限截断为 MAX_MOCK_DELAY_MS
+        let mut parsed_file = ParsedFile::new();
+        let mut req = ParsedRequest::new(1);
+        req.url = "/api/slow".to_string();
+        req.metadata.mock_variants.push(ParsedMockVariant {
+            condition_expr: None,
+            status: 200,
+            headers: Vec::new(),
+            body: Some("capped".to_string()),
+            delay_ms: Some(70_000),
+        });
+        req.metadata.mock_variants.push(ParsedMockVariant {
+            condition_expr: None,
+            status: 200,
+            headers: Vec::new(),
+            body: Some("normal".to_string()),
+            delay_ms: Some(2_000),
+        });
+        parsed_file.add_request(req);
+
+        let routes = MockCompiler::try_compile(&parsed_file).unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(routes[0].variants[0].delay_ms, MAX_MOCK_DELAY_MS);
+        assert_eq!(routes[0].variants[1].delay_ms, 2_000);
+    }
+
+    #[test]
     fn test_parse_condition_expression_value_with_double_equals() {
         let cond =
             MockCompiler::parse_condition_expression("header.Authorization == \"Bearer abc==\"")
@@ -237,6 +281,7 @@ mod tests {
             status: 200,
             headers: Vec::new(),
             body: Some("ok".to_string()),
+            delay_ms: None,
         });
         parsed_file.add_request(req);
 
@@ -254,12 +299,14 @@ mod tests {
             status: 403,
             headers: Vec::new(),
             body: Some("default".to_string()),
+            delay_ms: None,
         });
         req.metadata.mock_variants.push(ParsedMockVariant {
             condition_expr: Some("query.role == admin".to_string()),
             status: 200,
             headers: Vec::new(),
             body: Some("admin".to_string()),
+            delay_ms: None,
         });
         parsed_file.add_request(req);
 

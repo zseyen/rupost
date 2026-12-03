@@ -21,6 +21,8 @@ pub struct ParsedMockVariant {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
+    /// 模拟网络延迟（毫秒）。来自变体头部区 `@mock-delay` 指令；None = 未配置（KI-19）
+    pub delay_ms: Option<u64>,
 }
 
 /// 单个解析后的 HTTP 请求

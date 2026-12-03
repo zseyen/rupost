@@ -452,3 +452,39 @@ fn test_cli_ai_triage_accepts_snapshot_and_hidden_legacy_alias_and_rejects_confl
     let (neither_code, _) = run_rupost_clean_env(&["ai", "triage"]);
     assert_eq!(neither_code, 2);
 }
+
+/// N7（后半）：`--format yaml` 等未知值必须 exit 2（此前静默回退 markdown rc=0，
+/// 用户误以为 yaml 已生效）
+#[test]
+fn test_triage_invalid_format_rejected_with_exit_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let report_path = dir.path().join("report.json");
+    std::fs::write(
+        &report_path,
+        serde_json::to_string_pretty(&sample_failed_reports()).unwrap(),
+    )
+    .unwrap();
+
+    let (bad_code, bad_out) = run_rupost_clean_env(&[
+        "ai",
+        "triage",
+        report_path.to_str().unwrap(),
+        "--format",
+        "yaml",
+    ]);
+    assert_eq!(bad_code, 2, "output: {bad_out}");
+    assert!(bad_out.contains("无效的 --format"), "output: {bad_out}");
+
+    // 对照：合法值不受影响（markdown rc=0；json 输出机读报告）
+    let (md_code, _) = run_rupost_clean_env(&[
+        "ai",
+        "triage",
+        report_path.to_str().unwrap(),
+        "--format",
+        "markdown",
+    ]);
+    assert_eq!(
+        md_code, 0,
+        "markdown fallback for legal value must stay rc=0"
+    );
+}

@@ -153,12 +153,26 @@ pub async fn run_inline_triage(batch_results: &[(PathBuf, Vec<TestResult>)]) {
     println!("{}", format_triage_markdown(&triage));
 }
 
+/// N7：`--format` 白名单校验（markdown|json，大小写不敏感）——未知值此前静默
+/// 回退 markdown（rc=0），用户误以为 yaml 等格式已生效
+fn validate_triage_format(format: &str) -> Result<()> {
+    let lower = format.to_ascii_lowercase();
+    if matches!(lower.as_str(), "json" | "markdown") {
+        Ok(())
+    } else {
+        Err(RupostError::ParseError(format!(
+            "无效的 --format '{format}'（合法取值: markdown|json）"
+        )))
+    }
+}
+
 /// 供 `rupost ai triage <report_path> [--json] [--format markdown|json]` 独立子命令调用
 pub async fn run_ai_triage_from_file(
     report_path: &str,
     json_flag: bool,
     format: &str,
 ) -> Result<()> {
+    validate_triage_format(format)?;
     let content = std::fs::read_to_string(report_path)?;
     let json_reports: Vec<JsonFileReport> = serde_json::from_str(&content).map_err(|e| {
         RupostError::ParseError(format!(
@@ -184,6 +198,7 @@ pub async fn run_ai_triage_from_file(
 /// 五阶段管线的 C 阶段自动增强——与 `ai triage` 同一判定路径）。消费前执行
 /// 02-artifact-contract-for-plugins.md §3.3 不可信输入校验：体积上限 64MB。
 pub async fn run_snapshot_triage(snapshot_path: &str, json_flag: bool, format: &str) -> Result<()> {
+    validate_triage_format(format)?;
     const MAX_CONSUME_BYTES: u64 = 64 * 1024 * 1024;
     let meta = std::fs::metadata(snapshot_path).map_err(|e| {
         RupostError::IoError(IoError::new(

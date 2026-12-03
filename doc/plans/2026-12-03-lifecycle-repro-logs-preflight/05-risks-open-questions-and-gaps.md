@@ -174,3 +174,7 @@ time_window_slack_secs = 2
 - **Q14（已冻结 · 配置先于 CLI）** → `02 §2.4` / `01` US-13 / `04 C1-1`：M0 读 `time_window_slack_secs`（默认 2）；P1 再挂 CLI
 - Q15-A → `02 §4.3` 要求单测锁一种；实现按 1-based
 - Q16-A → `04 C3-2` 保持 G15 在 M2
+
+### M0 开工前续补缺口（H-01–H-12）
+
+编码侧逐步消化清单见 [`07 §8`](./07-m0-flash-execution-handbook.md)（含：S2 行号漂移、walkthrough 目录尚缺、`FailureContext` 无 `log_excerpt`、incident 落盘与 M2 边界、`on_failure` 与 LogPipeline 并存等）。**不要在本文件重复展开**，以免双头维护。

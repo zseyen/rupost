@@ -1,16 +1,25 @@
 # 全生命周期闭环（调试复现 / 部署初始化 / 发布取证）需求与执行总纲
 
 - **任务代号**：`lifecycle-repro-logs-preflight`
-- **状态**：`Accepted`（Q1–Q14 已冻结；Q13 默认 `session_plaintext` + 跨环境场景矩阵；Q14 时间窗先配置项默认 2s、P1 再挂 CLI；Q15–Q16 仍可按默认假设推进；可进入 Phase 0 测试先行）
+- **状态**：`Accepted`（Q1–Q14 已冻结；统一流水线 **F0 → Phase 0 → M0-Pre → F1 → M0**；执行入口见 [`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md)）
 - **创建日期**：2026-12-03
-- **适用基线**：RuPost `v0.5.1`（`release/v0.5.1` @ `04e7ccbc`）
+- **适用基线**：RuPost `v0.5.1`（`main` @ `747f467b` / `release/v0.5.1` @ `04e7ccbc`）
 - **事实源分工**：本目录承载需求定义、技术选型、接口冻结、全层级测试方案、执行计划与难点追踪，**不记录开发进度**——进度唯一事实源为 [`doc/plans/progress_summary.md`](../progress_summary.md)。
+
+---
+
+## 0. 现在就开工（统一流水线）
+
+接手 Agent（含 flash 级）**只读这一本操作手册**即可开跑，遇到契约冲突再回查 01/02/03/05；KI/N 账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)：
+
+→ **[`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md)**  
+顺序：`F0(C-F0-*) → C0-1…3 → C1-0a/b → F1(C-F1-*) → C1-1…4`（补丁 → 测试先行 → 脱敏卫生 → 断言短尾 → 日志取证）
 
 ---
 
 ## 1. 权威域划分（单一事实来源矩阵，防多文件漂移）
 
-为避免多文件之间重复复述与口径漂移，本目录 7 份文件严格按职责切分，每项事实只在一个文件维护：
+为避免多文件之间重复复述与口径漂移，本目录文件严格按职责切分，每项事实只在一个文件维护：
 
 | 文件 | 唯一权威域（SSOT） | 读者何时查阅 |
 | :--- | :--- | :--- |
@@ -21,6 +30,7 @@
 | [`04-mvp-execution-plan.md`](./04-mvp-execution-plan.md) | Phase 0（测试先行）→ M0-Pre → M0 → M1 → M2 → P1 原子提交切分、每步验证命令、里程碑 DoD、关键假设验证指标与止损线 | 日常排期与逐批交付 |
 | [`05-risks-open-questions-and-gaps.md`](./05-risks-open-questions-and-gaps.md) | 10 大工程难点与对策、**已裁决 Q1–Q14**（含 Q13 场景矩阵 / Q14 配置分期）+ **开放 Q15–Q16**、对抗性查漏补缺底账（G1–G25） | 评审拍板 / 风险排雷 |
 | [`06-user-story-walkthrough.md`](./06-user-story-walkthrough.md) | 7 类用户画像、22 条全旅程 User Story、走查发现归档（F-01–F-28）；**拍板后存档**，需求以 01 / 接口以 02 为准 | 需求完整性评审 / 历史走查存档 |
+| [`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md) | **统一执行说明书**：F0 补丁(KI/N) + Phase0 + M0-Pre/WaveB + F1 断言 + M0 日志取证；H 查漏与 Prompt | 编码执行 / flash 接手 |
 
 ---
 

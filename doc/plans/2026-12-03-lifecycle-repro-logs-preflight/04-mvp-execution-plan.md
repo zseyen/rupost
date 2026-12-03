@@ -3,7 +3,15 @@
 - **状态**：`Accepted`（严格遵循“先测试、后开发”与 `jj` 原子化提交纪律）
 - **日期**：2026-12-03
 - **总周期估算**：**约 3.5–4 周（22–23 个工作日，单人开发；含安全前置加固与 06 号走查新增项）**，切分为 **Phase 0（测试先行）→ Stage 1（M0-Pre 安全加固）→ Stage 2（M0 发布取证）→ Stage 3（M1 部署预检与初始化）→ Stage 4（M2 复现包与 Cookie/CSRF 闭环）** 五段可独立交付与止损的里程碑，另附 **Stage 5（P1 浏览器态与录制加速包）**。
-- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [难点与疑惑点](./05-risks-open-questions-and-gaps.md)
+- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [难点与疑惑点](./05-risks-open-questions-and-gaps.md) · **[07 统一执行手册](./07-m0-flash-execution-handbook.md)**（F0/F1 + lifecycle 编码逐步说明书） · [外部审计账本](../2026-12-03-external-audit-synthesis-and-fix-plan.md)
+
+> **执行提示**：编码只跟 [`07`](./07-m0-flash-execution-handbook.md) 统一流水线（**F0 补丁 → Phase 0 → M0-Pre(+Wave B) → F1 断言 → M0**）。本文件保留 lifecycle 里程碑切分与 H1–H3 DoD；KI/N 账本见外部审计汇总。冲突时契约以 **01/02/03/05** 为准并回写 07。
+
+---
+
+## 〇、前置批次 F0 / F1（不在本文件展开步骤）
+
+进入下方 **Phase 0** 之前，须按 07 完成 **F0**（KI-19..24 / N1 / N7 → 可发 v0.5.2）。**F1**（`matches` / `not exists`）插在 **M0-Pre 之后、M0 之前**。步骤、验收与 jj 切分一律以 07 §5 / §8 为准。
 
 ---
 

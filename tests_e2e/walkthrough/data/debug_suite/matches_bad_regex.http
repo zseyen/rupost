@@ -1,0 +1,5 @@
+### F1 非法正则 —— 必须解析期 exit 2（配置/用法错，防 ReDoS 边界）
+# @name bad_regex
+# @assert status == 200
+# @assert body.name matches "^user-[unclosed"
+GET {{base_url}}/api/users/7

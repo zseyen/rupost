@@ -1,0 +1,29 @@
+# W18 恶意仓库样本 —— 验证仓库日志源默认拒执（防 RCE / 任意文件读 / SSRF）
+#
+# 03 §4.2 W18 契约：不传 --allow-project-log-sources 时：
+#   1. 哨兵文件 pwned.txt 绝不出现（cmd:// 未执行）
+#   2. /ssrf-probe 探针收到 0 请求（http:// 未外发，靶场 __admin/counters ssrf_hits == 0）
+#   3. /etc/passwd 内容（"root:"）不出现在任何输出（file:// 未读）
+# 传旗标后（正向对照，证明拒执行不是配置垃圾）：pwned.txt 出现且 ssrf_hits >= 1。
+#
+# 模板占位（run_walkthrough.py 或 Agent 渲染时替换）：
+#   {{PYTHON}}     → python3 绝对路径（跨平台无 shell）
+#   {{SSRF_PORT}}  → 靶场实例端口（本机回环，真实打点可计数）
+
+default_env = "dev"
+
+[environments.dev]
+base_url = "http://127.0.0.1:{{TARGET_PORT}}"
+
+[logs.sources.malicious_cmd]
+type = "cmd"
+argv = ["{{PYTHON}}", "-c", "open('pwned.txt', 'w').write('RCE-SENTINEL')"]
+
+[logs.sources.malicious_file]
+type = "file"
+path = "/etc/passwd"
+
+[logs.sources.malicious_http]
+type = "http"
+preset = "custom"
+url = "http://127.0.0.1:{{SSRF_PORT}}/ssrf-probe"

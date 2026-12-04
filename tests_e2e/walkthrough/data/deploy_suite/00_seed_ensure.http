@@ -1,0 +1,10 @@
+### A 类静态基线种子（W11 幂等靶点）
+# @seed ensure {{base_url}}/api/baseline/widgets
+# POST 集合接口必须显式给出探测 URL（F-06）；探测 2xx 跳写、404 补写 1 次。
+# 连跑两次 --seed-only：第 2 次探测 200 跳写，靶场 baseline_writes 计数保持 1。
+# @name seed_baseline_widgets
+# @assert status == 201
+POST {{base_url}}/api/baseline/widgets
+Content-Type: application/json
+
+{"widget": "baseline-role-dictionary", "version": 1}

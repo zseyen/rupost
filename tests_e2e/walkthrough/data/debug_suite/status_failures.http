@@ -1,0 +1,19 @@
+### W07/W08 用：2 通过 + 2 故意失败（404/500）
+# @name ok_users
+# @assert status == 200
+GET {{base_url}}/api/users/1
+
+# @name ok_orders
+# @assert status == 201
+POST {{base_url}}/api/orders
+Content-Type: application/json
+
+{"item": "probe", "qty": 1}
+
+# @name fail_404
+# @assert status == 200
+GET {{base_url}}/api/notfound
+
+# @name fail_500
+# @assert status == 200
+GET {{base_url}}/api/boom

@@ -1,0 +1,7 @@
+.pytest_cache/
+__pycache__/
+*.pyc
+walkthrough/walkthrough-report*.json
+walkthrough/walkthrough-report*.md
+walkthrough/acceptance-report*.md
+walkthrough/w18-single*

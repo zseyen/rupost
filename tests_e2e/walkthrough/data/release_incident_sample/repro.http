@@ -1,0 +1,25 @@
+# RuPost 故障复现包（脱敏模板，F-05 铁律：绝不复制原始 .http 原文）
+# Variables: base_url, auth_token
+# 场景 B（动态凭据/状态推进）：auth_token 由现场以 -e dev / --var 回填；
+# 前置推进链 = 文件前缀闭包（Q9-A）：丢前置链只会得到 409，无法复现 500。
+
+### 1. 建单 DRAFT
+# @name create_order
+# @assert status == 201
+# @capture order_id from body.order_id
+POST {{base_url}}/api/orders
+Content-Type: application/json
+
+{"item": "probe-h", "qty": 1}
+
+### 2. 支付（DRAFT → PAID）
+# @name pay_order
+# @assert status == 200
+POST {{base_url}}/api/orders/{{order_id}}/pay
+Authorization: Bearer {{auth_token}}
+
+### 3. 发货（植入缺陷：PAID 后必 500）
+# @name ship_order
+# @assert status == 200
+POST {{base_url}}/api/orders/{{order_id}}/ship
+Authorization: Bearer {{auth_token}}

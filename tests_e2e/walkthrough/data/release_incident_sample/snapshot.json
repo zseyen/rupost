@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-03T08:24:12.000000Z",
+  "environment": "dev",
+  "runner_fingerprint": {
+    "os": "linux",
+    "arch": "x86_64",
+    "rupost_version": "0.5.2"
+  },
+  "masking": "secrets",
+  "entries": [
+    {
+      "request_number": 1,
+      "name": "create_order",
+      "file_path": "./orders.http",
+      "success": true,
+      "outcome": "pass",
+      "status": 201,
+      "duration_us": 9200,
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"item\": \"probe-h\", \"qty\": 1}"
+      },
+      "response": {
+        "status": 201,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"order_id\": \"ORD-2071\", \"state\": \"DRAFT\"}"
+      },
+      "error": null,
+      "timing_waterfall": null,
+      "socket_diagnostics": null,
+      "captured": {
+        "order_id": "ORD-2071"
+      },
+      "has_upstream_deps": true
+    },
+    {
+      "request_number": 2,
+      "name": "pay_order",
+      "file_path": "./orders.http",
+      "success": true,
+      "outcome": "pass",
+      "status": 200,
+      "duration_us": 10400,
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders/ORD-2071/pay",
+        "headers": [
+          [
+            "authorization",
+            "Bearer [REDACTED]"
+          ],
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"order_id\": \"ORD-2071\", \"state\": \"PAID\"}"
+      },
+      "error": null,
+      "timing_waterfall": null,
+      "socket_diagnostics": null,
+      "redacted_var_hints": {
+        "header:authorization": "auth_token"
+      },
+      "has_upstream_deps": true
+    },
+    {
+      "request_number": 3,
+      "name": "ship_order",
+      "file_path": "./orders.http",
+      "success": false,
+      "outcome": "fail",
+      "status": 500,
+      "duration_us": 11600,
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8080/api/orders/ORD-2071/ship",
+        "headers": [
+          [
+            "authorization",
+            "Bearer [REDACTED]"
+          ],
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 500,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"error\": {\"code\": \"INTERNAL\", \"message\": \"ship failed after payment\"}}"
+      },
+      "error": null,
+      "timing_waterfall": null,
+      "socket_diagnostics": null,
+      "redacted_var_hints": {
+        "header:authorization": "auth_token"
+      },
+      "has_upstream_deps": true
+    }
+  ]
+}

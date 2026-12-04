@@ -1,0 +1,12 @@
+### F1 断言短尾 —— 反向控制组（套件必须 exit 1，防止「断言永远绿」假守护）
+
+### matches 不命中 → 必须红
+# @name matches_neg
+# @assert status == 200
+# @assert body.role matches "^admin$"
+GET {{base_url}}/api/users/7
+
+### not exists 但字段存在 → 必须红（锁定与 != 的语义差异）
+# @name not_exists_neg
+# @assert body.name not exists
+GET {{base_url}}/api/users/7

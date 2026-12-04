@@ -1,0 +1,15 @@
+### B 类环境相关配置（W11 回读比对靶点）
+# 裸 # @seed 默认 Env；幂等 PUT 允许 200/201/409。
+# @seed env
+# @name seed_env_config
+# @assert status == 200
+PUT {{base_url}}/api/config
+Content-Type: application/json
+
+{"callback_url": "https://callback.example.invalid/hook", "quota": 42}
+
+### B 类回读验证：写入值必须真实生效
+# @name verify_env_readback
+# @assert status == 200
+# @assert body.callback_url == https://callback.example.invalid/hook
+GET {{base_url}}/api/config

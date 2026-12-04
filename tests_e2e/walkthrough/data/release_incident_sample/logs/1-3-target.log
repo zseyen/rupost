@@ -1,0 +1,7 @@
+[2026-12-03T08:24:11.312Z] INFO request_id=RID-SHIP-9F3C POST /api/orders/ORD-2071/ship -> 500
+[2026-12-03T08:24:11.318Z] ERROR request_id=RID-SHIP-9F3C panic: order ship failed after payment
+    at com.example.order.ShipService.ship(ShipService.java:88)
+    at com.example.order.OrderController.ship(OrderController.java:41)
+    at java.base/jdk.internal.reflect.Method.invoke(Method.java:568)
+Caused by: java.lang.IllegalStateException: inventory locked
+    ... 3 more

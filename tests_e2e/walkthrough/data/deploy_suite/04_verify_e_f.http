@@ -1,0 +1,28 @@
+### E 类拓扑与动态绑定 + F 类临时夹具（W11 并行广播 / W12 teardown 靶点）
+# 主阶段请求 1：建租户 + @capture tenant_id + 收 Set-Cookie
+# @name create_tenant
+# @assert status == 201
+# @capture tenant_id from body.tenant_id
+POST {{base_url}}/api/tenants
+Content-Type: application/json
+
+{"name": "walkthrough-tenant"}
+
+### 主阶段请求 2：回验（--mode parallel 下各 worker 必须都读到 {{tenant_id}}）
+# @name verify_tenant
+# @assert status == 200
+GET {{base_url}}/api/tenants/{{tenant_id}}
+
+### 主阶段请求 3：创建临时夹具（rupost_smoke_ 前缀）
+# @name create_ephemeral_fixture
+# @assert status == 201
+# @capture ephemeral_fixture_id from body.fixture_id
+POST {{base_url}}/api/ephemeral
+Content-Type: application/json
+
+{"name": "rupost_smoke_walkthrough_fixture"}
+
+### 故意失败靶点（W12：主测试失败时 @teardown 仍必须执行，残余归零）
+# @name deliberate_boom
+# @assert status == 200
+GET {{base_url}}/api/boom

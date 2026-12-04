@@ -1,0 +1,37 @@
+# RuPost L4 走查包配置模板（run_walkthrough.py 会把 {{MOCK_PORT}} 替换为靶场实际端口
+# 后写入隔离工作目录）。W05：dev/staging 指向两个不同 --env-tag 的靶场实例。
+# 注：[preflight] / [logs.sources] 段属 M1/M0 交付项——交付前以注释形态预留，防止
+# 未实现配置段造成 W01–W08 噪声。
+
+default_env = "dev"
+
+[environments.dev]
+base_url = "http://127.0.0.1:{{MOCK_PORT_DEV}}"
+
+[environments.staging]
+base_url = "http://127.0.0.1:{{MOCK_PORT_STAGING}}"
+
+# ---- M1 交付后启用（W09/W10 预检与 A–H 数据预检契约，见 03 §3）----
+# [preflight]
+# required_vars = ["CALLBACK_URL"]
+#
+# [preflight.var_patterns]
+# DEVICE_SN = "^SN-[A-Z0-9]{8,16}$"
+# NIC_IP = "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+#
+# [[preflight.files]]
+# path = "./data/firmware.bin"
+# sha256 = "{{FIRMWARE_SHA256}}"
+#
+# [[preflight.endpoints]]
+# name = "target-health"
+# url = "{{base_url}}/healthz"
+# expect_status = 200
+# timeout_ms = 3000
+
+# ---- M0 交付后启用（W17/W18 全日志源与安全门控契约）----
+# [logs.sources.target_log]
+# type = "file"
+# path = "{{TARGET_LOG}}"
+# timezone = "utc"
+# rotate_fallback = true

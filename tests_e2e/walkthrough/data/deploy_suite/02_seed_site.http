@@ -1,0 +1,11 @@
+### C 类硬件/现场绑定（W11 防脏写靶点）
+# @seed site 自动强制 strict_vars：缺 --site-file / --var 时必须预渲染拦截
+# （靶场 hardware_posts 计数 0 脏写，exit 2），绝不外发 {{...}} 字面量。
+# 现场值来自 --site-file site-hw.valid.env（device_sn / nic_ip / camera_rtsp）。
+# @seed site
+# @name seed_site_hardware
+# @assert status == 200
+POST {{base_url}}/api/hardware
+Content-Type: application/json
+
+{"device_sn": "{{device_sn}}", "nic_ip": "{{nic_ip}}", "camera_rtsp": "{{camera_rtsp}}"}

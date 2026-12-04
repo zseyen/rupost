@@ -1,0 +1,20 @@
+### 形态 1：空格分隔
+# @name FirstForm
+GET {{base_url}}/api/users/1
+
+### 形态 2：等号带空格
+# @name = SecondForm
+GET {{base_url}}/api/users/2
+
+### 形态 3：冒号带空格
+# @name: ThirdForm
+GET {{base_url}}/api/users/3
+
+### 形态 4：等号无空格
+# @name=FourthForm
+GET {{base_url}}/api/users/4
+
+### 形态 5：冒号无空格（KI-21）
+# @name:FifthForm
+GET {{base_url}}/api/users/5
+

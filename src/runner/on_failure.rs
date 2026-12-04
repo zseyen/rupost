@@ -60,7 +60,7 @@ pub async fn run_hook(
     timeout: Duration,
 ) -> HookOutcome {
     let mut command = Command::new(shell());
-    command.args(shell_args()).arg(cmd);
+    configure_shell_command(&mut command, cmd);
     // G13（M0-Pre C1-0b）：子进程环境白名单 SSOT（与插件 driver 同源）——钩子脚本
     // 不得继承父进程完整环境（防 RUPOST_AI_API_KEY / 云凭证等密钥面外泄），
     // 锚点变量经显式覆盖注入（shell 拼接策略与插件 argv 策略边界不混，仅共享环境白名单）
@@ -239,8 +239,19 @@ fn shell() -> &'static str {
     if cfg!(windows) { "cmd" } else { "sh" }
 }
 
-fn shell_args() -> [&'static str; 1] {
-    if cfg!(windows) { ["/C"] } else { ["-c"] }
+/// 为子进程注入 shell 执行参数：
+/// - Unix：`sh -c <cmd>`（`-c` 后参数由 `execve` 原样透传给 `sh`）；
+/// - Windows：`cmd /S /C "<cmd>"` 经 `raw_arg` 绕过 Rust CRT 的 `\"` 转义，
+///   避免内部双引号（如重定向路径 `"C:\...\env.txt"`）被 `cmd.exe` 误判为非法字符。
+#[cfg(windows)]
+fn configure_shell_command(command: &mut Command, cmd: &str) {
+    use std::os::windows::process::CommandExt;
+    command.as_std_mut().raw_arg(format!("/S /C \"{cmd}\""));
+}
+
+#[cfg(not(windows))]
+fn configure_shell_command(command: &mut Command, cmd: &str) {
+    command.arg("-c").arg(cmd);
 }
 
 #[cfg(test)]

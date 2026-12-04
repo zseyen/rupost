@@ -202,10 +202,12 @@ fn template_mock_bin() -> &'static Path {
             if bin.exists() {
                 return bin;
             }
-            let src = cache_dir.join(format!("mock_plugin_{:.8}.rs", digest));
+            let pid = std::process::id();
+            // 按进程 ID 隔离临时源码，防 nextest 多进程冷缓存并发写入/删除同一 .rs 文件
+            let src = cache_dir.join(format!(".mock_plugin_{:.8}_{}.rs", digest, pid));
             let tmp_bin = cache_dir.join(format!(
                 ".mock_plugin_{}.tmp{}",
-                std::process::id(),
+                pid,
                 std::env::consts::EXE_SUFFIX
             ));
             std::fs::write(&src, MOCK_PLUGIN_SRC).expect("write mock_plugin.rs");

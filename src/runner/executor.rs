@@ -295,6 +295,8 @@ impl TestExecutor {
                 || (has_explicit_tests && !parsed_request.metadata.is_test);
 
             let is_teardown_req = parsed_request.metadata.is_teardown;
+            let sensitive_keys = parsed_request.metadata.sensitive_keys.clone();
+            let no_redact_keys = parsed_request.metadata.no_redact_keys.clone();
             let result = if should_skip {
                 let mut r = TestResult::skipped(
                     request_number,
@@ -317,6 +319,10 @@ impl TestExecutor {
                 .await
             };
 
+            // M0-Pre (C1-0a)：@sensitive / @no-redact 透传给报告脱敏管道
+            let mut result = result;
+            result.sensitive_keys = sensitive_keys;
+            result.no_redact_keys = no_redact_keys;
             let captured = context.variables().clone();
             on_result(result.clone(), captured);
             results.push(result);

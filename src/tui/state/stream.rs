@@ -331,6 +331,7 @@ mod tests {
             metadata: Default::default(),
             line_number: 1,
             base_path: None,
+            redacted_var_hints: Vec::new(),
         };
         state.update(Action::SendRequest(Box::new(req)));
         assert!(state.warnings.is_empty());

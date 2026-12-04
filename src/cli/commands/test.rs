@@ -12,7 +12,7 @@ pub struct TestArgs {
     #[arg(long, default_value = "sequential")]
     pub mode: String,
 
-    /// 并行模式下的并发数
+    /// 并行模式下的并发数（上限 256，超限截断；0 视为用法错误）
     #[arg(long, default_value = "4")]
     pub concurrency: usize,
 
@@ -51,6 +51,19 @@ pub struct TestArgs {
     /// Show detailed request/response information
     #[arg(short, long)]
     pub verbose: bool,
+
+    /// M0 C1-4：失败条目日志取证源（显式 URI 或 [logs.sources.*] 命名源；
+    /// 缺省关闭——设置后失败条目按预算抓取日志摘要注入报告/stdout）
+    #[arg(long, value_name = "SOURCE")]
+    pub log_source: Option<String>,
+
+    /// 日志抓取预算：最多对前 N 个失败条目触发远程抓取（缺省 5）
+    #[arg(long, default_value_t = 5, value_name = "N")]
+    pub max_log_fetches: usize,
+
+    /// 允许使用项目 rupost.toml [logs.sources.*]（仓库配置默认拒绝）
+    #[arg(long)]
+    pub allow_project_log_sources: bool,
 
     /// Disable automatic cookie handling
     #[arg(long)]
@@ -99,9 +112,14 @@ pub struct TestArgs {
     #[arg(long, value_name = "N|@NAME")]
     pub only: Option<String>,
 
-    /// 失败时执行的 shell 命令（每个失败请求一次；env: RUPOST_FAILED_URL/STATUS/TRACE_ID）
+    /// 失败时执行的 shell 命令（每个失败请求一次；env: RUPOST_FAILED_URL/STATUS/TRACE_ID）。
+    /// 非 TTY（CI/Agent）环境默认不执行；确认脚本可信请加 `--allow-exec`
     #[arg(long, value_name = "CMD")]
     pub on_failure: Option<String>,
+
+    /// 显式放行非 TTY 环境执行 `--on-failure` 外部命令（M0-Pre B4 安全门控）
+    #[arg(long)]
+    pub allow_exec: bool,
 
     /// `--only` 时先执行目标文件的 @depends-on 依赖闭包（免重填：上游登录/取号自动先跑）
     #[arg(long)]
@@ -112,9 +130,14 @@ pub struct TestArgs {
     #[arg(long)]
     pub strict_vars: bool,
 
-    /// 捕获变量持久化文件（免重填：结束落盘 @capture/插件变量，下次运行回灌补缺；默认 .rupost/vars.json）
+    /// 捕获变量持久化文件（免重填：结束落盘 @capture/插件变量，下次运行回灌补缺；默认 .rupost/vars.json）。
+    /// CLI `--var` 注入键默认不落盘（M0-Pre B1：防密钥面随文件漂移）
     #[arg(long, value_name = "FILE", num_args = 0..=1, default_missing_value = ".rupost/vars.json")]
     pub var_state: Option<String>,
+
+    /// 显式危险开关：CLI `--var` 注入键随 var-state 落盘（M0-Pre B1；默认排除）
+    #[arg(long)]
+    pub var_state_include_cli: bool,
 
     /// 插件缺失/失败时降级为警告跳过，请求按 .http 原样外发（03-plugin-spi-and-degradation.md §2；现场排障）
     #[arg(long)]

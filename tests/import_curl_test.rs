@@ -167,3 +167,28 @@ fn test_non_ascii_header_value_round_trip() {
         "mixed value must survive: {content}"
     );
 }
+
+/// N7：垃圾输入不得 rc=0 出垃圾——裸词既非 curl 命令亦非合法 URL → exit 2
+#[test]
+fn test_import_curl_garbage_bare_word_rejected_with_exit_2() {
+    let output = Command::new(rupost_bin())
+        .args(["import", "curl", "notcurl"])
+        .output()
+        .expect("failed to run rupost import curl");
+
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "garbage bare word must be a usage error; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("既不是 curl 命令"), "stderr: {stderr}");
+
+    // 对照：合法裸 URL（带 scheme）容忍不变
+    let ok = Command::new(rupost_bin())
+        .args(["import", "curl", "https://api.example.com/users"])
+        .output()
+        .expect("failed to run rupost import curl");
+    assert_eq!(ok.status.code(), Some(0));
+}

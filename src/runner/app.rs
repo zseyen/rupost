@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 pub struct TestSuiteOptions {
     pub paths: Vec<String>,
+    /// N-1/W18：套件相邻配置发现基点（首个套件路径的父目录）——
+    /// 变量/[logs]/预检配置发现优先自此处上溯，cwd 链仅作回退
+    /// （防祖先目录同名配置遮蔽套件自身的项目配置）
+    pub config_base: Option<PathBuf>,
     pub mode: String,
     pub concurrency: usize,
     pub report: String,
@@ -70,6 +74,12 @@ pub struct TestSuiteOptions {
     pub with_deps: bool,
     /// `--var-state`（R-2 免重填）：捕获变量持久化文件；结束落盘、启动回灌（最低优先级层）
     pub var_state: Option<String>,
+    /// B1/KI-14（M0-Pre C1-0b）：显式危险开关——CLI `--var` 注入键默认**不落盘**
+    /// var-state（防密钥面随文件漂移），本旗标放行
+    pub var_state_include_cli: bool,
+    /// B4（M0-Pre C1-0b）：非 TTY（CI/Agent/管道）环境默认不执行 `--on-failure`
+    /// 外部命令；本旗标显式放行（确认脚本可信）
+    pub allow_exec: bool,
     /// `--strict-vars`（E-4）：未解析 `{{var}}` 拒绝外发
     pub strict_vars: bool,
 }
@@ -78,6 +88,7 @@ impl Default for TestSuiteOptions {
     fn default() -> Self {
         Self {
             paths: Vec::new(),
+            config_base: None,
             mode: "sequential".to_string(),
             concurrency: 4,
             report: "terminal".to_string(),
@@ -112,6 +123,8 @@ impl Default for TestSuiteOptions {
             allow_project_plugins: false,
             with_deps: false,
             var_state: None,
+            var_state_include_cli: false,
+            allow_exec: false,
             strict_vars: false,
         }
     }
@@ -294,9 +307,19 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
     // 快照（snapshot_io 直透字段）与报告/终端消费保持一致口径。
     reconcile_timing_metadata(&mut batch_results, &options.mode, options.timing_off);
 
-    // 6.5 失败钩子（DX-Debug R7）：触发后使警告进入结果上下文
+    // 6.5 失败钩子（DX-Debug R7）：触发后使警告进入结果上下文。
+    // B4（M0-Pre C1-0b）：非交互（非 TTY，CI/Agent/管道）默认**不执行**外部命令，
+    // 显式 `--allow-exec` 放行；跳过事实走结构化 stderr 提示（不毁 JSON stdout 契约）
     if let Some(hook_cmd) = &options.on_failure {
-        on_failure::fire_failure_hooks(&mut batch_results, hook_cmd).await;
+        let is_tty = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        if on_failure::should_fire_on_failure(is_tty, options.allow_exec) {
+            on_failure::fire_failure_hooks(&mut batch_results, hook_cmd).await;
+        } else {
+            notices.push(SuiteNotice::Stderr(
+                "[!] --on-failure 已跳过：非交互环境默认不执行外部命令（确认脚本可信请加 --allow-exec）"
+                    .to_string(),
+            ));
+        }
     }
 
     // 7. 失败与降级汇总判定（纯计算）
@@ -307,19 +330,40 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
         .any(|(_, res_list)| res_list.iter().any(|r| !r.success))
         || (options.strict_plugins && any_degraded);
 
-    // R-2 免重填：捕获变量落盘（0600；@capture/插件 set_variables 的运行期产物）
+    // R-2 免重填：捕获变量落盘（0600；@capture/插件 set_variables 的运行期产物）。
+    // B1/KI-14（M0-Pre C1-0b）：CLI `--var` 注入的**键值对**默认不落盘（密钥面防
+    // 漂移；按值过滤——运行期 @capture 覆盖出的新值照常持久化），
+    // `--var-state-include-cli` 显式放行；default_scheme 系统键恒排除。
     if let Some(state_path) = &options.var_state {
-        let captured: std::collections::HashMap<String, String> = var_context
-            .variables()
-            .iter()
-            .filter(|(k, _)| k.as_str() != crate::variable::types::DEFAULT_SCHEME_KEY)
-            .map(|(k, v)| (k.clone(), v.clone()))
+        let cli_vars: Vec<(String, String)> = crate::variable::parse_var_specs(&options.var)
+            .into_iter()
             .collect();
-        crate::variable::var_state::save_var_state(Path::new(state_path), &captured)?;
-        notices.push(SuiteNotice::Stderr(format!(
-            "[i] 捕获变量已持久化至 {state_path}（{} 项，0600）",
-            captured.len()
-        )));
+        let captured = crate::variable::var_state::filter_persisted_vars(
+            var_context.variables(),
+            &cli_vars,
+            options.var_state_include_cli,
+        );
+        if captured.is_empty() {
+            notices.push(SuiteNotice::Stderr(format!(
+                "[i] 无运行期捕获变量可持久化（CLI --var 键默认不落盘{hint}），已跳过 {state_path}",
+                hint = if options.var_state_include_cli {
+                    ""
+                } else {
+                    "；如需包含请加 --var-state-include-cli"
+                }
+            )));
+        } else {
+            crate::variable::var_state::save_var_state(Path::new(state_path), &captured)?;
+            notices.push(SuiteNotice::Stderr(format!(
+                "[i] 捕获变量已持久化至 {state_path}（{} 项，0600{}）",
+                captured.len(),
+                if options.var_state_include_cli {
+                    "，含 CLI --var"
+                } else {
+                    ""
+                }
+            )));
+        }
     }
 
     Ok(TestSuiteOutcome {

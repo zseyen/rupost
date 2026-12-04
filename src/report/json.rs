@@ -7,6 +7,7 @@
 
 use crate::runner::types::TestResult;
 use crate::security::redact as redactor;
+use crate::security::redact::RedactionPolicy;
 use crate::utils::path_guard::normalize_posix_path;
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +58,10 @@ pub struct JsonTestReport {
     /// WP-P2a：请求方法行的 1-based 行号（稳定定位 `<path>#L<行号>`；缺席为 null）
     #[serde(default)]
     pub source_line: Option<usize>,
+    /// S2（M0-Pre C1-0a）：脱敏标识——`builtin`（内置策略）或 `custom:<extra_keys 数>`
+    /// （项目 [export.redaction] / @sensitive 生效）；旧文件缺字段反序列化为 null
+    #[serde(default)]
+    pub masking: Option<String>,
 }
 
 /// 单条断言的 JSON 报告（保留 expected/actual/stream_event_index 供 E2/E5 分诊）
@@ -85,6 +90,16 @@ pub fn build_json_reports_with_secrets(
     results: &[(std::path::PathBuf, Vec<TestResult>)],
     secret_values: &[String],
 ) -> Vec<JsonFileReport> {
+    build_json_reports_full(results, secret_values, &RedactionPolicy::builtin())
+}
+
+/// S2（M0-Pre C1-0a）：策略注入形态——`@sensitive` / `@no-redact` 请求级元数据 +
+/// 项目 `[export.redaction]` 自定义键全部生效；每份报告附带 `masking` 标识。
+pub fn build_json_reports_full(
+    results: &[(std::path::PathBuf, Vec<TestResult>)],
+    secret_values: &[String],
+    base_policy: &RedactionPolicy,
+) -> Vec<JsonFileReport> {
     let ordered = redactor::order_secret_values(secret_values);
     let mask_explicit =
         |s: String| -> String { redactor::redact_explicit_secrets_ordered(&s, &ordered) };
@@ -96,6 +111,18 @@ pub fn build_json_reports_with_secrets(
             results: file_results
                 .iter()
                 .map(|r| {
+                    // S2：请求级 @sensitive/@no-redact 派生定制策略（硬键护栏同源）
+                    let policy =
+                        base_policy.with_key_overrides(&r.sensitive_keys, &r.no_redact_keys);
+                    let masking_label = {
+                        let n = policy.extra_key_count();
+                        if n > 0 {
+                            format!("custom:{n}")
+                        } else {
+                            "builtin".to_string()
+                        }
+                    };
+
                     let assertions = r
                         .assertions
                         .iter()
@@ -105,21 +132,18 @@ pub fn build_json_reports_with_secrets(
                             JsonAssertionReport {
                                 raw: mask_explicit(a.raw.clone()),
                                 passed: a.passed,
-                                message: redactor::redact_assertion_value(
-                                    &a.raw,
-                                    a.message.as_deref(),
-                                )
-                                .map(mask_explicit),
-                                expected: redactor::redact_assertion_value(
-                                    &a.raw,
-                                    (!a.expected.is_empty()).then_some(a.expected.as_str()),
-                                )
-                                .map(mask_explicit),
-                                actual: redactor::redact_assertion_value(
-                                    &a.raw,
-                                    a.actual.as_deref(),
-                                )
-                                .map(mask_explicit),
+                                message: policy
+                                    .redact_assertion_value(&a.raw, a.message.as_deref())
+                                    .map(mask_explicit),
+                                expected: policy
+                                    .redact_assertion_value(
+                                        &a.raw,
+                                        (!a.expected.is_empty()).then_some(a.expected.as_str()),
+                                    )
+                                    .map(mask_explicit),
+                                actual: policy
+                                    .redact_assertion_value(&a.raw, a.actual.as_deref())
+                                    .map(mask_explicit),
                                 stream_event_index: a.stream_event_index,
                             }
                         })
@@ -131,7 +155,7 @@ pub fn build_json_reports_with_secrets(
                             .map(|resp| {
                                 // 先按显式值脱敏再做结构化键名脱敏与 512B 截断，避免截断边界露出半截密钥
                                 let pre_masked = mask_explicit(resp.body.clone());
-                                redactor::redact_and_truncate_body(
+                                policy.redact_and_truncate_body(
                                     &pre_masked,
                                     redactor::DEFAULT_SNIPPET_MAX_BYTES,
                                 )
@@ -145,7 +169,7 @@ pub fn build_json_reports_with_secrets(
                         request_number: r.request_number,
                         name: r.name.clone(),
                         method: r.method.clone(),
-                        url: mask_explicit(redactor::redact_url(&r.url)),
+                        url: mask_explicit(policy.redact_url_with_pii(&r.url)),
                         // WP-P2a：稳定定位行号（构造器缺省 None 的字段显式透传）
                         source_line: r.source_line,
                         status: r.status,
@@ -162,22 +186,24 @@ pub fn build_json_reports_with_secrets(
                         error: r
                             .error
                             .as_deref()
-                            .map(redactor::redact_free_text)
+                            .map(|text| policy.mask_free_text_and_secrets(text))
                             .map(mask_explicit),
                         skipped: r.skipped,
                         assertions,
                         // 报告级红线：warnings 值源（未定义变量名/位置错误上下文）统一脱敏
+                        // S3：warn 路径升级为策略感知全量脱敏（URL→inline→PII 链）
                         warnings: r
                             .warnings
                             .iter()
-                            .map(|w| mask_explicit(redactor::redact_free_text(w)))
+                            .map(|w| mask_explicit(policy.mask_free_text_and_secrets(w)))
                             .collect(),
                         // diagnose 的 URL 来自 --debug 实测原始地址，出站前与顶层 url 同口径脱敏
                         diagnose_report: r.diagnose_report.clone().map(|mut diag| {
-                            diag.url = mask_explicit(redactor::redact_url(&diag.url));
+                            diag.url = mask_explicit(policy.redact_url_with_pii(&diag.url));
                             diag
                         }),
                         response_body_snippet,
+                        masking: Some(masking_label),
                     }
                 })
                 .collect(),
@@ -200,6 +226,20 @@ pub fn report_json_with_secrets(
     writer: &mut impl std::io::Write,
 ) -> crate::Result<()> {
     let json_list = build_json_reports_with_secrets(results, secret_values);
+    let json_str = serde_json::to_string_pretty(&json_list)?;
+    writer.write_all(json_str.as_bytes())?;
+    Ok(())
+}
+
+/// S2（M0-Pre C1-0a）：stdout/文件报告同源入口——显式密钥清单 + 项目 `RedactionPolicy`
+/// （`[export.redaction] extra_keys` + `@sensitive` 请求级标注）全部生效
+pub fn report_json_with_policy(
+    results: &[(std::path::PathBuf, Vec<TestResult>)],
+    secret_values: &[String],
+    policy: &RedactionPolicy,
+    writer: &mut impl std::io::Write,
+) -> crate::Result<()> {
+    let json_list = build_json_reports_full(results, secret_values, policy);
     let json_str = serde_json::to_string_pretty(&json_list)?;
     writer.write_all(json_str.as_bytes())?;
     Ok(())
@@ -336,5 +376,99 @@ mod tests {
         let reports = build_json_reports(&results);
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].file_path, "tests/sub/test.http");
+    }
+
+    /// S2（M0-Pre C1-0a）决策表：@sensitive / @no-redact / masking 标识。
+    /// 反假守护：回退 `redactor::redact_assertion_value`（无策略）或删
+    /// `with_key_overrides` 派生 → 项目键 `x_custom_key` 泄露，测试确定性变红。
+    #[test]
+    fn test_request_level_sensitive_and_no_redact_policy_table() {
+        use crate::assertion::AssertionResult;
+        use crate::http::Response;
+        use reqwest::header::HeaderMap;
+        use std::time::Duration;
+
+        let mk = |sensitive: &[&str], no_redact: &[&str]| TestResult {
+            request_number: 1,
+            name: Some("probe".into()),
+            method: "GET".into(),
+            url: "https://api.example.com/v1?token=leaky_token_123&page=2".into(),
+            status: Some(401),
+            duration: Duration::from_millis(1),
+            success: false,
+            error: None,
+            response: Some(
+                Response::new(
+                    401,
+                    HeaderMap::new(),
+                    r#"{"x_custom_key":"custom_secret_value","memo":"ok"}"#.into(),
+                    Duration::from_millis(1),
+                    Duration::from_millis(1),
+                    Duration::from_millis(1),
+                )
+                .unwrap(),
+            ),
+            skipped: false,
+            assertions: vec![AssertionResult::failure(
+                "body.x_custom_key == \"custom_secret_value\"".to_string(),
+                "custom_secret_value".to_string(),
+                "null".to_string(),
+                "mismatch".to_string(),
+            )],
+            timing: None,
+            diagnose_report: None,
+            request: None,
+            warnings: vec!["token=leaky_token_123 appeared in warning".to_string()],
+            source_line: Some(3),
+            is_teardown: false,
+            degraded: false,
+            plugin_duration_us: None,
+            connect_span: None,
+            timing_source: None,
+            timing_attribution: None,
+            sensitive_keys: sensitive.iter().map(|s| s.to_string()).collect(),
+            no_redact_keys: no_redact.iter().map(|s| s.to_string()).collect(),
+            log_excerpt: None,
+        };
+
+        // ① 默认：token 键值 URL 掩码； masking=builtin
+        let rep = build_json_reports(&[(std::path::PathBuf::from("a.http"), vec![mk(&[], &[])])]);
+        let r = &rep[0].results[0];
+        assert_eq!(r.masking.as_deref(), Some("builtin"));
+        assert!(
+            !r.url.contains("leaky_token_123"),
+            "token query must be masked by default: {}",
+            r.url
+        );
+
+        // ② @sensitive x_custom_key → body 断言值与响应片段中的项目键整体 [REDACTED]
+        let rep = build_json_reports(&[(
+            std::path::PathBuf::from("a.http"),
+            vec![mk(&["x_custom_key"], &[])],
+        )]);
+        let r = &rep[0].results[0];
+        assert_eq!(r.masking.as_deref(), Some("custom:1"));
+        assert!(
+            !r.response_body_snippet
+                .as_deref()
+                .unwrap()
+                .contains("custom_secret_value"),
+            "@sensitive project key must redact body snippet: {:?}",
+            r.response_body_snippet
+        );
+        let a = &r.assertions[0];
+        assert_eq!(a.actual.as_deref(), Some("[REDACTED]"));
+        assert_eq!(a.expected.as_deref(), Some("[REDACTED]"));
+
+        // ③ @no-redact memo 类似豁免不误伤（token 硬键仍不可穿透）
+        let rep = build_json_reports(&[(
+            std::path::PathBuf::from("a.http"),
+            vec![mk(&[], &["next_page_token"])],
+        )]);
+        let r = &rep[0].results[0];
+        assert!(
+            !r.url.contains("leaky_token_123"),
+            "hard key `token` cannot be bypassed via @no-redact"
+        );
     }
 }

@@ -59,6 +59,7 @@ pub fn save_batch_snapshot<P: AsRef<Path>>(
                     url: req.url.clone(),
                     headers: header_map_to_pairs(&req.headers),
                     body: req.body.clone(),
+                    redacted_var_hints: req.redacted_var_hints.clone(),
                     // B-6：@timeout 往返（重放复现原超时语义，不再退回 30s 默认）
                     timeout_ms: req
                         .timeout
@@ -70,6 +71,7 @@ pub fn save_batch_snapshot<P: AsRef<Path>>(
                     headers: Vec::new(),
                     body: None,
                     timeout_ms: None,
+                    redacted_var_hints: Vec::new(),
                 },
             };
             let file_path_str = normalize_posix_path(file_path.to_string_lossy().as_ref());
@@ -310,6 +312,7 @@ mod tests {
             headers: HeaderMap::new(),
             body: None,
             timeout: None,
+            redacted_var_hints: Vec::new(),
         });
         ok_res.timing = Some(RequestTiming {
             dns_lookup: Duration::from_micros(100),

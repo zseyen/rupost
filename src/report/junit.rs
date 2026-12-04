@@ -315,6 +315,7 @@ mod tests {
             warnings: vec![],
             response_body_snippet: None,
             diagnose_report: None,
+            masking: None,
         }
     }
 

@@ -32,6 +32,7 @@ GET http://example.com/api/test
 
     let options = TestSuiteOptions {
         paths: vec![http_file.to_string_lossy().to_string()],
+        config_base: None,
         mode: "sequential".to_string(),
         concurrency: 1,
         report: "html".to_string(),
@@ -65,6 +66,8 @@ GET http://example.com/api/test
         allow_project_plugins: false,
         with_deps: false,
         var_state: None,
+        var_state_include_cli: false,
+        allow_exec: false,
         strict_vars: false,
     };
 
@@ -158,6 +161,7 @@ Accept: text/event-stream
 
     let options = TestSuiteOptions {
         paths: vec![http_file.to_string_lossy().to_string()],
+        config_base: None,
         mode: "sequential".to_string(),
         concurrency: 1,
         report: "terminal".to_string(),
@@ -191,6 +195,8 @@ Accept: text/event-stream
         allow_project_plugins: false,
         with_deps: false,
         var_state: None,
+        var_state_include_cli: false,
+        allow_exec: false,
         strict_vars: false,
     };
 
@@ -247,6 +253,7 @@ fn test_offline_json_report_to_html_generation() {
         warnings: vec![],
         diagnose_report: None,
         response_body_snippet: None,
+        masking: None,
     };
 
     let file_report = JsonFileReport {

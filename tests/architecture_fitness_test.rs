@@ -91,6 +91,9 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("parser", "error"),
     ("parser", "http"),
     ("parser", "utils"),
+    // F1 C-F1-1：@assert 载入期经 assertion SSOT 校验 matches 静态模式
+    // （非法正则解析期 exit 2）；校验与求值共用同一 find_operator 切分
+    ("parser", "assertion"),
     // platform
     ("platform", "diagnostics"),
     ("platform", "variable"),
@@ -107,6 +110,14 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("report", "runner"),
     ("report", "security"),
     ("report", "utils"),
+    // M0-Pre C1-0a：report 出口加载项目 RedactionPolicy（[export.redaction] extra_keys）
+    ("report", "variable"),
+    // M0 C1-1：logs 取证管道——安全出口复用 redaction SSOT（ANSI→policy→PII），
+    // 配置发现复用 ConfigLoader（[logs] 段 + ~/.rupost/logs.toml 优先级）
+    ("logs", "security"),
+    ("logs", "variable"),
+    // M0 C1-3：cmd:// 执行复用 platform::ProcessGroupGuard（超时组杀防孤儿）
+    ("logs", "platform"),
     // reporter（表现层）
     ("reporter", "http"),
     ("reporter", "report"),
@@ -118,6 +129,9 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("runner", "error"),
     ("runner", "history"),
     ("runner", "http"),
+    // M0 C1-4/W15：replay 失败条目经 logs::collect::extract_anchors 从响应头取
+    // request/trace 锚点，注入取证摘要（log_excerpt）
+    ("runner", "logs"),
     ("runner", "middleware"),
     ("runner", "parser"),
     ("runner", "platform"),

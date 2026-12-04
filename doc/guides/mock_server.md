@@ -59,6 +59,7 @@ Content-Type: application/json
 
 > **提示**：
 > - `@mock-when` 表达式语法支持 `header.<Key> == <Val>`、`query.<Key> == <Val>`、`body.<JSONPath> == <Val>`；右侧为 `None`（不区分大小写）时匹配字段缺失或 `null`。
+> - **弱网延迟模拟（`@mock-delay`）**：在变体头部区（HTTP 状态行之后、空行之前）写 `@mock-delay: 2000`（也支持 `@mock-delay 2000` 与 `//` / `#` 注释前缀形态），命中该变体后服务端真实等待指定毫秒再返回；上限 60000ms，超限截断并告警，非法取值（如 `@mock-delay: abc`）在启动/重载时直接报错拒绝。
 > - 当响应头包含 `Content-Type: text/event-stream` 时，Mock 服务自动按 SSE 空行事件帧（`\n\n`）逐帧流式推送。
 
 ---

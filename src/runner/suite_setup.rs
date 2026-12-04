@@ -24,10 +24,11 @@ pub(crate) fn load_suite_context_with_sink(
     options: &TestSuiteOptions,
     sink: &dyn WarningSink,
 ) -> VariableContext {
-    let (mut var_context, warnings) = ConfigLoader::load_context_with_var_specs(
+    let (mut var_context, warnings) = ConfigLoader::load_context_with_var_specs_base(
         options.env.as_deref(),
         &options.var,
         options.env_file.as_deref(),
+        options.config_base.as_deref(),
     );
     for warning in &warnings {
         sink.emit(WarningSeverity::Alert, "suite_setup", warning);

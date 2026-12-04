@@ -131,6 +131,7 @@ mod tests {
             url: "http://example.com/api".to_string(),
             headers,
             body: None,
+            redacted_var_hints: Vec::new(),
         };
         let http_text = format_request_snapshot_to_http(&req);
         assert!(
@@ -172,6 +173,7 @@ mod tests {
             method: "GET".to_string(),
             url: "http://example.com/api?api_key=secret999".to_string(),
             headers,
+            redacted_var_hints: Vec::new(),
             body: None,
         };
 
@@ -194,6 +196,7 @@ mod tests {
             url: "http://example.com/api".to_string(),
             headers,
             body: Some("{\"test\":true}".to_string()),
+            redacted_var_hints: Vec::new(),
         };
 
         let http_text = format_request_snapshot_to_http(&req);

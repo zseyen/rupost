@@ -163,6 +163,9 @@ mod tests {
             connect_span: None,
             timing_source: None,
             timing_attribution: None,
+            sensitive_keys: Vec::new(),
+            no_redact_keys: Vec::new(),
+            log_excerpt: None,
         };
         let cases = [
             (mk(Some("GetUser"), Some(3), 1), "api.http@GetUser"),

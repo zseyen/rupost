@@ -21,6 +21,8 @@ pub struct ParsedMockVariant {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
+    /// 模拟网络延迟（毫秒）。来自变体头部区 `@mock-delay` 指令；None = 未配置（KI-19）
+    pub delay_ms: Option<u64>,
 }
 
 /// 单个解析后的 HTTP 请求
@@ -46,6 +48,10 @@ pub struct ParsedRequest {
 
     /// 接口的基础总体路径前缀（来自文件级别的 @base_path 或 YAML Frontmatter）
     pub base_path: Option<String>,
+    /// M0 C1-4（W22）：敏感头的**解析前模板**（如 `Bearer {{auth_token}}`）——
+    /// 快照掩码为 [REDACTED] 后，replay 凭此模板 + --var 回填真实值或发送前拦截。
+    /// 仅 sensitive 命中键记录；resolve_parsed_request 在替换前捕获。
+    pub redacted_var_hints: Vec<(String, String)>,
 }
 
 impl ParsedRequest {
@@ -59,6 +65,7 @@ impl ParsedRequest {
             metadata: RequestMetadata::default(),
             line_number,
             base_path: None,
+            redacted_var_hints: Vec::new(),
         }
     }
 

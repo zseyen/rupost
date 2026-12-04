@@ -316,6 +316,15 @@ impl VariableResolver {
         // 1. 替换 URL
         parsed.url = Self::resolve(&parsed.url, context);
 
+        // 1.5 W22 捕获：敏感键头的解析前模板（掩码后 replay 凭此回填）
+        for (key, template) in &parsed.headers {
+            if crate::security::redact::is_sensitive_key(key) && template.contains("{{") {
+                parsed
+                    .redacted_var_hints
+                    .push((key.clone(), template.clone()));
+            }
+        }
+
         // 2. 替换 Headers
         for (_key, value) in &mut parsed.headers {
             *value = Self::resolve(value, context);
@@ -704,6 +713,55 @@ mod tests {
                 r#"prefix {{{{$sha256("unclosed) and {} suffix"#,
                 sha256_hex("ok")
             )
+        );
+    }
+}
+
+#[cfg(test)]
+mod w22_hint_tests {
+    use super::*;
+    use crate::parser::ParsedRequest;
+
+    /// W22 hints 捕获：sensitive 键头带 {{var}} → 记录解析前模板；
+    /// 非敏感键不记录；resolve 后 hints 仍持模板（不受替换影响）。
+    #[test]
+    fn hint_capture_sensitive_headers() {
+        let mut parsed = ParsedRequest::new(1);
+        parsed.method = Some("GET".to_string());
+        parsed.url = "http://h/api".to_string();
+        parsed.headers = vec![
+            (
+                "Authorization".to_string(),
+                "Bearer {{auth_token}}".to_string(),
+            ),
+            ("X-Plain".to_string(), "{{plain_var}}".to_string()),
+        ];
+        let mut ctx = VariableContext::new();
+        ctx.insert("auth_token", "tok-original-42");
+        ctx.insert("plain_var", "p1");
+
+        VariableResolver::resolve_parsed_request(&mut parsed, &mut ctx);
+
+        // 解析后 hints 持原始模板
+        assert_eq!(
+            parsed.redacted_var_hints,
+            vec![(
+                "Authorization".to_string(),
+                "Bearer {{auth_token}}".to_string()
+            )]
+        );
+        // 非敏感键未记录
+        assert!(parsed.headers.iter().all(|(k, _)| {
+            k != "X-Plain"
+                || parsed
+                    .redacted_var_hints
+                    .iter()
+                    .all(|(hk, _)| hk != "X-Plain")
+        }));
+        // 头已解析
+        assert_eq!(
+            parsed.headers[0].1, "Bearer tok-original-42",
+            "值已解析（快照随后掩码）"
         );
     }
 }

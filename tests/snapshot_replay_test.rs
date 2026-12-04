@@ -32,6 +32,7 @@ async fn test_snapshot_recording_and_replaying() {
             url: "http://example.com/hello".to_string(), // 相对/别的域名
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -107,6 +108,7 @@ async fn test_replay_multi_entry_roundtrip_equivalence() {
             url: "http://original.example.com/a".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -125,6 +127,7 @@ async fn test_replay_multi_entry_roundtrip_equivalence() {
             url: "http://original.example.com/b".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: Some("{\"k\":\"v\"}".to_string()),
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 201,
@@ -184,6 +187,7 @@ async fn test_replay_honors_recorded_timeout() {
             url: "http://example.com/slow".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -288,6 +292,7 @@ async fn test_replay_mixed_results_entries_structured() {
             url: format!("http://original.example.com/{}", path_seg),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status,
@@ -362,6 +367,7 @@ async fn test_replay_transport_error_entry_structured() {
             url: "http://original.example.com/dead".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -435,6 +441,7 @@ async fn test_replay_cli_exit_code_and_failed_entries_stdout() {
             url: format!("http://original.example.com/{}", path_seg),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -504,6 +511,7 @@ async fn test_replay_cli_all_success_exit_zero_without_failed_block() {
             url: "http://original.example.com/ok".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -646,6 +654,7 @@ async fn test_replay_error_entry_duration_reflects_actual_elapsed() {
             url: "http://original.example.com/slow".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -698,6 +707,7 @@ async fn test_smart_diff_jitter_tolerated_and_real_diff_caught() {
             url: "http://original.example.com/data".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -781,6 +791,7 @@ async fn test_smart_diff_cli_fourth_form_and_escapes() {
             url: "http://original.example.com/data".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -889,6 +900,7 @@ async fn test_replay_explain_no_key_degradation() {
             url: "http://original.example.com/data".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -1092,6 +1104,7 @@ async fn test_save_batch_snapshot_preserves_error_when_response_is_none() {
         url: "http://example.com/timeout".to_string(),
         headers: reqwest::header::HeaderMap::new(),
         body: None,
+        redacted_var_hints: Vec::new(),
     };
 
     let fail_result = TestResult {
@@ -1117,6 +1130,9 @@ async fn test_save_batch_snapshot_preserves_error_when_response_is_none() {
         connect_span: None,
         timing_source: None,
         timing_attribution: None,
+        sensitive_keys: Vec::new(),
+        no_redact_keys: Vec::new(),
+        log_excerpt: None,
     };
 
     let batch = vec![(PathBuf::from("test.http"), vec![fail_result])];
@@ -1165,6 +1181,7 @@ fn test_mask_snapshot_entry_redacts_inline_tokens_and_pii_in_error_message() {
             url: "http://api.com/auth".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: None,
         error: Some(ExecutionErrorDetail {
@@ -1206,6 +1223,7 @@ async fn test_replay_snapshot_error_entry_semantic_mismatch_and_match() {
             url: "http://example.com/api/test".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: None,
         error: Some(ExecutionErrorDetail {
@@ -1323,6 +1341,7 @@ async fn test_replay_verbose_body_print_is_redacted() {
                 url: "http://127.0.0.1:1/whoami".to_string(),
                 headers: reqwest::header::HeaderMap::new(),
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             response: Some(ResponseSnapshot {
                 status: 200,
@@ -1406,6 +1425,7 @@ async fn test_replay_target_with_path_prefix() {
             url: "http://example.com/users".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(ResponseSnapshot {
             status: 200,
@@ -1469,6 +1489,7 @@ async fn test_replay_401_emits_session_expiry_hint() {
                 url: "http://original.example.com/guarded".to_string(),
                 headers: reqwest::header::HeaderMap::new(),
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             response: Some(ResponseSnapshot {
                 status: 200,

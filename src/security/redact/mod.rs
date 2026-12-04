@@ -113,6 +113,29 @@ mod tests {
         assert!(redact_url("http://user:pass@[::1]:8080/v1").contains("%5BREDACTED%5D"));
     }
 
+    /// S4（M0-Pre C1-0a）：`redact_url_audited` 遇非标准/模板 URL（`url::Url::parse` 失败）
+    /// 时必须降级 `mask_inline_secrets`（+ 项目 extra_keys），严禁原样明文返回。
+    #[test]
+    fn test_redact_url_audited_unparsed_template_fallback_masks_secrets() {
+        let policy = RedactionPolicy::new(["x_custom_key"], std::iter::empty::<&str>());
+        let raw =
+            "{{base_url}}/v1/pay?api_key=sk_live_987654321&x_custom_key=cust_secret_99&page=1";
+        let masked = policy.redact_url_audited(raw, None);
+        assert!(
+            !masked.contains("sk_live_987654321"),
+            "template URL api_key leaked: {masked}"
+        );
+        assert!(
+            !masked.contains("cust_secret_99"),
+            "template URL project extra_key leaked: {masked}"
+        );
+        assert!(masked.contains("[REDACTED]"), "{masked}");
+        assert!(
+            masked.contains("page=1"),
+            "non-sensitive query preserved: {masked}"
+        );
+    }
+
     #[test]
     fn test_redact_url_oauth_fragment_masked() {
         // OAuth implicit 流：fragment 携带 access_token

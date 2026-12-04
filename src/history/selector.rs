@@ -98,6 +98,7 @@ mod tests {
                 url: url.to_string(),
                 headers: HeaderMap::new(),
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             source: None,
             response: ResponseMeta {

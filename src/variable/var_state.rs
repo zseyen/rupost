@@ -45,6 +45,25 @@ pub fn backfill_missing(
     filled
 }
 
+/// B1/KI-14（M0-Pre C1-0b）：持久化前过滤——**按值**排除 CLI `--var` 注入的键值
+/// 对（操作员手工注入的密钥面不得经 var-state 文件带去其他主机/会话），显式
+/// `--var-state-include-cli` 放行。按值而非按键：若运行期 `@capture`/插件覆盖了
+/// 同名键，覆盖后的**新值**照常落盘（安全排除的是操作员注入值，不是该键的全部数据）；
+/// `default_scheme` 系统键恒排除。
+pub fn filter_persisted_vars(
+    vars: &HashMap<String, String>,
+    cli_vars: &[(String, String)],
+    include_cli: bool,
+) -> HashMap<String, String> {
+    vars.iter()
+        .filter(|(k, v)| {
+            k.as_str() != crate::variable::types::DEFAULT_SCHEME_KEY
+                && (include_cli || !cli_vars.iter().any(|(ck, cv)| ck == k.as_str() && cv == *v))
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +113,52 @@ mod tests {
         assert_eq!(ctx.get("auth_token").as_deref(), Some("explicit-value"));
         assert_eq!(ctx.get("only_in_state").as_deref(), Some("filled"));
         assert_eq!(ctx.get("fresh_key").as_deref(), Some("from-capture"));
+    }
+
+    /// B1/KI-14 决策表（反假守护：删「值相等」比对臂 → CLI 密钥值落盘，测试
+    /// 确定性变红；换成按键全排除 → 运行期覆盖值丢失臂变红）。
+    #[test]
+    fn test_filter_persisted_vars_cli_exclusion_table() {
+        let mut vars = HashMap::new();
+        // CLI 注入且未被运行期覆盖 → 排除
+        vars.insert("cli_password".to_string(), "Sup3rCliVar999".to_string());
+        // CLI 注入但运行期 @capture 覆盖出新值 → 新值照常落盘
+        vars.insert("cap_token".to_string(), "runtime-refreshed-tok".to_string());
+        // 纯运行期捕获 → 保留
+        vars.insert("cap_bearer".to_string(), "captured-tok".to_string());
+        vars.insert(
+            crate::variable::types::DEFAULT_SCHEME_KEY.to_string(),
+            "https".to_string(),
+        );
+
+        let cli_vars = vec![
+            ("cli_password".to_string(), "Sup3rCliVar999".to_string()),
+            ("cap_token".to_string(), "cli-stale-value".to_string()),
+        ];
+
+        // 默认：CLI 注入值排除；运行期覆盖值保留；capture 保留；系统键排除
+        let out = filter_persisted_vars(&vars, &cli_vars, false);
+        assert!(
+            !out.values().any(|v| v == "Sup3rCliVar999"),
+            "CLI 注入值默认不落盘: {out:?}"
+        );
+        assert_eq!(
+            out.get("cap_token").map(String::as_str),
+            Some("runtime-refreshed-tok"),
+            "运行期覆盖的新值必须保留（按键全排除会误伤）"
+        );
+        assert_eq!(
+            out.get("cap_bearer").map(String::as_str),
+            Some("captured-tok")
+        );
+        assert!(!out.contains_key(crate::variable::types::DEFAULT_SCHEME_KEY));
+
+        // 显式放行：CLI 注入值随行
+        let out = filter_persisted_vars(&vars, &cli_vars, true);
+        assert_eq!(
+            out.get("cli_password").map(String::as_str),
+            Some("Sup3rCliVar999"),
+            "--var-state-include-cli 显式放行"
+        );
     }
 }

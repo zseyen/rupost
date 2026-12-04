@@ -13,14 +13,29 @@
 3. **流式与实时协议断言**：AI 大模型时代普及的 SSE 流式打字机响应（Server-Sent Events）以及交易/即时通讯的 WebSocket 双向会话，传统工具无法在终端进行结构化断言和自动化回归。
 
 ### 1.2 语法契约与声明规范
-- **语法 1：声明 Mock 变体与条件响应**：
-  直接在现有 `.http` 文件中使用元数据扩展 Mock 行为：
+- **语法 1：声明 Mock 变体与条件响应（含弱网延迟）**：
+  在 `.http` 文件请求块中以空行分隔请求与变体区，用 `@mock-when` / `@mock-default` 声明多路响应；
+  变体头部区写 `@mock-delay: <毫秒>` 注入弱网延迟（上限 60000ms，超限截断告警，非法取值启动即报错）：
   ```http
   ### 订单查询接口 (支持 Mock 变体)
-  # @mock-path /api/orders/:id
-  # @mock-variant vip {"query": {"vip": "true"}, "status": 200, "delay_ms": 50}
-  # @mock-variant invalid {"query": {"id": "0"}, "status": 404}
   GET https://api.example.com/api/orders/1001
+
+  @mock-when query.vip == true
+  HTTP/1.1 200 OK
+  @mock-delay: 50
+  Content-Type: application/json
+
+  {"vip": true, "order": "1001"}
+
+  @mock-when query.id == 0
+  HTTP/1.1 404 Not Found
+
+  {"error": "not found"}
+
+  @mock-default
+  HTTP/1.1 403 Forbidden
+
+  {"error": "forbidden"}
   ```
 - **语法 2：启动独立 Mock 服务**：
   ```bash

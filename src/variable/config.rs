@@ -34,6 +34,32 @@ impl ConfigLoader {
 
     /// 查找配置文件物理路径（查找顺序：当前目录 -> 父目录递归 -> ~/.config/rupost/）
     pub fn find_config_path() -> Option<std::path::PathBuf> {
+        Self::find_config_path_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的配置发现（N-1/W18）：`base`（套件父目录）上溯命中
+    /// 即返回；未命中回退 cwd 上溯链 + `~/.config/rupost/` 出厂位。此前 cwd 链
+    /// 先行会命中间接祖先的同名配置，遮蔽套件自身的项目配置（W18 正向对照不可达）。
+    pub fn find_config_path_with_base(base: Option<&Path>) -> Option<std::path::PathBuf> {
+        if let Some(start) = base {
+            let mut current = if start.is_dir() {
+                start.to_path_buf()
+            } else {
+                start
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| start.to_path_buf())
+            };
+            loop {
+                let candidate = current.join(Self::CONFIG_FILE);
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+                if !current.pop() {
+                    break;
+                }
+            }
+        }
         if let Ok(mut current) = std::env::current_dir() {
             loop {
                 let config_path = current.join(Self::CONFIG_FILE);
@@ -87,6 +113,85 @@ impl ConfigLoader {
     /// 修改解析行为时三处联动。
     pub fn find_and_load_redaction_policy() -> RedactionPolicy {
         Self::find_and_load_redaction_policy_with_sink(&StderrWarningSink)
+    }
+
+    /// M0 C1-1：日志取证配置文档发现（F-20 优先级同源——用户级信任高于仓库级）：
+    /// `~/.rupost/logs.toml` 优先，回退 [`find_config_path`] 命中的 rupost.toml。
+    /// 返回 `(来源路径, 原文)`；两者皆缺 → `Ok(None)`（消费方取出厂默认）。
+    /// 读失败属配置期故障 → `LogSourceError`（exit 2），不静默降级。
+    pub fn find_logs_document() -> crate::Result<Option<(std::path::PathBuf, String)>> {
+        Self::find_logs_document_with_base(None)
+    }
+
+    /// 带「套件相邻」回退的发现链（N-1/W18）：`~/.rupost/logs.toml` → cwd 上溯
+    /// `rupost.toml` → `base`（套件文件所在目录）上溯。cwd 与套件目录分离时
+    /// （`rupost t repo/suite.http` 自他处执行），项目 [logs] 配置仍可发现。
+    pub fn find_logs_document_with_base(
+        base: Option<&std::path::Path>,
+    ) -> crate::Result<Option<(std::path::PathBuf, String)>> {
+        if let Some(home) = platform::home_dir() {
+            let user = home.join(".rupost").join("logs.toml");
+            if user.exists() {
+                let raw = std::fs::read_to_string(&user).map_err(|e| {
+                    crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", user.display()))
+                })?;
+                return Ok(Some((user, raw)));
+            }
+        }
+        // 套件目录上溯优先（N-1/W18 复跑教训：cwd 链先行的间接祖先同名配置会
+        // 遮蔽套件自身的项目配置——具体性优先，cwd 链降为回退）
+        if let Some(found) = Self::walk_up_config_file(base) {
+            let raw = std::fs::read_to_string(&found).map_err(|e| {
+                crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", found.display()))
+            })?;
+            return Ok(Some((found, raw)));
+        }
+        if let Some(p) = Self::find_config_path() {
+            let raw = std::fs::read_to_string(&p).map_err(|e| {
+                crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", p.display()))
+            })?;
+            return Ok(Some((p, raw)));
+        }
+        Ok(None)
+    }
+
+    /// 自 base（文件取父目录）向上逐级找 `rupost.toml`；base 为 None 返回 None
+    fn walk_up_config_file(base: Option<&Path>) -> Option<std::path::PathBuf> {
+        let start = base?;
+        let mut current = if start.is_dir() {
+            start.to_path_buf()
+        } else {
+            start
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| start.to_path_buf())
+        };
+        loop {
+            let candidate = current.join(Self::CONFIG_FILE);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+            if !current.pop() {
+                break;
+            }
+        }
+        None
+    }
+
+    /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →
+    /// `Ok(false)`（出厂默认 session_plaintext）；未知取值 → `Err`（防静默假绿）。
+    pub fn find_history_mode() -> crate::Result<bool> {
+        let Some(path) = Self::find_config_path() else {
+            return Ok(false);
+        };
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(_) => return Ok(false),
+        };
+        let cfg: crate::variable::types::VariableConfig = toml::from_str(&raw)
+            .map_err(|e| crate::RupostError::ParseError(format!("[history] 配置解析失败: {e}")))?;
+        let mode = cfg.history.as_ref().and_then(|h| h.mode.as_deref());
+        parse_history_mode(mode)
     }
 
     /// 查找并加载脱敏策略配置 [export.redaction]（通过 `WarningSink` 输出异常告警）
@@ -192,15 +297,23 @@ impl ConfigLoader {
     }
 
     pub fn find_and_load() -> (Option<VariableConfig>, Vec<String>) {
+        Self::find_and_load_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的整包加载（N-1/W18：变量面与 [logs] 同一发现语义；
+    /// 解析/告警行为与 find_and_load 同源——try_load_config_file 单点复用）
+    pub fn find_and_load_with_base(base: Option<&Path>) -> (Option<VariableConfig>, Vec<String>) {
         let mut warnings = Vec::new();
         let config =
-            Self::find_config_path().and_then(|path| match Self::try_load_config_file(&path) {
-                Ok(config) => config,
-                Err(e) => {
-                    warnings.push(e);
-                    None
-                }
-            });
+            Self::find_config_path_with_base(base).and_then(
+                |path| match Self::try_load_config_file(&path) {
+                    Ok(config) => config,
+                    Err(e) => {
+                        warnings.push(e);
+                        None
+                    }
+                },
+            );
         (config, warnings)
     }
 
@@ -218,7 +331,10 @@ impl ConfigLoader {
         env_file: Option<(&str, bool)>,
     ) -> (VariableContext, Vec<String>) {
         // KI-2：未显式指定环境时回退 rupost.toml 顶层 default_env（显式 -e 永远优先）；
-        // 回落后的行为与显式 -e 完全一致
+        // 回落后的行为与显式 -e 完全一致。
+        // KI-23：来源必须区分——`--env` 点名 vs `default_env` 回退，告警文案不得把
+        // 回退环境写成用户传了 `--env`。
+        let explicit_env = env_name.is_some();
         let env_name = env_name.or(config.default_env.as_deref());
         let mut context = VariableContext::new();
         let mut vars = HashMap::new();
@@ -266,9 +382,15 @@ impl ConfigLoader {
             && env_specific_missed
             && !config.environments.is_empty()
         {
-            warnings.push(format!(
-                "--env {name}: rupost.toml 中不存在 [environments.{name}] 且未找到 .env.{name}，环境切换未生效"
-            ));
+            if explicit_env {
+                warnings.push(format!(
+                    "--env {name}: rupost.toml 中不存在 [environments.{name}] 且未找到 .env.{name}，环境切换未生效"
+                ));
+            } else {
+                warnings.push(format!(
+                    "default_env {name}（来自 rupost.toml）: 未找到 [environments.{name}] 或 .env.{name}，环境回退未生效——可显式传 --env 覆盖"
+                ));
+            }
         }
 
         // 3. 应用当前进程的系统环境变量进行同名覆盖 (覆盖 .env & toml)
@@ -342,9 +464,25 @@ impl ConfigLoader {
         var_specs: &[String],
         env_file: Option<&str>,
     ) -> (VariableContext, Vec<String>) {
+        Self::load_context_with_var_specs_base(env_name, var_specs, env_file, None)
+    }
+
+    /// 带「套件相邻」优先的上下文装配（N-1/W18：`rupost t <suite>` 时变量
+    /// [environments] 与 [logs]/预检同一发现语义——base 上溯优先于 cwd 链）
+    pub fn load_context_with_var_specs_base(
+        env_name: Option<&str>,
+        var_specs: &[String],
+        env_file: Option<&str>,
+        base: Option<&Path>,
+    ) -> (VariableContext, Vec<String>) {
         let (cli_vars, mut warnings) = Self::parse_cli_vars_with_warnings(var_specs);
-        let (context, ctx_warnings) = Self::load_context(env_name, &cli_vars, env_file);
-        warnings.extend(ctx_warnings);
+        let (config, mut cfg_warnings) = Self::find_and_load_with_base(base);
+        let config = config.unwrap_or_default();
+        let env_file_to_load = env_file.map(|p| (p, true)).or(Some((".env", false)));
+        let (context, env_warnings) =
+            Self::build_context(&config, env_name, &cli_vars, env_file_to_load);
+        warnings.append(&mut cfg_warnings);
+        warnings.extend(env_warnings);
         (context, warnings)
     }
 }
@@ -673,6 +811,42 @@ base_url = "http://localhost:8080"
         assert_eq!(context.get("probe_key").as_deref(), Some("probe_val"));
     }
 
+    /// KI-23：default_env 回退命中的告警必须写明「来自 rupost.toml default_env」，
+    /// 不得把回退环境写成用户传了 `--env`（反假守护：删 else 分支回落旧文案必红）。
+    #[test]
+    fn test_default_env_fallback_warning_names_source_not_fake_cli_flag() {
+        // 场景：toml 声明了 default_env = "stagging"（拼错名）+ 其他环境段 →
+        // 两层落空 → 告警来源必须是 default_env
+        let config_content = r#"
+default_env = "stagging"
+
+[environments.dev]
+base_url = "http://localhost:8080"
+"#;
+        let config: VariableConfig = toml::from_str(config_content).unwrap();
+
+        // 未显式传环境 → default_env 回退落空 → 告警写 default_env 来源，无假 --env
+        let (_, warnings) = ConfigLoader::build_context(&config, None, &[], None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("default_env stagging")
+                && warnings[0].contains("来自 rupost.toml"),
+            "告警必须写 default_env 来源: {warnings:?}"
+        );
+        assert!(
+            !warnings[0].contains("--env stagging"),
+            "回退场景不得出现假 --env 文案: {warnings:?}"
+        );
+
+        // 对照：显式 --env 同样落空 → 仍用 --env 文案
+        let (_, warnings) = ConfigLoader::build_context(&config, Some("stagging"), &[], None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("--env stagging"),
+            "显式 --env 落空应保留 --env 文案: {warnings:?}"
+        );
+    }
+
     #[test]
     fn test_build_context_explicit_env_file_missing_warns() {
         // 走查缺口 #6b：显式指定的 env 文件不存在必须告警
@@ -971,5 +1145,42 @@ sensitive_keys = ["x_custom_secret"]
         let formatted = format_stderr_line(recs[0].severity, &recs[0].message);
         assert!(formatted.starts_with("[!] "));
         assert!(!formatted.contains("[!] [!]") && !formatted.contains("[WARN] [!]"));
+    }
+}
+
+/// Q13（M0-Pre C1-0b）：`[history] mode` 解析——`session_plaintext`（出厂默认）
+/// 记录明文（0600 本地私有），`redacted` 记录前就地脱敏（凭据/PII 不可逆打码）。
+/// 未知取值**显式报错**（防 KI-7 静默回退把"以为开了脱敏"变成假绿）。
+pub fn parse_history_mode(mode: Option<&str>) -> crate::Result<bool> {
+    match mode.map(str::trim) {
+        None => Ok(false),
+        Some("session_plaintext") => Ok(false),
+        Some("redacted") => Ok(true),
+        Some(other) => Err(crate::RupostError::ParseError(format!(
+            "无效的 [history] mode '{other}'（合法取值: session_plaintext|redacted）"
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod history_mode_tests {
+    use super::parse_history_mode;
+
+    /// Q13（M0-Pre C1-0b）决策表：默认明文；显式 redacted 开；未知值显式报错
+    /// （反假守护：未知值若静默回退 → 第三臂变红）。
+    #[test]
+    fn test_parse_history_mode_decision_table() {
+        assert!(
+            !parse_history_mode(None).unwrap(),
+            "缺省 = session_plaintext"
+        );
+        assert!(!parse_history_mode(Some("session_plaintext")).unwrap());
+        assert!(parse_history_mode(Some("redacted")).unwrap());
+        assert!(parse_history_mode(Some(" redacted ")).unwrap(), "容忍空白");
+        let err = parse_history_mode(Some("encrypted")).unwrap_err();
+        assert!(
+            err.to_string().contains("session_plaintext|redacted"),
+            "{err}"
+        );
     }
 }

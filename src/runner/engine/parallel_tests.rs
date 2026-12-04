@@ -134,3 +134,15 @@ async fn test_parallel_scheduler_deduplicates_duplicate_execution_order_without_
     assert_eq!(output.results.len(), 1);
     assert_eq!(output.results[0].0, f1);
 }
+
+#[test]
+fn test_effective_concurrency_clamps_zero_and_overflow() {
+    // N1：0 → 1（防御 Semaphore::new(0) 永久挂起的最后一条防线）
+    assert_eq!(effective_concurrency(0), 1);
+    // 正常值原样透传；恰好上限不截断
+    assert_eq!(effective_concurrency(1), 1);
+    assert_eq!(effective_concurrency(16), 16);
+    assert_eq!(effective_concurrency(MAX_CONCURRENCY), MAX_CONCURRENCY);
+    // 超上限截断到 256（07 §16 默认裁决）
+    assert_eq!(effective_concurrency(10_000), 256);
+}

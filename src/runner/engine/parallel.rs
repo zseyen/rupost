@@ -3,6 +3,7 @@
 //! 承载整个并行拓扑图的调度逻辑，负责任务间的依赖同步和并发限制。
 
 use crate::Result;
+use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::parser::ParsedFile;
 use crate::runner::executor::TestExecutor;
 use crate::runner::path::display_path;
@@ -54,6 +55,16 @@ impl WorkerExecutorConfig {
 
 fn is_non_empty_cookie_state(state: &serde_json::Value) -> bool {
     !matches!(state, serde_json::Value::Null) && !state.as_array().is_some_and(Vec::is_empty)
+}
+
+/// 并行 worker 并发上限（07 F0 C-F0-5 / N1：防止资源耗尽；CLI 侧 0 值已拒收，此处为
+/// TUI/Web 等其他入口的最后一道不变量）
+pub const MAX_CONCURRENCY: usize = 256;
+
+/// 归一化并发度：0 → 1（防御 `Semaphore::new(0)` 永久挂起），超过上限 → 截断到
+/// `MAX_CONCURRENCY`（07 §16 默认裁决 256）
+pub fn effective_concurrency(requested: usize) -> usize {
+    requested.clamp(1, MAX_CONCURRENCY)
 }
 
 /// 并行调度产出：结果集 + 已启动文件路径（按拓扑序，含被 fail_fast 中断的在途文件）+ 末位有效会话 Cookie 状态
@@ -109,7 +120,18 @@ impl<'a> ParallelScheduler<'a> {
     pub async fn run(self) -> Result<ParallelRunOutput> {
         let mut results = Vec::new();
         let mut join_set = JoinSet::new();
-        let semaphore = Arc::new(Semaphore::new(self.concurrency));
+        if self.concurrency > MAX_CONCURRENCY {
+            // 与 mock delay 截断告警同风格：静默截断会让用户误以为请求了更高并发
+            StderrWarningSink.emit(
+                WarningSeverity::Alert,
+                "parallel_runner",
+                &format!(
+                    "并发度 {} 超上限 {MAX_CONCURRENCY}，已截断",
+                    self.concurrency
+                ),
+            );
+        }
+        let semaphore = Arc::new(Semaphore::new(effective_concurrency(self.concurrency)));
         let has_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let started_files = Arc::new(std::sync::Mutex::new(HashSet::<PathBuf>::new()));
 

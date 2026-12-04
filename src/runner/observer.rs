@@ -65,6 +65,7 @@ mod tests {
             headers: HeaderMap::new(),
             body: None,
             timeout: None,
+            redacted_var_hints: Vec::new(),
         };
         let resp = Response::new(
             200,

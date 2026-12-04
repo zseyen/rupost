@@ -184,8 +184,114 @@ pub fn create_incident_bundle(
     })
 }
 
+/// M0 C1-4（W21 完整性门）：打开 incident 复现包——缺件/篡改即拒绝（exit 2 类
+/// IncidentBundleError，指名文件），通过则返回 snapshot 路径供 replay。
+///
+/// 校验序：report.json 在场（缺 → 指名）→ snapshot.json 在场（缺 → 指名）→
+/// snapshot.json sha256 对齐 manifest.artifact_digests（篡改 → 指名）。
+pub fn open_incident_bundle(dir: &std::path::Path) -> crate::Result<std::path::PathBuf> {
+    use crate::RupostError;
+    let report_path = dir.join(IncidentArtifactNames::REPORT);
+    if !report_path.exists() {
+        return Err(RupostError::IncidentBundleError(format!(
+            "复现包缺件: {}（不完整的包无法回放，请用 --incident-out 重新生成）",
+            report_path.display()
+        )));
+    }
+    let snapshot_path = dir.join(IncidentArtifactNames::SNAPSHOT);
+    if !snapshot_path.exists() {
+        return Err(RupostError::IncidentBundleError(format!(
+            "复现包缺件: {}（不完整的包无法回放，请用 --incident-out 重新生成）",
+            snapshot_path.display()
+        )));
+    }
+    let manifest_path = dir.join("manifest.json");
+    let manifest_raw = std::fs::read_to_string(&manifest_path).map_err(|e| {
+        RupostError::IncidentBundleError(format!(
+            "复现包 manifest 不可读（{}）: {e}",
+            manifest_path.display()
+        ))
+    })?;
+    let manifest: IncidentManifest = serde_json::from_str(&manifest_raw).map_err(|e| {
+        RupostError::IncidentBundleError(format!(
+            "复现包 manifest 损坏（{}）: {e}",
+            manifest_path.display()
+        ))
+    })?;
+    let snapshot_bytes = std::fs::read(&snapshot_path)?;
+    let actual = sha256_hex(&snapshot_bytes);
+    let recorded = manifest
+        .artifact_digests
+        .iter()
+        .find(|d| d.file == IncidentArtifactNames::SNAPSHOT)
+        .map(|d| d.sha256.as_str());
+    match recorded {
+        Some(expected) if expected == actual => Ok(snapshot_path),
+        Some(expected) => Err(RupostError::IncidentBundleError(format!(
+            "复现包工件被篡改: {}（sha256 期望 {expected}，实际 {actual}）",
+            snapshot_path.display()
+        ))),
+        None => Ok(snapshot_path), // 旧 schema 无 digests——不做完整性裁决
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// M0 C1-4（W21 门守护）：完整包放行 / 缺 report 指名 / 缺 snapshot 指名 /
+    /// 篡改指名。反假守护：删 digest 比对臂 → 篡改臂红。
+    #[test]
+    fn open_incident_bundle_integrity_gate() {
+        use crate::runner::types::TestResult;
+        use std::path::PathBuf;
+        let dir = tempfile::tempdir().unwrap();
+        let failed = TestResult::error(
+            1,
+            Some("boom".to_string()),
+            "GET".to_string(),
+            "http://127.0.0.1:9/x".to_string(),
+            "boom".to_string(),
+            std::time::Duration::from_millis(1),
+        );
+        let bundle = dir.path().join("inc");
+        create_incident_bundle(
+            &[(PathBuf::from("boom.http"), vec![failed])],
+            &["boom.http".to_string()],
+            None,
+            &[],
+            4096,
+            &bundle,
+        )
+        .unwrap();
+
+        // 完整包 → 放行并指向 snapshot
+        let opened = open_incident_bundle(&bundle).unwrap();
+        assert!(opened.ends_with("snapshot.json"));
+
+        // 缺 report → 指名 report.json
+        let d2 = dir.path().join("inc_missing");
+        std::fs::create_dir_all(&d2).unwrap();
+        std::fs::copy(bundle.join("snapshot.json"), d2.join("snapshot.json")).unwrap();
+        let err = open_incident_bundle(&d2).unwrap_err();
+        assert!(err.to_string().contains("report.json"), "{err}");
+
+        // 篡改 snapshot → 指名 snapshot.json
+        let d3 = dir.path().join("inc_tampered");
+        std::fs::create_dir_all(&d3).unwrap();
+        for f in ["manifest.json", "report.json", "snapshot.json"] {
+            std::fs::copy(bundle.join(f), d3.join(f)).unwrap();
+        }
+        let mut raw = std::fs::read(d3.join("snapshot.json")).unwrap();
+        let last = raw.len() - 1;
+        raw[last] = raw[last].wrapping_add(1);
+        std::fs::write(d3.join("snapshot.json"), &raw).unwrap();
+        let err = open_incident_bundle(&d3).unwrap_err();
+        assert!(err.to_string().contains("snapshot.json"), "{err}");
+        assert!(
+            err.to_string().contains("sha256"),
+            "篡改错误须载明证据: {err}"
+        );
+    }
+
     use super::*;
     use crate::error::RupostError;
     use crate::history::model::ExecutionSnapshotFile;

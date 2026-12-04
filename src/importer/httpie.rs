@@ -109,6 +109,7 @@ impl HttpieImporter {
             metadata: Default::default(),
             line_number: 1,
             base_path: None,
+            redacted_var_hints: Vec::new(),
         })
     }
 }

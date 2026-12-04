@@ -6,6 +6,44 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
+### Added（M0 日志取证 · C1-1…4）
+
+- **`[REDACTED]` 凭据回填与发送前拦截**（C1-4，W22）：快照记录敏感头的解析前模板（`redacted_var_hints`，如 `Bearer {{auth_token}}`）；`replay --var KEY=VALUE` 回填真实值（保留 `Bearer ` 前缀，大小写不敏感命中）；**缺回填发送前整批拦截 exit 2（0 外发，字面量 `[REDACTED]` 绝不出网）**；遗留无 hints 快照透传 + 一次性警示（不破坏旧包回放语义）。
+- **`test` / `replay` 日志取证接线**（C1-4）：`--log-source`（显式 URI 或 `[logs.sources.*]` 命名源）+ `--max-log-fetches`（抓取预算，缺省前 5 个失败条目，超出注记 `omitted log fetches`）+ `--allow-project-log-sources`/`--allow-project-plugins` 双门控；失败条目抓取经统一安全出口（ANSI 剥离→RedactionPolicy→mask_pii→40 行/4KiB 截断）注入 stdout 与 `FailureContext.log_excerpt`（AI 归因面）；replay 取证先行——不随回放匹配结果起落；`replay <目录>` 打开 incident 复现包，缺件/篡改（snapshot.json sha256 对 manifest 摘要）即 exit 2 指名文件（W21 完整性门）；`logs query --source <URI> --since 5m` 相对窗口形态。
+- **安全门控（本轮审计修复）**：`plugin://` 项目目录发现须 `--allow-project-plugins` 显式放行（恶意仓植入插件封堵，用户 `~/.rupost/plugins` 免门控）；命名源 `type` 字段规范拼写（`source_type` 兼容别名）。
+- **日志取证核心管道 `src/logs/`**（C1-1，02 §2.2 接口冻结 v1.0）：`LogQuery`（**无派生 `since_secs`**——执行时刻动态计算，F-12）/三态 `LogFetchStatus`/三模式 `LogMatchMode`/`LogFetchResult`/`LogSourceSpec`（`deny_unknown_fields`——明文 `token` 字段配置即拒）；多行归组（Docker/CRI 前缀剥离、栈帧续行、120 行上限）、两级过滤（级 1 精确关联 ID 命中则窗口噪声不混入；级 2 `[start-slack, end+slack]`+path/错误标记）、安全出口流水线（ANSI 剥离→RedactionPolicy→mask_pii→截断）；`[logs]` 配置（`~/.rupost/logs.toml` 优先于项目 rupost.toml，`time_window_slack_secs` 缺省 2、越界 0..=300 配置期拒绝）；`LogSourceError` → exit 2。
+- **Tier 1/2/3 日志源**（C1-2/C1-3）：`file://`（64KB 块逆向读、2MB 上限、lossy UTF-8、轮转补读、时区）；`http(s)://`（loki/es/custom 预设、`token_env` 仅 env 名、`wait_ms` 首查退避一次）；`docker://|compose://|k8s://`（纯 argv 冻结模板+目标白名单）；`cmd://`（跨平台占位符、无 shell、10s 超时+进程组组杀+2MB 截断）；`plugin://`（manifest 须显式 `capabilities=["log_source"]`——F-24，Stdio IPC 无派生字段，输出强制二次脱敏）。
+- **`rupost logs query` 子命令**（C1-4 切片 1）：显式 URI 或命名源查询，命中 exit 0 / 未命中 exit 1 / 配置或来源错误 exit 2；`--allow-project-log-sources` 门控与插件同型（仓库配置默认拒绝）。
+
+### Added（F1 断言短尾 · C-F1-1…3）
+
+- **`matches` 正则断言**（C-F1-1，KI-15 承诺兑现）：`body.x matches "^user-[0-9]+$"`——右值为正则模式，regex 线性时间引擎（无灾难性回溯，ReDoS 复杂度护栏天然成立）+ 模式长度上限 512 + 空模式拒绝（防「永远绿」假守护）。**非法/空/超长模式在套件解析期即拒绝（exit 2）**，不等运行期才红；`{{var}}` 模板占位运行期展开，展开后非法按断言失败呈现。`matches` 与 `contains` 同为独立词运算符（`body.matches_flag` 路径名不误切）。
+- **`not exists` / `!exists` 反向存在性断言**（C-F1-2）：字段在→红、缺失→绿，两种拼写等价。与 `!=` 的语义分界写死：`not exists` 是结构性判定（显式 `null` 算在场→红），`!= None` 是泛化空值判定（null 与缺失同视→绿）。
+- **断言短尾 CI 黑盒守护**（C-F1-3）：`tests_e2e/test_f1_assertions.py` 三态退出码契约（正向 0 / 反向控制组 1 / 非法正则 2）进 `e2e-pytest` CI job，靶场用 rupost 自身 `mock` 子命令自举；quickstart 与 `batch_and_workflow` 架构档案恢复正式语法示例（KI-15 勘误闭合）。
+
+### Changed（M0-Pre 安全底座 · C1-0a/C1-0b）
+
+- **报告管道策略感知升级**（C1-0a，S2/S3）：`@sensitive` / `@no-redact` 请求级标注与项目 `[export.redaction]` 自定义键全线生效于 JSON/JUnit/HTML 三格式报告出口与 stdout JSON；`url`/`error`/`warnings`/`diagnose_report.url` 升级为全量脱敏链（URL 凭据 → 内联键值 → PII）；`redact_url_audited` 遇模板/非标准 URL 解析失败不再原样返回明文（降级键值掩码，S4）；快照敏感 Header 含非 UTF-8 字节强制 `[REDACTED]`（S5）；`JsonTestReport` 新增 `masking` 标识（`builtin`/`custom:<n>`/`snapshot`，旧消费方按未知键忽略即可）。
+- **`--var-state` 默认不落盘 CLI `--var`**（C1-0b，B1/KI-14 行为变更）：CLI 注入键值默认排除（防密钥面随文件漂移），**按值**过滤——运行期 `@capture` 覆盖出的新值照常持久化；需旧行为请显式加 `--var-state-include-cli`。
+- **非 TTY 环境默认不执行 `--on-failure`**（C1-0b，B4 行为变更）：CI/Agent/管道下外部命令默认跳过并给出 stderr 提示，确认脚本可信请加 `--allow-exec`；交互终端行为不变。
+- **失败钩子子进程环境白名单**（C1-0b，G13 行为变更）：钩子脚本不再继承父进程完整环境（防 `RUPOST_AI_API_KEY`/云凭证外泄），仅保留系统 allowlist（PATH/HOME 等）+ `RUPOST_*`（除 AI 密钥）+ `RUPOST_FAILED_*` 锚点——依赖自定义环境变量的钩子请改为在命令内显式取值（如 `printenv` 前置于自身脚本）或经包装脚本注入。
+- **`[history] mode` 配置**（C1-0b，Q13）：`session_plaintext`（出厂默认，0600 本地私有）| `redacted`（落盘前对凭据/PII 不可逆打码）；未知取值显式报错（防静默假绿）；git 仓库 `.gitignore` 未声明 `.rupost/` 时一次性安全提示。
+- **AI 出网二次脱敏**（C1-0b，G14）：`--explain`/AI 归因出网前对全上下文再兜底一轮 inline-secrets + PII 擦除（独立防线，任一上游环节漂移也不外泄）。
+
+### Fixed（v0.5.2 候选 · 外部审计 Wave A / F0 补丁批）
+
+- **mock 变体级弱网延迟 `@mock-delay`**（KI-19）：文档承诺的延迟模拟能力此前完全没有实现入口；现变体头部区支持 `@mock-delay: <毫秒>`（亦兼容 `@mock-delay 2000` 与 `//` / `#` 注释前缀形态），命中变体后服务端真实等待再返回。上限 60000ms 超限截断并告警；非法取值（`@mock-delay: abc`）启动/重载即报错拒绝，绝不静默无延迟。实测：2000ms → 2.0025s，未配置 → 毫秒级。守护：解析三形态/非法 deny/编译穿透与截断/matcher 透传/真实 HTTP 120ms elapsed 六层测试；`doc/guides/mock_server.md` 与架构档案同步为真实语法（替换从未实现的 `@mock-variant` JSON 虚构写法）。
+- **`# @name:Fourth`（冒号无空格）解析**（KI-21）：KI-1c 残余缺口——冒号紧贴名字时整行落入未知指令静默无名（`--only @Fourth` / `export -n Fourth` 全部落空）；现 `:` 与 `=` 同为无空格分隔符回退。实测 `export curl -n Fourth` 命中。
+- **空 `@name` 报真实行号**（KI-22）：空名语法错误行号此前恒为 0；现 `parse_metadata_at` 为主线穿入真实行号，报错如 `Invalid metadata at line 1`。
+- **`default_env` 回退告警写明来源**（KI-23）：环境两层落空告警此前一律写 `--env <name>`，把配置回退误写成用户传参；现区分来源——回退场景报 `default_env <name>（来自 rupost.toml）…可显式传 --env 覆盖`，显式 `--env` 文案不变。
+- **`--explain` 路径缺失归因**（KI-20）：断言引用的响应路径不存在（actual=None）时，归因文本从此前零信息量的「期望 None，实际 None」改为指名断言、提示 Schema Drift/字段层级写错并引导对照响应片段兄弟字段。
+- **`--concurrency 0` 拒收**（N1，高危挂死）：并行模式下 `--concurrency 0` 使 `Semaphore(0)` 永久挂起；现 CLI 语法错误 exit 2 快速返回，并行执行器内单点 `effective_concurrency` 兜底钳制（0→1、上限 256，覆盖 TUI/Web 入口）。守护：挂死先实证（8s 仍存活）后修复 + 子进程 e2e 断言 15s 内返回。
+- **`import curl` 垃圾输入拒绝**（N7 前半）：裸词兜底此前把任意非旗标 token 当 URL（`notcurl` → rc=0 产出垃圾 `.http`）；现仅容忍真 URL 形态（`scheme://` 或 `host:port`），其余 exit 2 指名示例。合法裸 URL 与显式 curl 前缀不受影响。
+- **`ai triage` 非法 `--format` 拒绝**（N7 后半）：`--format yaml` 等未知值此前静默回退 markdown（rc=0）；现白名单 `markdown|json`（大小写不敏感），未知值 exit 2，`report` 与 `snapshot` 两条路径同源校验。
+- **单测隔离外部 `RUPOST_HISTORY_DIR`**（KI-24）：workspace 沙箱回退断言此前吃外部环境变量（设了必红，外部回归实证 `left /tmp/x/logs`）；现测试期间移除注入、退出恢复原值，持进程级锁防并行竞态（edition 2024 unsafe 契约）。
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

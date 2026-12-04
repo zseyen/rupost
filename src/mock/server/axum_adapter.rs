@@ -276,6 +276,11 @@ async fn handle_mock_request(State(state): State<MockServerState>, req: Request)
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
 
+        // KI-19：弱网模拟——命中变体的延迟在流量事件与响应返回前注入（编译期已截断到上限）
+        if mock_resp.delay_ms > 0 {
+            sleep(Duration::from_millis(mock_resp.delay_ms)).await;
+        }
+
         emit_traffic_event(
             &state,
             &mock_req.method,
@@ -418,6 +423,7 @@ mod tests {
                 status: 200,
                 headers: HashMap::new(),
                 response_body: "hi".to_string(),
+                delay_ms: 0,
             }],
         );
 
@@ -460,6 +466,58 @@ mod tests {
         let ev2 = rx.recv().await.expect("second event");
         assert_eq!(ev2.status, 404);
         assert!(ev2.matched_pattern.is_none());
+
+        let _ = shutdown_tx.send(());
+        let _ = handle.await;
+    }
+
+    #[tokio::test]
+    async fn test_serve_applies_variant_delay_ms() {
+        // KI-19：命中带 @mock-delay 的变体时，真实响应必须被延迟注入（弱网模拟）
+        let mut matcher = TrieRouteMatcher::new();
+        matcher.add_route(
+            "GET",
+            "/api/slow",
+            vec![MockVariant {
+                condition: None,
+                status: 200,
+                headers: HashMap::new(),
+                response_body: "slow".to_string(),
+                delay_ms: 120,
+            }],
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+
+        let handle = tokio::spawn(async move {
+            let _ = serve_matcher_with_events(
+                listener,
+                Arc::new(matcher),
+                false,
+                async move {
+                    let _ = shutdown_rx.await;
+                },
+                None,
+            )
+            .await;
+        });
+
+        let client = Client::new();
+        let started = std::time::Instant::now();
+        let resp = client
+            .get(format!("http://127.0.0.1:{port}/api/slow"))
+            .send()
+            .await
+            .unwrap();
+        let elapsed = started.elapsed();
+
+        assert_eq!(resp.status(), 200);
+        assert!(
+            elapsed >= Duration::from_millis(120),
+            "expected variant delay to be applied, elapsed={elapsed:?}"
+        );
 
         let _ = shutdown_tx.send(());
         let _ = handle.await;

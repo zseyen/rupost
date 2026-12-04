@@ -4,7 +4,7 @@
 //! 供 Markdown 与纯 HTTP 解析器 100% 复用，彻底消除解析逻辑重复并打通双角色支持。
 
 use crate::parser::parse_http_header;
-use crate::parser::types::ParsedMockVariant;
+use crate::parser::types::{ParseError, ParseResult, ParsedMockVariant};
 
 #[derive(Debug, PartialEq, Eq)]
 enum ParseState {
@@ -71,13 +71,17 @@ impl MockVariantParser {
     }
 
     /// 解析切分出的 Mock 变体内容
-    pub fn parse_mock_variants_part(variants_content: &str) -> Vec<ParsedMockVariant> {
+    ///
+    /// 变体头部区支持 `@mock-delay` 指令（毫秒）：`@mock-delay:2000` / `@mock-delay 30` /
+    /// 注释前缀形态（`#` / `//`）。非法取值直接 deny（ParseError），防止静默无延迟（KI-19）。
+    pub fn parse_mock_variants_part(variants_content: &str) -> ParseResult<Vec<ParsedMockVariant>> {
         let mut variants = Vec::new();
         let mut current_variant: Option<ParsedMockVariant> = None;
         let mut current_body_lines: Vec<&str> = Vec::new();
         let mut state = ParseState::VariantHeaders;
 
-        for line in variants_content.lines() {
+        for (idx, line) in variants_content.lines().enumerate() {
+            let line_no = idx + 1;
             let trimmed = line.trim();
             let directive = if let Some(s) = trimmed.strip_prefix("//") {
                 s.trim()
@@ -109,6 +113,7 @@ impl MockVariantParser {
                         status: 200,
                         headers: Vec::new(),
                         body: None,
+                        delay_ms: None,
                     });
                 } else {
                     current_variant = Some(ParsedMockVariant {
@@ -116,6 +121,7 @@ impl MockVariantParser {
                         status: 200,
                         headers: Vec::new(),
                         body: None,
+                        delay_ms: None,
                     });
                 }
                 state = ParseState::VariantHeaders;
@@ -133,6 +139,23 @@ impl MockVariantParser {
                             && let Some(var) = current_variant.as_mut()
                         {
                             var.status = code;
+                        }
+                    } else if let Some(rest) = directive.strip_prefix("@mock-delay") {
+                        let value_text = rest.trim_start_matches([':', '=', ' ']).trim();
+                        match value_text.parse::<u64>() {
+                            Ok(ms) => {
+                                if let Some(var) = current_variant.as_mut() {
+                                    var.delay_ms = Some(ms);
+                                }
+                            }
+                            Err(_) => {
+                                return Err(ParseError::InvalidFormat {
+                                    line: line_no,
+                                    message: format!(
+                                        "Invalid @mock-delay value '{value_text}' (expected integer milliseconds, e.g. `@mock-delay: 2000`); note: line number is relative to the variant section"
+                                    ),
+                                });
+                            }
                         }
                     } else if let Some((k, v)) = parse_http_header(trimmed)
                         && let Some(var) = current_variant.as_mut()
@@ -156,7 +179,7 @@ impl MockVariantParser {
             variants.push(var);
         }
 
-        variants
+        Ok(variants)
     }
 }
 
@@ -186,7 +209,7 @@ Content-Type: application/json
         assert!(req_part.contains("GET /api/v1/user"));
         assert!(!req_part.contains("@mock-when"));
 
-        let variants = MockVariantParser::parse_mock_variants_part(&var_part);
+        let variants = MockVariantParser::parse_mock_variants_part(&var_part).unwrap();
         assert_eq!(variants.len(), 2);
         assert_eq!(variants[0].status, 200);
         assert_eq!(
@@ -195,6 +218,47 @@ Content-Type: application/json
         );
         assert_eq!(variants[1].status, 403);
         assert!(variants[1].condition_expr.is_none());
+    }
+
+    #[test]
+    fn test_parse_mock_delay_directive_forms() {
+        // KI-19：变体头部区支持 @mock-delay（冒号/空格/注释前缀三形态，单位毫秒）
+        let block = r#"GET /api/paid
+@mock-when query.tier == vip
+HTTP/1.1 200 OK
+@mock-delay:2000
+Content-Type: application/json
+
+{"ok": true}
+
+@mock-default
+// @mock-delay 30
+HTTP/1.1 200 OK
+"#;
+
+        let (_, var_part) = MockVariantParser::split_mock_variants(block).unwrap();
+        let variants = MockVariantParser::parse_mock_variants_part(&var_part).unwrap();
+        assert_eq!(variants.len(), 2);
+        assert_eq!(variants[0].delay_ms, Some(2000));
+        assert_eq!(variants[1].delay_ms, Some(30));
+    }
+
+    #[test]
+    fn test_mock_delay_invalid_value_is_denied() {
+        // 非法延迟值必须 deny（防静默无延迟 = KI-19 的「文档说了但没做真」复发）
+        let var_part = "@mock-default\n@mock-delay: abc\nHTTP/1.1 200 OK\n";
+        let err = MockVariantParser::parse_mock_variants_part(var_part).unwrap_err();
+        assert!(err.to_string().contains("@mock-delay"), "{err}");
+    }
+
+    /// N7 管线穿透锁定（对抗审查补）：deny 必须沿真实解析管线
+    /// `HttpFileParser::parse_content → parse_request_block → parse_mock_variants_part`
+    /// 传播为 Err——防未来调用点改吞错误后单测仍绿。
+    #[test]
+    fn test_mock_delay_deny_propagates_through_http_file_parse() {
+        let content = "GET http://x.dev/a\n\n@mock-default\n@mock-delay: abc\nHTTP/1.1 200 OK\n";
+        let err = crate::parser::HttpFileParser::parse_content(content).unwrap_err();
+        assert!(err.to_string().contains("@mock-delay"), "{err}");
     }
 
     #[test]
@@ -228,7 +292,7 @@ Content-Type: application/json
 
         // 真实变体区（按约定以空行与正文分隔）仍被正确识别
         assert!(var_part.starts_with("@mock-when header.X-Role == admin"));
-        let variants = MockVariantParser::parse_mock_variants_part(&var_part);
+        let variants = MockVariantParser::parse_mock_variants_part(&var_part).unwrap();
         assert_eq!(variants.len(), 1);
         assert_eq!(
             variants[0].condition_expr.as_deref(),

@@ -75,6 +75,7 @@ fn test_save_batch_snapshot_excludes_teardown_results() {
         headers: reqwest::header::HeaderMap::new(),
         body: None,
         timeout: None,
+        redacted_var_hints: Vec::new(),
     });
 
     let mut teardown = TestResult::success(
@@ -183,6 +184,7 @@ fn test_save_batch_snapshot_roundtrip_fields() {
         url: "http://example.com/test".to_string(),
         headers: headers.clone(),
         body: Some("{\"key\":\"value\"}".to_string()),
+        redacted_var_hints: Vec::new(),
     };
 
     let response = Response::new(
@@ -371,6 +373,7 @@ fn test_mask_snapshot_entry_preserves_and_masks_multi_value_set_cookie_headers()
             headers: req_headers,
             body: None,
             timeout: None,
+            redacted_var_hints: Vec::new(),
         },
         ResponseSnapshot {
             status: 200,
@@ -559,6 +562,7 @@ fn test_redaction_contract_headers_query_body_and_ai_parity() {
             headers: req_headers,
             body: Some(req_body.to_string()),
             timeout: None,
+            redacted_var_hints: Vec::new(),
         },
         ResponseSnapshot {
             status: 200,
@@ -704,6 +708,7 @@ fn test_redaction_contract_headers_query_body_and_ai_parity() {
             ],
             body: Some(req_body.to_string()),
             timeout_ms: None,
+            redacted_var_hints: Vec::new(),
         },
         response: Some(SnapshotResponse {
             status: 200,
@@ -1051,6 +1056,7 @@ async fn test_mask_secret_value_hits_custom_headers() {
         },
         body: None,
         timeout: None,
+        redacted_var_hints: Vec::new(),
     });
     let batch = vec![(PathBuf::from("t.http"), vec![result])];
     // 只传按值掩码（mask_secrets=false）→ 独立生效

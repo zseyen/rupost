@@ -6,25 +6,33 @@ use std::time::Duration;
 
 /// 主解析函数（统一入口）
 pub fn parse_metadata(line: &str) -> ParseResult<Option<Metadata>> {
+    parse_metadata_at(line, 0)
+}
+
+/// 带真实行号的解析入口（KI-22：空名等元数据错误必须报真实行号而非 0）
+pub fn parse_metadata_at(line: &str, line_no: usize) -> ParseResult<Option<Metadata>> {
     let line = line.trim();
     if !line.starts_with('@') {
         return Ok(None);
     }
 
     // 分割指令和内容：@directive content
-    // KI-1/KI-1c 容错归一：无空格时再按 '=' 切（`# @name=Third`），指令尾部 ':'
-    // 剥掉（`# @name: Other`）——两者此前整段落入未知指令被静默丢弃（name: null）。
+    // KI-1/KI-1c 容错归一：无空格时再按 '=' / ':' 切（`# @name=Third` / `# @name:Fourth`），
+    // 指令尾部 ':' 剥掉（`# @name: Other`）——三者此前整段落入未知指令被静默丢弃（name: null）。
     let (directive, content) = match line.split_once(|c: char| c.is_whitespace()) {
         Some((d, c)) => (d, c.trim()),
         None => match line.split_once('=') {
             Some((d, c)) => (d, c.trim()),
-            None => (line, ""),
+            None => match line.split_once(':') {
+                Some((d, c)) => (d, c.trim()),
+                None => (line, ""),
+            },
         },
     };
     let directive = directive.trim_end_matches(':');
 
     match directive {
-        "@name" => parse_name(content).map(Some),
+        "@name" => parse_name(content, line_no).map(Some),
         "@skip" => parse_skip(content).map(Some),
         "@timeout" => parse_timeout(content).map(Some),
         "@assert" => parse_assert(content).map(Some),
@@ -265,14 +273,14 @@ fn parse_diagnose(content: &str) -> ParseResult<Metadata> {
     Ok(Metadata::Diagnose(value))
 }
 
-fn parse_name(content: &str) -> ParseResult<Metadata> {
+fn parse_name(content: &str, line_no: usize) -> ParseResult<Metadata> {
     // KI-1：`# @name = GetUser` / `# @name: Other` 的 `=` / `:` 是分隔符而非名字的
     // 一部分（README/quickstart 示例写法），剥掉后取名字；非法写法不再静默成
     // 空名字导致 `--only @X` / `export -n X` 全部落空。
     let name = content.trim_start_matches(['=', ':']).trim();
     if name.is_empty() {
         return Err(ParseError::InvalidMetadata {
-            line: 0,
+            line: line_no, // KI-22：报真实行号
             message: "Invalid @name syntax. Name cannot be empty (example: `# @name Login`)"
                 .to_string(),
         });
@@ -295,6 +303,15 @@ fn parse_timeout(content: &str) -> ParseResult<Metadata> {
 }
 
 fn parse_assert(content: &str) -> ParseResult<Metadata> {
+    // C-F1-1（KI-15/F1）：`matches` 静态正则模式解析期严检——非法正则/空/超长
+    // 模式属配置错误（suite 加载即报错 → exit 2），不等运行期才红。`{{var}}`
+    // 模板运行期才展开，此处跳过（展开后非法由求值期捕获为断言失败）。
+    if let Err(e) = crate::assertion::validate_matches_pattern(content) {
+        return Err(ParseError::InvalidMetadata {
+            line: 0,
+            message: e.to_string(),
+        });
+    }
     Ok(Metadata::Assert(content.to_string()))
 }
 
@@ -489,6 +506,20 @@ mod tests {
         assert!(parse_metadata("@name :").is_err());
     }
 
+    /// KI-21：`# @name:Fourth`（冒号无空格）此前整行落入未知指令被静默丢弃。
+    #[test]
+    fn test_parse_name_colon_no_space_form() {
+        let result = parse_metadata("@name:Fourth").unwrap().unwrap();
+        assert!(matches!(result, Metadata::Name(ref s) if s == "Fourth"));
+    }
+
+    /// KI-22：空名报错必须携带真实行号，而非硬编码 0。
+    #[test]
+    fn test_parse_empty_name_reports_real_line() {
+        let err = parse_metadata_at("@name =", 7).unwrap_err();
+        assert!(err.to_string().contains("line 7"), "{err}");
+    }
+
     #[test]
     fn test_parse_skip() {
         let result = parse_metadata("@skip").unwrap().unwrap();
@@ -516,6 +547,30 @@ mod tests {
     fn test_parse_assert() {
         let result = parse_metadata("@assert status == 200").unwrap().unwrap();
         assert!(matches!(result, Metadata::Assert(ref s) if s == "status == 200"));
+    }
+
+    /// C-F1-1（KI-15/F1）：`matches` 静态非法正则在 @assert 解析期即拒绝
+    /// （ParseError::InvalidMetadata → RupostError::ParseError → exit 2），
+    /// 合法正则照常通过。（反假守护：删 parse_assert 内的校验调用 → 两臂
+    /// 确定性变红——非法臂变 Ok，契约测试锁定黑盒 rc=2 行为。）
+    #[test]
+    fn test_parse_assert_matches_regex_validated_at_parse_time() {
+        // 非法正则 → 解析错误
+        let err = parse_metadata(r#"@assert body.name matches "^user-[unclosed""#).unwrap_err();
+        assert!(
+            err.to_string().contains("Invalid regex"),
+            "expected invalid-regex parse error, got: {err}"
+        );
+        // 合法正则 → 照常存储
+        let result = parse_metadata(r#"@assert body.name matches "^user-[0-9]+$""#)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Metadata::Assert(_)));
+        // {{var}} 模板占位 → 运行期才展开，解析期放行
+        let result = parse_metadata(r#"@assert body.name matches "{{pattern}}""#)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Metadata::Assert(_)));
     }
 
     #[test]

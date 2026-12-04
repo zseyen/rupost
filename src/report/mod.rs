@@ -88,6 +88,17 @@ pub fn write_report_files(
     report_file: Option<&str>,
     environment: Option<&str>,
 ) -> crate::Result<Option<ReportWriteOutcome>> {
+    write_report_files_with_secrets(batch_results, report, report_file, environment, &[])
+}
+
+/// M0-Pre (C1-0a)：带显式密钥值清单的报告落盘（`--mask-secret-value` 全出口同源）
+pub fn write_report_files_with_secrets(
+    batch_results: &[(std::path::PathBuf, Vec<crate::runner::types::TestResult>)],
+    report: &str,
+    report_file: Option<&str>,
+    environment: Option<&str>,
+    secret_values: &[String],
+) -> crate::Result<Option<ReportWriteOutcome>> {
     let (path, format) = match report_file {
         Some(p) => (
             std::path::PathBuf::from(p),
@@ -112,6 +123,9 @@ pub fn write_report_files(
     };
 
     let overwritten = path.exists();
+    // M0-Pre (C1-0a)：全部文件报告出口（html/json/junit）同源走项目策略 +
+    // 显式 `--mask-secret-value` 清单（junit/html 详见 07 §7 Wave B2 同级脱敏）
+    let policy = crate::variable::ConfigLoader::find_and_load_redaction_policy();
     match format {
         ReportFileFormat::Html => {
             let html = generate_html_report(batch_results, None, environment)?;
@@ -119,10 +133,10 @@ pub fn write_report_files(
         }
         ReportFileFormat::Json => {
             let mut file = std::fs::File::create(&path)?;
-            json::report_json(batch_results, &mut file)?;
+            json::report_json_with_policy(batch_results, secret_values, &policy, &mut file)?;
         }
         ReportFileFormat::Junit => {
-            let json_reports = json::build_json_reports(batch_results);
+            let json_reports = json::build_json_reports_full(batch_results, secret_values, &policy);
             let suites = junit::JUnitTestSuites::from_json_file_reports(&json_reports);
             let xml_content = suites.to_xml_string()?;
             std::fs::write(&path, xml_content)?;

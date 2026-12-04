@@ -3,6 +3,9 @@
 //! 锁定契约：失败请求触发钩子并注入 `RUPOST_FAILED_URL/STATUS/TRACE_ID` 锚点、
 //! 无 trace 头时空串 + warnings 可见、钩子超时/非零退出不影响测试退出码、
 //! 成功请求零触发；JSON 报告模式下钩子仍触发且警告进入报告。
+//!
+//! B4（M0-Pre C1-0b）：非 TTY 进程默认不执行钩子，本文件全部用例显式
+//! `--allow-exec` 显式放行（测试进程 stdout 被捕获恒为非 TTY）。
 
 #![cfg(unix)]
 
@@ -71,7 +74,10 @@ async fn test_hook_receives_trace_anchor_env_vars() {
         out_path.display()
     );
 
-    let out = run(dir.path(), &["t", &case, "--on-failure", &hook]);
+    let out = run(
+        dir.path(),
+        &["t", &case, "--allow-exec", "--on-failure", &hook],
+    );
 
     // 测试本身失败（401），退出码由测试决定
     assert_eq!(out.status.code(), Some(1));
@@ -97,7 +103,10 @@ async fn test_hook_without_trace_headers_warns_and_passes_empty_env() {
         out_path.display()
     );
 
-    let out = run(dir.path(), &["t", &case, "--on-failure", &hook]);
+    let out = run(
+        dir.path(),
+        &["t", &case, "--allow-exec", "--on-failure", &hook],
+    );
 
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(fs::read_to_string(&out_path).unwrap(), "trace=[]");
@@ -121,6 +130,7 @@ async fn test_hook_failure_does_not_affect_exit_code_or_summary() {
         &[
             "t",
             &case,
+            "--allow-exec",
             "--on-failure",
             "echo hook-side-effect >&2; exit 9",
         ],
@@ -138,7 +148,8 @@ async fn test_hook_failure_does_not_affect_exit_code_or_summary() {
     assert!(stdout.contains("check"), "batch summary missing: {stdout}");
 }
 
-/// 零噪音：请求成功时钩子不触发
+/// 零噪音：请求成功时钩子不触发（`--allow-exec` 放行门禁——不触发的原因
+/// 必须是成功路径本身，而非 B4 非 TTY 门，否则本用例退化为假守护）
 #[cfg(unix)]
 #[tokio::test]
 async fn test_hook_not_fired_on_success() {
@@ -147,7 +158,10 @@ async fn test_hook_not_fired_on_success() {
     let out_path = dir.path().join("should-not-exist.txt");
     let hook = format!("touch {}", out_path.display());
 
-    let out = run(dir.path(), &["t", &case, "--on-failure", &hook]);
+    let out = run(
+        dir.path(),
+        &["t", &case, "--allow-exec", "--on-failure", &hook],
+    );
 
     assert_eq!(out.status.code(), Some(0));
     assert!(!out_path.exists(), "hook must not fire on success");
@@ -168,6 +182,7 @@ async fn test_hook_fires_in_json_mode_and_warning_lands_in_report() {
         &[
             "t",
             &case,
+            "--allow-exec",
             "--report",
             "json",
             "--report-file",
@@ -199,6 +214,7 @@ async fn test_hook_output_never_pollutes_json_stdout() {
         &[
             "t",
             &case,
+            "--allow-exec",
             "--report",
             "json",
             "--on-failure",

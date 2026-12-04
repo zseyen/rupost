@@ -10,11 +10,11 @@
 * **项目定位**: 基于文档（`.http` 与 `.md`）驱动的极简高性能 API 测试、回归与排障引擎。
 * **分支与代码基线**:
   * **主干分支**: `main` @ `c50dbf1e`（**已推送 origin**，2026-11-30）；tag `v0.5.0` 已推送，[Release 页](https://github.com/zseyen/rupost/releases/tag/v0.5.0) 五平台产物在架（sidecar 待补，见下）；当前发版分支 `release/v0.5.1`（版本 `0.5.1`）待合入 `main`。
-  * **质量基线**: `cargo test --workspace` **1397 测试 0 失败**（84 套件；strict 矩阵 + KI 批修守护）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + `Other` 变体棘轮（59）；Windows CI 全绿（`display_posix` 归一修复后首绿）。
+  * **质量基线**: `cargo test --workspace` **1492 测试 0 失败**（86 套件；M0 日志取证 C1-1…4 含 W22 回填/拦截 + F1 断言 + KI 批修守护）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + 依赖边登记簿（runner→logs 等）+ `Other` 变体棘轮（59）；Windows CI 全绿（`display_posix` 归一修复后首绿）。
   * **最新交付（2026-12-02 v0.5.1 外部实测问题批修与第三批文档治理）**: 外部用户 18 项问题清单（KI-1~KI-18）全量修复——安装链 `fetch()` 补拼 Release 基地址（P0）、`@name` 解析归一四形态、`rupost.toml` `default_env` 全线生效、内联 `--debug` 瀑布/失败响应体可见性、退出码契约补全（空扫描 exit 2 / 枚举校验 / 未命中非 0）、`generate`/`history export` 覆盖保护（`--force`）、UA 版本化、Broken pipe 静默退出；决策结论沉淀入 [executed_plans_digest §10](doc/architecture/executed_plans_digest.md)，实战教训固化至 [development_standards §14](doc/dev/development_standards.md)，明细见 [progress_summary](doc/plans/progress_summary.md) 与 CHANGELOG `[0.5.1]`。（2026-11-30 发布批遗留清单见 [release-followup](doc/plans/2026-11-30-release-followup.md)）
   * **下一步工作入口**: ①**[release-followup 清单](doc/plans/2026-11-30-release-followup.md)**——五项待写权限收尾（补 v0.5.0 sidecar → 在线正向冒烟 → nightly 首跑），完成后安装路径闭环；②架构登记簿 [architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md) 三态台账（**巡检已季度化**，C2 两项安全裁决必答 + 棘轮白名单重审）；③[future_backlog.md](doc/plans/future_backlog.md)（G 节档位以 wedge 方案 §3 为准，I 节承载第三批回收项）；④**反悔条款时钟已启动**（发布日 2026-11-30，~2027-02-28 复核 wedge 叙事）——期间核心进入"等信号"状态，治理工件冻结。
 * **质量保障金字塔**:
-  * **全量回归**: `cargo test --workspace` **1397 测试 0 失败**（2026-12-02 门禁；84 套件，含 25+ 安全守护与契约/KI 守护用例）。
+  * **全量回归**: `cargo test --workspace` **1492 测试 0 失败**（2026-12-04 门禁；86 套件，含 M0 日志取证 + 25+ 安全守护与契约/KI 守护用例）。
   * **集成冒烟测试**: `tests/verify_features.sh` 15 步核心特性全通过（含插件体系 Stdio IPC 冒烟）。
   * **真实端到端回归**: `examples/run_all.sh` 19 套真实复杂场景（变量级联、SSE 流式、WebSocket 握手、插件管线、复现包）全绿（唯一 TLS 探针，发版前必跑）。
   * **Web 前端单元测试**: `tests/web/app_test.mjs` 基于原生 `node --test` + Micro-DOM 打桩（零 npm 依赖）全绿。

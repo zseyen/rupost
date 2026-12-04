@@ -106,6 +106,7 @@ fn adapt_entry_to_json_report(e: &ExecutionSnapshotEntry) -> JsonTestReport {
         warnings,
         diagnose_report: None,
         response_body_snippet,
+        masking: Some("snapshot".to_string()),
     }
 }
 
@@ -154,6 +155,7 @@ mod tests {
                     headers: vec![],
                     body: None,
                     timeout_ms: None,
+                    redacted_var_hints: Vec::new(),
                 },
                 response: None,
                 error: Some(ExecutionErrorDetail {
@@ -218,6 +220,7 @@ mod tests {
                     headers: vec![],
                     body: None,
                     timeout_ms: None,
+                    redacted_var_hints: Vec::new(),
                 },
                 response: Some(SnapshotResponse {
                     status: 504,

@@ -19,6 +19,8 @@ pub struct MockResponse {
     pub headers: HashMap<String, String>,
     pub body: String,
     pub matched_pattern: Option<String>,
+    /// 命中变体的响应延迟（毫秒），0 = 不延迟（KI-19）
+    pub delay_ms: u64,
 }
 
 pub trait MockMatcher: Send + Sync {
@@ -129,6 +131,7 @@ impl MockMatcher for TrieRouteMatcher {
                     headers: resolved_headers,
                     body: resolved_body,
                     matched_pattern: Some(pattern),
+                    delay_ms: variant.delay_ms,
                 });
             }
         }
@@ -155,6 +158,33 @@ mod tests {
     use crate::mock::variant::{CompareOp, ConditionSource, VariantCondition};
 
     #[test]
+    fn test_match_response_carries_delay_ms() {
+        // KI-19：命中变体的延迟必须穿透到 MockResponse，供服务端注入 sleep
+        let mut matcher = TrieRouteMatcher::new();
+        matcher.add_route(
+            "GET",
+            "/api/slow",
+            vec![MockVariant {
+                condition: None,
+                status: 200,
+                headers: HashMap::new(),
+                response_body: "slow".to_string(),
+                delay_ms: 2_500,
+            }],
+        );
+        let resp = matcher
+            .match_request(&MockRequest {
+                method: "GET".to_string(),
+                path: "/api/slow".to_string(),
+                headers: HashMap::new(),
+                query: HashMap::new(),
+                body: String::new(),
+            })
+            .unwrap();
+        assert_eq!(resp.delay_ms, 2_500);
+    }
+
+    #[test]
     fn test_add_route_merges_variants_and_keeps_default_last() {
         let mut matcher = TrieRouteMatcher::new();
         matcher.add_route(
@@ -165,6 +195,7 @@ mod tests {
                 status: 404,
                 headers: HashMap::new(),
                 response_body: "default".to_string(),
+                delay_ms: 0,
             }],
         );
         matcher.add_route(
@@ -180,6 +211,7 @@ mod tests {
                 status: 200,
                 headers: HashMap::new(),
                 response_body: "admin:{{id}}".to_string(),
+                delay_ms: 0,
             }],
         );
 

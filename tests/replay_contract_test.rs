@@ -105,6 +105,7 @@ async fn test_replay_masked_snapshot_warns_data_incomplete() {
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
+                redacted_var_hints: Vec::new(),
             },
             response: Some(SnapshotResponse {
                 status: 200,
@@ -170,6 +171,7 @@ async fn test_replay_truncated_entry_skips_body_diff() {
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
+                redacted_var_hints: Vec::new(),
             },
             response: Some(SnapshotResponse {
                 status: 200,

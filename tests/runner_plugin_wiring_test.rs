@@ -668,12 +668,17 @@ async fn test_suite_notices_carry_skip_marked_and_failed_teardown() {
 
 // #13 尾巴（批E）：--var-state 持久化提示走 SuiteNotice 结构化出口（自裸 eprintln 迁移，
 // 与批A teardown 通知同型——TUI/Web 可从 outcome.notices 消费）。
+// B1（M0-Pre C1-0b）双侧契约：
+// ① 零运行期捕获 → 结构化跳过提示，不落盘空状态文件（旧行为写 {} 无意义噪音）；
+// ② 有 @capture 捕获 → 「已持久化」提示 + 文件真实落盘。
 #[tokio::test]
 async fn test_suite_notice_carries_var_state_persistence() {
     let dir = tempfile::tempdir().unwrap();
+
+    // ① 零捕获 → 跳过提示 + 零文件
     let doc = dir.path().join("s.http");
     std::fs::write(&doc, "### a\nGET http://127.0.0.1:9/x\n").unwrap();
-    let state_path = dir.path().join("state.toml");
+    let state_path = dir.path().join("state.json");
 
     let outcome = run_test_suite(TestSuiteOptions {
         paths: vec![doc.to_string_lossy().to_string()],
@@ -686,11 +691,48 @@ async fn test_suite_notice_carries_var_state_persistence() {
     assert!(
         outcome.notices.iter().any(|n| matches!(
             n,
-            SuiteNotice::Stderr(m) if m.contains("捕获变量已持久化")
+            SuiteNotice::Stderr(m) if m.contains("无运行期捕获变量可持久化")
         )),
-        "var_state 持久化提示必须进 notices, 实际 notices={:?}",
+        "零捕获必须出结构化跳过提示, 实际 notices={:?}",
         outcome.notices
     );
+    assert!(!state_path.exists(), "零捕获不得落盘空状态文件");
+
+    // ② 运行期 @capture → 持久化提示 + 真实落盘
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"token":"tok-1"}"#))
+        .mount(&server)
+        .await;
+    let doc2 = dir.path().join("login.http");
+    std::fs::write(
+        &doc2,
+        format!(
+            "### login\nGET {}/login\n\n# @assert status == 200\n# @capture token from body.token\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let state2 = dir.path().join("state2.json");
+
+    let outcome = run_test_suite(TestSuiteOptions {
+        paths: vec![doc2.to_string_lossy().to_string()],
+        var_state: Some(state2.to_string_lossy().to_string()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+
+    assert!(
+        outcome.notices.iter().any(|n| matches!(
+            n,
+            SuiteNotice::Stderr(m) if m.contains("捕获变量已持久化")
+        )),
+        "捕获变量持久化提示必须进 notices, 实际 notices={:?}",
+        outcome.notices
+    );
+    assert!(state2.exists(), "捕获变量必须真实落盘");
 }
 
 #[tokio::test]

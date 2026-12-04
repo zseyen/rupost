@@ -4,10 +4,10 @@ use colored::Colorize;
 use rupost::ai::triage::run_inline_triage;
 use rupost::history::model::DEFAULT_MAX_SNAPSHOT_BODY_BYTES;
 use rupost::history::{create_incident_bundle, save_batch_snapshot};
+use rupost::report::ReportFileFormat;
 use rupost::report::contract::{
     build_contract_summary, diff_contracts, load_baseline, save_baseline,
 };
-use rupost::report::{ReportFileFormat, write_report_files};
 use rupost::reporter::TestReporter;
 use rupost::runner::app::SuiteNotice;
 use rupost::runner::{TestSuiteOptions, TestSuiteOutcome};
@@ -54,7 +54,14 @@ pub async fn present_suite_outcome(
                 "⚠".yellow()
             );
         }
-        rupost::report::json::report_json(&outcome.batch_results, &mut std::io::stdout())?;
+        // M0-Pre (C1-0a)：stdout JSON 与文件报告同源走项目策略（[export.redaction] extra_keys）
+        let policy = rupost::variable::ConfigLoader::find_and_load_redaction_policy();
+        rupost::report::json::report_json_with_policy(
+            &outcome.batch_results,
+            &options.mask_secret_values,
+            &policy,
+            &mut std::io::stdout(),
+        )?;
     } else {
         let reporter =
             TestReporter::new(options.verbose).with_debug(options.debug, options.debug_on_failure);
@@ -123,11 +130,12 @@ pub async fn present_suite_outcome(
     }
 
     // 报告文件输出（表现层职责）
-    if let Some(written) = write_report_files(
+    if let Some(written) = rupost::report::write_report_files_with_secrets(
         &outcome.batch_results,
         &options.report,
         options.report_file.as_deref(),
         options.env.as_deref(),
+        &options.mask_secret_values,
     )? {
         if written.overwritten {
             eprintln!("[!] 报告文件已存在，将覆盖: {}", written.path.display());

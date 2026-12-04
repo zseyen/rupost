@@ -59,7 +59,7 @@ impl MarkdownFileParser {
                     let is_test = block.content.contains("@test");
                     req.metadata.is_test = is_test;
 
-                    let variants = Self::parse_mock_variants_part(&variants_part);
+                    let variants = Self::parse_mock_variants_part(&variants_part)?;
                     req.metadata.mock_variants = variants;
 
                     parsed_file.add_request(req);
@@ -159,7 +159,7 @@ impl MarkdownFileParser {
     }
 
     /// 解析切分出的 Mock 变体部分（委托 MockVariantParser 统一组件）
-    pub fn parse_mock_variants_part(variants_content: &str) -> Vec<ParsedMockVariant> {
+    pub fn parse_mock_variants_part(variants_content: &str) -> ParseResult<Vec<ParsedMockVariant>> {
         MockVariantParser::parse_mock_variants_part(variants_content)
     }
 

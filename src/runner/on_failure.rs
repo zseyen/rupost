@@ -30,6 +30,13 @@ pub struct HookOutcome {
     pub stdout: String,
 }
 
+/// B4（M0-Pre C1-0b）：失败钩子触发门控决策表——非交互（非 TTY，CI/Agent/管道）
+/// 环境默认**不执行**外部命令，显式 `--allow-exec` 放行；交互终端行为不变。
+/// （黑盒验收：哨兵文件门控 + 放行对照，见 tests_e2e/walkthrough `--phase m0-pre`。）
+pub fn should_fire_on_failure(is_tty: bool, allow_exec: bool) -> bool {
+    is_tty || allow_exec
+}
+
 /// 按优先级从响应头提取 trace 锚点；非可见 ASCII 值（如二进制帧）跳过继续找下一个候选
 pub fn extract_trace_id(headers: &reqwest::header::HeaderMap) -> Option<String> {
     TRACE_HEADER_CANDIDATES.iter().find_map(|h| {
@@ -53,13 +60,22 @@ pub async fn run_hook(
     timeout: Duration,
 ) -> HookOutcome {
     let mut command = Command::new(shell());
-    command.args(shell_args()).arg(cmd);
-    command.env("RUPOST_FAILED_URL", url);
-    command.env(
-        "RUPOST_FAILED_STATUS",
-        status.map(|s| s.to_string()).unwrap_or_default(),
-    );
-    command.env("RUPOST_FAILED_TRACE_ID", trace_id.unwrap_or_default());
+    configure_shell_command(&mut command, cmd);
+    // G13（M0-Pre C1-0b）：子进程环境白名单 SSOT（与插件 driver 同源）——钩子脚本
+    // 不得继承父进程完整环境（防 RUPOST_AI_API_KEY / 云凭证等密钥面外泄），
+    // 锚点变量经显式覆盖注入（shell 拼接策略与插件 argv 策略边界不混，仅共享环境白名单）
+    let hook_env: Vec<(String, String)> = vec![
+        ("RUPOST_FAILED_URL".to_string(), url.to_string()),
+        (
+            "RUPOST_FAILED_STATUS".to_string(),
+            status.map(|s| s.to_string()).unwrap_or_default(),
+        ),
+        (
+            "RUPOST_FAILED_TRACE_ID".to_string(),
+            trace_id.unwrap_or_default().to_string(),
+        ),
+    ];
+    crate::plugin::driver::apply_plugin_env(&mut command, &hook_env);
     command.kill_on_drop(true);
     command.stdin(Stdio::null());
     crate::platform::configure_process_group(command.as_std_mut());
@@ -158,12 +174,84 @@ pub async fn fire_failure_hooks(
     }
 }
 
+/// B4（M0-Pre C1-0b）决策表：非交互默认不执行；--allow-exec 或交互放行。
+/// 反假守护：回退为恒真（删除门控）→ 非交互臂断言变红。
+#[test]
+fn test_should_fire_on_failure_decision_table() {
+    // 非 TTY（CI / Agent / 管道）默认拒绝
+    assert!(!should_fire_on_failure(false, false));
+    // 显式放行不受交互性限制
+    assert!(should_fire_on_failure(false, true));
+    // 交互终端行为不变
+    assert!(should_fire_on_failure(true, false));
+    assert!(should_fire_on_failure(true, true));
+}
+
+/// G13（M0-Pre C1-0b）：钩子子进程环境白名单——`RUPOST_AI_API_KEY` 等父进程
+/// 敏感变量不得继承；锚点变量（RUPOST_FAILED_*）与系统 allowlist（PATH）必须在场。
+/// 反假守护：回退 run_hook 的 env_clear 白名单装配（改回继承全环境）→ 泄密断言变红。
+#[tokio::test]
+async fn test_run_hook_env_is_sanitized_and_anchors_present() {
+    // SAFETY：单线程测试内进程级 env 突变（edition 2024）；泄漏探针变量
+    unsafe {
+        std::env::set_var("RUPOST_AI_API_KEY", "sk_leaky_probe_123");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let out_path = dir.path().join("env.txt");
+    let cmd = if cfg!(windows) {
+        format!("set > \"{}\"", out_path.display())
+    } else {
+        format!("env > '{}'", out_path.display())
+    };
+    let outcome = run_hook(
+        &cmd,
+        "https://api.example.com/x",
+        Some(500),
+        Some("trace-42"),
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(outcome.exit_success, "hook must run: {}", outcome.stderr);
+
+    let text = std::fs::read_to_string(&out_path).unwrap();
+    assert!(
+        !text.contains("sk_leaky_probe_123"),
+        "AI key must not leak into hook env: {text}"
+    );
+    assert!(
+        text.contains("RUPOST_FAILED_URL=https://api.example.com/x"),
+        "anchor URL must be present: {text}"
+    );
+    assert!(text.contains("RUPOST_FAILED_STATUS=500"), "{text}");
+    assert!(text.contains("RUPOST_FAILED_TRACE_ID=trace-42"), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.to_ascii_uppercase().starts_with("PATH=")),
+        "system allowlist (PATH) retained: {text}"
+    );
+    // SAFETY：恢复探针变量
+    unsafe {
+        std::env::remove_var("RUPOST_AI_API_KEY");
+    }
+}
+
 fn shell() -> &'static str {
     if cfg!(windows) { "cmd" } else { "sh" }
 }
 
-fn shell_args() -> [&'static str; 1] {
-    if cfg!(windows) { ["/C"] } else { ["-c"] }
+/// 为子进程注入 shell 执行参数：
+/// - Unix：`sh -c <cmd>`（`-c` 后参数由 `execve` 原样透传给 `sh`）；
+/// - Windows：`cmd /S /C "<cmd>"` 经 `raw_arg` 绕过 Rust CRT 的 `\"` 转义，
+///   避免内部双引号（如重定向路径 `"C:\...\env.txt"`）被 `cmd.exe` 误判为非法字符。
+#[cfg(windows)]
+fn configure_shell_command(command: &mut Command, cmd: &str) {
+    use std::os::windows::process::CommandExt;
+    command.as_std_mut().raw_arg(format!("/S /C \"{cmd}\""));
+}
+
+#[cfg(not(windows))]
+fn configure_shell_command(command: &mut Command, cmd: &str) {
+    command.arg("-c").arg(cmd);
 }
 
 #[cfg(test)]

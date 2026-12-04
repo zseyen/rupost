@@ -97,6 +97,7 @@ async fn test_batch_json_report_schema_exact_fields() {
         "method",
         "name",
         "request_number",
+        "masking",
         "response_body_snippet",
         "skipped",
         "source_line",

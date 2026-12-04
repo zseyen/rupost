@@ -18,6 +18,14 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
+        Some(Commands::Logs { command }) => {
+            let crate::cli::commands::LogsCommands::Query(args) = command;
+            // 三值退出码：命中 0 / 未命中 1 / 配置或来源错误 2（run_logs_query 内裁决）
+            let code = crate::cli::commands::logs::run_logs_query(&args)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         Some(Commands::Test(args)) => {
             let crate::cli::TestArgs {
                 paths,
@@ -44,6 +52,8 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 timing,
                 with_deps,
                 var_state,
+                var_state_include_cli,
+                allow_exec,
                 strict_vars,
                 only,
                 on_failure,
@@ -52,7 +62,15 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 plugin_timeout,
                 plugin_env,
                 allow_project_plugins,
+                log_source,
+                max_log_fetches,
+                allow_project_log_sources,
             } = args;
+
+            // N-1/W18：套件相邻配置发现基点（paths 首项父目录；在 options 移动前取）
+            let suite_base = paths
+                .first()
+                .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()));
 
             // --explain 兼容环境变量开关（flag 未传时 RUPOST_AI_EXPLAIN=1/true/yes/on 生效）
             let explain_enabled =
@@ -73,6 +91,13 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                     "无效的 --mode '{mode}'（合法取值: sequential|parallel）"
                 )));
             }
+            // N1：--concurrency 0 会使并行 Semaphore 永久挂起——语法错误 exit 2；
+            // 上限钳制在并行执行器内单点生效（MAX_CONCURRENCY=256）
+            if concurrency == 0 {
+                return Err(rupost::RupostError::ParseError(
+                    "无效的 --concurrency '0'（并发度必须 ≥ 1）".to_string(),
+                ));
+            }
             match report.to_ascii_lowercase().as_str() {
                 "terminal" | "json" | "html" | "junit" | "xml" => {}
                 other => {
@@ -82,6 +107,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 }
             }
             let options = rupost::runner::TestSuiteOptions {
+                config_base: suite_base.clone(),
                 paths,
                 mode,
                 concurrency,
@@ -109,6 +135,8 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 timing_off,
                 with_deps,
                 var_state,
+                var_state_include_cli,
+                allow_exec,
                 strict_vars,
                 only,
                 on_failure,
@@ -118,7 +146,97 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 plugin_env,
                 allow_project_plugins,
             };
-            let outcome = rupost::runner::execute_test_suite(&options).await?;
+            let mut outcome = rupost::runner::execute_test_suite(&options).await?;
+
+            // M0 C1-4：失败条目日志取证（预算内逐条抓取 → 摘要回填 + stdout 注入）
+            // N-1/W18：套件相邻配置发现——cwd 链未命中时自套件目录上溯 rupost.toml
+            let collect_opts = rupost::logs::collect::LogCollectOptions::from_arg(
+                log_source.clone(),
+                max_log_fetches,
+                allow_project_log_sources,
+                allow_project_plugins,
+            )
+            .with_config_base(suite_base);
+            // N-1/W18 命名源自动接线：无显式 --log-source 时，配置内命名源按配置序
+            // 自动接线到失败条目；项目仓库源仍受 --allow-project-log-sources 门控
+            // （门控在 collect_result→resolve_log_source 内逐源裁决，无放行即不可见）
+            let auto_sources: Vec<String> = if log_source.is_none() {
+                match rupost::logs::resolve_logs_config_with_base(
+                    collect_opts.config_base.as_deref(),
+                ) {
+                    Ok(cfg) => cfg.all_source_names(),
+                    Err(e) => {
+                        eprintln!("[logs] [logs] 配置解析失败（自动接线跳过）: {e}");
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let mut fetch_budget = collect_opts.max_log_fetches;
+            if (collect_opts.is_enabled() || !auto_sources.is_empty()) && outcome.has_failure {
+                for (_path, results) in &mut outcome.batch_results {
+                    for result in results.iter_mut().filter(|r| !r.success && !r.skipped) {
+                        if fetch_budget == 0 {
+                            println!(
+                                "[logs] omitted log fetches for remaining failures（预算 {}）",
+                                collect_opts.max_log_fetches
+                            );
+                            break;
+                        }
+                        let (rid, trace) = result
+                            .response
+                            .as_ref()
+                            .map(|resp| rupost::logs::collect::extract_anchors(&resp.headers))
+                            .unwrap_or((None, None));
+                        let query = rupost::logs::collect::build_query(
+                            rid,
+                            trace,
+                            &result.method,
+                            &result.url,
+                            result.status,
+                            result.duration.as_millis() as u64,
+                        );
+                        // 本条目的源清单：显式 --log-source 单一覆盖；否则自动接线命名源
+                        let sources_for_entry: Vec<String> = collect_opts
+                            .log_source
+                            .clone()
+                            .into_iter()
+                            .chain(auto_sources.iter().cloned())
+                            .collect();
+                        let mut combined = String::new();
+                        for src in &sources_for_entry {
+                            if fetch_budget == 0 {
+                                break;
+                            }
+                            let entry_opts = rupost::logs::collect::LogCollectOptions {
+                                log_source: Some(src.clone()),
+                                ..collect_opts.clone()
+                            };
+                            match rupost::logs::collect::collect_result(&entry_opts, &query) {
+                                Ok(lr) => {
+                                    let excerpt = rupost::logs::collect::render_excerpt(&lr);
+                                    println!("{}", excerpt.trim_end());
+                                    combined.push_str(excerpt.trim_end());
+                                    combined.push('\n');
+                                    fetch_budget -= 1;
+                                }
+                                Err(e) => {
+                                    eprintln!("[logs] 抓取失败（三态上浮不打断批次）: {e}");
+                                }
+                            }
+                        }
+                        if !combined.is_empty() {
+                            // 结构化回填：JSON 报告/--explain 经 TestResult 消费（同 replay entry.log_excerpt）
+                            result.log_excerpt = Some(combined);
+                        }
+                    }
+                    if fetch_budget == 0 {
+                        break;
+                    }
+                }
+            }
+
             let strict_blocked =
                 super::suite_presenter::present_suite_outcome(&options, &outcome).await?;
 
@@ -192,7 +310,65 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             if args.status_only {
                 replayer = replayer.status_only();
             }
-            let report = replayer.replay_file(&args.file).await?;
+            // W22：--var → [REDACTED] 头回填面（解析 SSOT：variable::parse_var_specs，与 test 同源）
+            if !args.var.is_empty() {
+                replayer = replayer.with_variables(rupost::variable::parse_var_specs(&args.var));
+            }
+            // M0 C1-4（W21 完整性门）：目录形态 = incident 复现包（缺件/篡改 exit 2 指名文件）
+            let snapshot_path = if std::path::Path::new(&args.file).is_dir() {
+                rupost::history::incident::open_incident_bundle(std::path::Path::new(&args.file))?
+            } else {
+                std::path::PathBuf::from(&args.file)
+            };
+            let report = replayer.replay_file(&snapshot_path).await?;
+            // M0 C1-4：日志取证先行——--log-source 在场即对复现条目按预算抓取
+            // （W15 契约：rc 0/1 皆须注入摘要；取证对象是原始失败，不随 replay
+            // 匹配结果起落）
+            // N-1/W18：replay 同样受益于套件相邻配置发现（基点 = snapshot/incident 文件父目录）
+            let replay_base = std::path::Path::new(&snapshot_path)
+                .parent()
+                .map(|p| p.to_path_buf());
+            let collect_opts = rupost::logs::collect::LogCollectOptions::from_arg(
+                args.log_source.clone(),
+                args.max_log_fetches,
+                args.allow_project_log_sources,
+                args.allow_project_plugins,
+            )
+            .with_config_base(replay_base);
+            let mut log_ctx_map: std::collections::HashMap<usize, String> =
+                std::collections::HashMap::new();
+            if collect_opts.is_enabled() {
+                let mut fetch_budget = collect_opts.max_log_fetches;
+                for entry in report.entries.iter() {
+                    if fetch_budget == 0 {
+                        println!(
+                            "[logs] omitted log fetches for remaining entries（预算 {}）",
+                            collect_opts.max_log_fetches
+                        );
+                        break;
+                    }
+                    let query = rupost::logs::collect::build_query(
+                        entry.request_id.clone(),
+                        entry.trace_id.clone(),
+                        &entry.method,
+                        &entry.url,
+                        entry.actual_status,
+                        entry.duration_ms,
+                    );
+                    match rupost::logs::collect::collect_result(&collect_opts, &query) {
+                        Ok(lr) => {
+                            let excerpt = rupost::logs::collect::render_excerpt(&lr);
+                            println!("{}", excerpt.trim_end());
+                            log_ctx_map.insert(entry.request_number, excerpt);
+                            fetch_budget -= 1;
+                        }
+                        Err(e) => {
+                            eprintln!("[logs] 抓取失败（三态上浮不打断批次）: {e}");
+                        }
+                    }
+                }
+            }
+
             // P1 AI 接线：失败条目就地归因（规则版基线 + AI 增强；B1 降级语义同 t --explain）
             if args.explain && report.failed > 0 {
                 let mut session = rupost::ai::explain::ExplainSession::new();
@@ -204,7 +380,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                     }
                 };
                 for entry in report.entries.iter().filter(|e| !e.matched) {
-                    let ctx = rupost::ai::rules::context_from_replay_entry(entry);
+                    let mut ctx = rupost::ai::rules::context_from_replay_entry(entry);
+                    // M0 C1-4：取证摘要随 ctx 进 AI 面（跨 crate FailureContext.log_excerpt）
+                    if let Some(excerpt) = log_ctx_map.get(&entry.request_number) {
+                        ctx.log_excerpt = Some(excerpt.clone());
+                    }
                     session
                         .explain_context_with_client(ctx, client.as_deref())
                         .await;

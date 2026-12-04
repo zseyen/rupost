@@ -65,6 +65,25 @@ pub fn evaluate_assertion(assertion: &AssertExpr, target: &dyn AssertTarget) -> 
                 }
             }
         }
+
+        AssertExpr::NotExists { path } => {
+            // C-F1-2（F2）：反向存在性——在→红、缺失→绿。提取成功即「在场」
+            // （含显式 null 值），与 `!= None` 的泛化空值语义刻意不同。
+            match extract_value(target, path) {
+                Ok(value) => {
+                    let actual_str = value.to_string();
+                    let expected_str = "not exists".to_string();
+                    let message = format!(
+                        "Expected {} to NOT exist, but it was found (value: {})",
+                        path, actual_str
+                    );
+                    AssertionResult::failure(raw, actual_str, expected_str, message)
+                }
+                Err(_) => {
+                    AssertionResult::success(raw, "not found".to_string(), "not exists".to_string())
+                }
+            }
+        }
     }
 }
 
@@ -76,6 +95,9 @@ fn format_assertion(assertion: &AssertExpr) -> String {
         }
         AssertExpr::Exists { path } => {
             format!("{} exists", path)
+        }
+        AssertExpr::NotExists { path } => {
+            format!("{} not exists", path)
         }
     }
 }
@@ -345,6 +367,47 @@ mod tests {
         let result_arr = evaluate_assertion(&assertion_arr, &response);
         assert!(result_arr.passed);
         assert_eq!(result_arr.actual, Some("array".to_string()));
+    }
+
+    /// C-F1-2（F2）`not exists` 决策表：缺失→绿 / 在场→红 / **显式 null→红**
+    /// （结构性在场），并锁定与 `!= None` 的语义分界——同一 null 字段对
+    /// `== None` 绿、对 `not exists` 红。（反假守护：把 NotExists 求值臂的
+    /// Ok 分支改成 success → 在场臂红；Err 分支改成 failure → 缺失臂红。）
+    #[test]
+    fn test_evaluate_not_exists_decision_table() {
+        let response_missing = create_test_response(200, r#"{}"#, 100);
+        let response_present = create_test_response(200, r#"{"name": "user-7"}"#, 100);
+        let response_null = create_test_response(200, r#"{"legacy": null}"#, 100);
+
+        // 缺失 → 绿
+        let expr = parse_assertion("body.missing_field not exists").unwrap();
+        let result = evaluate_assertion(&expr, &response_missing);
+        assert!(result.passed);
+        assert_eq!(result.expected, "not exists");
+
+        // 在场 → 红（含消息）
+        let expr = parse_assertion("body.name not exists").unwrap();
+        let result = evaluate_assertion(&expr, &response_present);
+        assert!(!result.passed);
+        assert!(result.message.unwrap_or_default().contains("NOT exist"));
+
+        // 显式 null → 红（结构性在场：not exists ≠ 泛化空值）
+        let expr = parse_assertion("body.legacy not exists").unwrap();
+        let result = evaluate_assertion(&expr, &response_null);
+        assert!(!result.passed, "显式 null 对 not exists 必须红（在场）");
+
+        // 语义分界写死：同一 null 字段对 == None 是绿的
+        let expr = parse_assertion("body.legacy == None").unwrap();
+        let result = evaluate_assertion(&expr, &response_null);
+        assert!(result.passed, "== None 对显式 null 必须绿（泛化空值语义）");
+
+        // !exists 短写与全拼求值等价
+        let a = parse_assertion("body.missing_field not exists").unwrap();
+        let b = parse_assertion("body.missing_field !exists").unwrap();
+        assert_eq!(
+            evaluate_assertion(&a, &response_missing).passed,
+            evaluate_assertion(&b, &response_missing).passed
+        );
     }
 
     #[test]

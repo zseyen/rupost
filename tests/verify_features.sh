@@ -420,7 +420,7 @@ kill $MOCK_AI_PID 2>/dev/null || true
 
 # 8. 验证 AI 失败分诊 (ai triage) 离线确定性降级 + dogfooding 闭环
 echo -e "${BLUE}[*] 验证 AI 失败分诊 (ai triage) 离线确定性降级...${NC}"
-TMP_REPORT=$(mktemp /tmp/rupost_report_XXXXXX.json)
+TMP_REPORT="$(mktemp /tmp/rupost_report_XXXXXX).json"
 cat << 'EOF' > "$TMP_REPORT"
 [
   {
@@ -462,7 +462,7 @@ MOCK_TRIAGE_PID=$!
 PIDS+=("$MOCK_TRIAGE_PID")
 wait_mock_ready "$TRIAGE_PORT" "$WORKSPACE/mock_triage.log" "$MOCK_TRIAGE_PID"
 
-FAIL_HTTP=$(mktemp /tmp/rupost_fail_XXXXXX.http)
+FAIL_HTTP="$(mktemp /tmp/rupost_fail_XXXXXX).http"
 cat << EOF > "$FAIL_HTTP"
 ### get-profile
 GET http://127.0.0.1:${TRIAGE_PORT}/v1/users/1
@@ -470,8 +470,8 @@ Accept: application/json
 
 # @assert status == 200
 EOF
-DOGFOOD_REPORT=$(mktemp /tmp/rupost_dogfood_report_XXXXXX.json)
-TEMP_EXPLAIN=$(mktemp /tmp/rupost_explain_XXXXXX.log)
+DOGFOOD_REPORT="$(mktemp /tmp/rupost_dogfood_report_XXXXXX).json"
+TEMP_EXPLAIN="$(mktemp /tmp/rupost_explain_XXXXXX).log"
 
 # --explain 无 Key：规则版基线必须出现、AI 段落不得出现、退出码 1（AI 不改变判定）
 TEST_EXIT=0
@@ -555,9 +555,9 @@ else
 fi
 rm -rf "$HIST_DIR" "$BOOT_FILE" "$RESOLVE_FILE"
 
-# 11. 验证失败钩子 trace 锚点协议 (--on-failure, DX-Debug R7)
+# 11. 验证失败钩子 trace 锚点协议 (--on-failure --allow-exec, DX-Debug R7 + M0-Pre B4：脚本可信显式放行)
 echo -e "${BLUE}[*] 验证失败钩子 trace 锚点 (--on-failure)...${NC}"
-HOOK_MOCK=$(mktemp /tmp/rupost_hook_mock_XXXXXX.json)
+HOOK_MOCK="$(mktemp -d)/hook_mock.json"  # 便携：GNU mktemp 才支持 X 后缀，macOS 会生成字面名
 cat << 'EOF' > "$HOOK_MOCK"
 [
   {
@@ -578,11 +578,11 @@ $RUPOST_BIN mock "$HOOK_MOCK" --port "$HOOK_PORT" > /dev/null 2>&1 &
 HOOK_MOCK_PID=$!
 PIDS+=("$HOOK_MOCK_PID")
 wait_mock_ready "$HOOK_PORT" "$WORKSPACE/mock_hook.log" "$HOOK_MOCK_PID"
-HOOK_CASE=$(mktemp /tmp/rupost_hook_case_XXXXXX.http)
+HOOK_CASE="$(mktemp /tmp/rupost_hook_case_XXXXXX).http"
 printf '%s\n' "### probe" "GET http://127.0.0.1:${HOOK_PORT}/api" "" "# @assert status == 200" > "$HOOK_CASE"
 TRACE_OUT=$(mktemp /tmp/rupost_trace_XXXXXX)
 HOOK_EXIT=0
-$RUPOST_BIN t "$HOOK_CASE" --on-failure "printf '%s' \"\$RUPOST_FAILED_TRACE_ID\" > $TRACE_OUT" > /dev/null 2>&1 || HOOK_EXIT=$?
+$RUPOST_BIN t "$HOOK_CASE" --allow-exec --on-failure "printf '%s' \"\$RUPOST_FAILED_TRACE_ID\" > $TRACE_OUT" > /dev/null 2>&1 || HOOK_EXIT=$?
 kill $HOOK_MOCK_PID 2>/dev/null || true
 if [ "$HOOK_EXIT" -eq 1 ] && [ "$(cat "$TRACE_OUT" 2>/dev/null)" = "anchor-42" ]; then
     echo -e "${GREEN}[✓] 失败钩子 trace 锚点验证成功（X-Request-Id → RUPOST_FAILED_TRACE_ID）！${NC}"

@@ -404,6 +404,7 @@ fn test_dirty_editor_history_switch_interception() {
             url: "http://example.com".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: rupost::history::model::ResponseMeta {
@@ -884,6 +885,7 @@ fn test_history_replay_memory_dispatch() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
     state.current_request = Some(request_snap.clone());
 
@@ -969,6 +971,7 @@ fn test_loading_spinner_and_ticks() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
     state.update(Action::SendRequest(Box::new(dummy_req)));
     assert_eq!(state.loading_tick, 0);
@@ -1013,6 +1016,7 @@ fn test_file_execution_states_tracking() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
 
     // 1. 发送请求，状态变为 Running
@@ -1112,6 +1116,7 @@ fn test_history_sidebar_render_no_id_prefix() {
             url: "http://example.com/api".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: rupost::history::model::ResponseMeta {
@@ -1151,6 +1156,7 @@ fn test_history_editor_title_id_display() {
             url: "http://example.com/api".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: rupost::history::model::ResponseMeta {
@@ -1566,6 +1572,7 @@ fn test_search_jump_visible_in_completed_log_view() {
         },
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     });
     state.is_loading = false;
     state.log_file_path = Some(log.clone());
@@ -1621,6 +1628,7 @@ fn test_streaming_views_search_highlight_smoke() {
         },
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     });
     state.handle_stream_chunk("data: needle-here\n".to_string());
     state.search_query = "needle".to_string();
@@ -1651,6 +1659,7 @@ fn test_streaming_views_search_highlight_smoke() {
         },
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     });
     state.handle_ws_frame(false, "needle-frame".to_string());
     state.search_query = "needle".to_string();
@@ -1806,6 +1815,7 @@ fn test_send_request_resets_sliding_window_fields() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
     state.update(Action::SendRequest(Box::new(req)));
 

@@ -251,6 +251,9 @@ async fn test_r7_failure_switches_to_diagnose_tab() {
         connect_span: None,
         timing_source: None,
         timing_attribution: None,
+        sensitive_keys: Vec::new(),
+        no_redact_keys: Vec::new(),
+        log_excerpt: None,
     };
     state.handle_request_result(failed, std::collections::HashMap::new(), 1);
 
@@ -336,6 +339,7 @@ fn test_r9_snapshot_saved_masked_and_parseable() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     });
     state.last_response = Some(resp);
 
@@ -380,6 +384,7 @@ async fn test_r9_generate_history_entry_to_workspace_file() {
             url: "http://api.example.com/generated".to_string(),
             headers: reqwest::header::HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: ResponseMeta {

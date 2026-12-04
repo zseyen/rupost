@@ -106,6 +106,14 @@ pub struct Environment {
     pub variables: HashMap<String, String>,
 }
 
+/// Q13（M0-Pre C1-0b）：`[history]` 段配置
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct HistorySectionToml {
+    /// `session_plaintext`（默认，明文 0600 本地私有）| `redacted`（落盘前不可逆脱敏）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
 /// 完整的变量配置文件
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct VariableConfig {
@@ -124,6 +132,11 @@ pub struct VariableConfig {
     /// Wave 2.1：`rupost.toml [paths]` 自定义路径段（仅允许工作区沙箱内相对路径）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paths: Option<WorkspacePathsToml>,
+    /// Q13（M0-Pre C1-0b）：`[history]` 段——`mode = session_plaintext | redacted`
+    /// （出厂默认 session_plaintext，0600 本地私有；redacted 落盘前不可逆脱敏）。
+    /// 旧 toml 无该段 → None（追加式演进，零破坏）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistorySectionToml>,
 }
 
 /// `rupost.toml [paths]` 原始配置段（全部字段可选，向后兼容）。
@@ -355,9 +368,44 @@ impl VariableConfig {
     }
 }
 
+/// CLI `--var KEY=VALUE` 规范解析（SSOT：test/replay 共用一义——
+/// 此前 app.rs 与 dispatch.rs 各写一份平行 filter_map，AGENTS.md §9 违例）。
+/// 无 `=` 的条目静默丢弃（沿用 test 既有语义）；KEY 去首尾空白，VALUE 原样不清洗。
+pub fn parse_var_specs(specs: &[String]) -> HashMap<String, String> {
+    specs
+        .iter()
+        .filter_map(|spec| {
+            spec.split_once('=')
+                .map(|(k, v)| (k.trim().to_string(), v.to_string()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--var KEY=VALUE` SSOT 解析表：KEY 首尾空白去除 / **VALUE 原样**（不清洗——
+    /// 沿用 test 既有语义，首个 `=` 之后全部内容含前导空白）/ 无 `=` 条目静默丢弃 /
+    /// VALUE 为空串保留。（反假守护：删 trim → 空白键臂红；删 filter_map → 无 `=` 臂红。）
+    #[test]
+    fn parse_var_specs_table() {
+        let specs = vec![
+            "auth_token = tok-1".to_string(),
+            "url_a=http://h/?a=1".to_string(),
+            "novalue".to_string(),
+            "empty=".to_string(),
+        ];
+        let m = parse_var_specs(&specs);
+        assert_eq!(m.get("auth_token").map(String::as_str), Some(" tok-1"));
+        assert_eq!(
+            m.get("url_a").map(String::as_str),
+            Some("http://h/?a=1"),
+            "VALUE 原样保留首个 = 之后全部内容"
+        );
+        assert_eq!(m.get("empty").map(String::as_str), Some(""));
+        assert_eq!(m.len(), 3, "无 = 条目静默丢弃");
+    }
 
     #[test]
     fn test_variable_context_basic() {
@@ -455,10 +503,23 @@ snapshots_dir = "/etc/evil"
         use crate::diagnostics::{BufferedWarningSink, WarningSeverity};
         use std::os::unix::fs::symlink;
 
+        // KI-24：默认路径回退根受外部 RUPOST_HISTORY_DIR 影响（设了即断言
+        // `<work>/.rupost` 落空）。测试期间把根钉到沙箱内、退出前恢复原值；
+        // 持进程级锁防并行 harness 下与其他读 env 的 lib 测试竞态。
+        static HISTORY_DIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = HISTORY_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved_history_dir = std::env::var_os("RUPOST_HISTORY_DIR");
+
         let work = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let outside_target = outside.path().join("stolen_reports");
         std::fs::create_dir_all(&outside_target).unwrap();
+        // 默认回退根 = `<project_root>/.rupost` 仅在 env 未设置时成立——
+        // 测试期间移除外部注入，退出前恢复原值
+        // SAFETY：单线程测试内进程级 env 突变（edition 2024 要求 unsafe；持锁防并行竞态）
+        unsafe {
+            std::env::remove_var("RUPOST_HISTORY_DIR");
+        }
 
         // 1. 直接目录 symlink 指向工作区外
         symlink(&outside_target, work.path().join("direct_sym")).unwrap();
@@ -501,6 +562,15 @@ history_file = "dangling_sym"
             "三类 symlink 逃逸必须全部拦截并产生 Security 告警: {recs:?}"
         );
         assert!(recs.iter().all(|r| r.severity == WarningSeverity::Security));
+
+        // KI-24：恢复外部 env 原值（Some → 还原，None → 移除），避免污染并行测试
+        // SAFETY：同上，进程级 env 突变在测试线程内完成
+        unsafe {
+            match saved_history_dir {
+                Some(v) => std::env::set_var("RUPOST_HISTORY_DIR", v),
+                None => std::env::remove_var("RUPOST_HISTORY_DIR"),
+            }
+        }
     }
 
     #[test]

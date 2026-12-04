@@ -135,6 +135,7 @@ async fn test_ws_interactive_session_rejects_non_websocket_and_dead_port() {
         metadata: Default::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
     let err = start_session(&plain, &ctx, event_tx.clone()).await;
     assert!(err.is_err(), "non-ws request must be rejected");

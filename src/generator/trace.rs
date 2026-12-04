@@ -288,6 +288,7 @@ mod tests {
                 headers: rh,
                 body: body.map(|s| s.to_string()),
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("t".to_string()),
             response: ResponseMeta {

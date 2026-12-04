@@ -1,9 +1,9 @@
 # 07 - M0 Flash 执行手册（含 v0.5.1 补丁 + 基础功能 + 日志取证）
 
-- **状态**：`Ready`（统一串行流水线；契约以 01/02/03/05 为准，外部审计账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)）
-- **日期**：2026-12-03
+- **状态**：`Executed`（流水线 F0→Phase0→M0-Pre→F1→M0 **全部完成**，2026-12-04 终态 `main` @ `742d4eca`；workspace 回归 86 套件 1492/0；`--phase m0` 黑盒走查按用户裁决归 rupost-test-plan workspace 测试代理执行——下一步规划见 §17；契约以 01/02/03/05 为准，外部审计账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)）
+- **日期**：2026-12-03 制定 / 2026-12-04 收口
 - **适用读者**：flash / 小上下文模型、人类接手者、并行子 Agent
-- **基线**：RuPost `main` @ `747f467b`（= v0.5.1）；计划包 bookmark `docs/lifecycle-repro-logs-preflight`
+- **基线**：RuPost `main` @ `747f467b`（= v0.5.1）→ 终态 `main` @ `742d4eca`；计划包 bookmark `docs/lifecycle-repro-logs-preflight`
 - **禁止**：跳过 **F0 补丁** / Phase 0 / M0-Pre 直接写 `src/logs/`；发明第四退出码；默认全量注入 `X-Request-Id`；让 `rupost-ai` 依赖 `logs`；实现厚 Agent 平台（plan/apply、策略引擎、Landlock、MCP×10）
 
 ---
@@ -105,19 +105,23 @@
 ## 4. 统一执行顺序（严格串行）
 
 ```text
-F0  基础补丁（C-F0-1 … C-F0-8）     ← 可发 v0.5.2
+F0  基础补丁（C-F0-1 … C-F0-8）     ← 可发 v0.5.2          ✅ 2026-12-03（8 笔提交）
     ↓
-Phase 0（C0-1 → C0-2 → C0-3）      ← 0 行生产功能（除占位）
+Phase 0（C0-1 → C0-2 → C0-3）      ← 0 行生产功能（除占位） ✅ 2026-12-04
     ↓
 M0-Pre（C1-0a → C1-0b）            ← 含 Wave B：var-state / 报告脱敏 / 非 TTY 钩子
+                                                          ✅ 958369e2 / 596df3c6
     ↓
 F1  基础功能（C-F1-1 … C-F1-3）     ← matches / not exists / 文档 CI
+                                                          ✅ fb07ec50 / ef099d88 / c26ff951
     ↓
 M0（C1-1 → C1-2 → C1-3 → C1-4）    ← 日志源 + 取证接线
+                                                          ✅ 93dd11d3 / a1e1b0cf / 1b166a56
+                                                          ✅ 2f4f2923 / c15a86b6 / 742d4eca(含W22)
     ↓
-里程碑门禁 + H1 抽样
+里程碑门禁 + H1 抽样                ← ⏳ 走查归测试代理（--phase m0，W15–W22）；H1 待跑
     ↓
-（可选）Agent R0 — 见 §9；不计入 M0 必达 DoD
+（可选）Agent R0 — 见 §9；不计入 M0 必达 DoD                （未排期，有信号再开）
 ```
 
 每个 `C-*` = **一次 jj commit**。不要把 F0 与 C1-1 揉进同一提交。
@@ -338,23 +342,23 @@ cargo test --test snapshot_replay_test
 tests/verify_features.sh
 ```
 
-**流水线 DoD 勾选**：
+**流水线 DoD 勾选**（2026-12-04 收口）：
 
 **F0**
 
-- [ ] KI-19/20/21/22/23/24 与 N1/N7 探针绿
-- [ ] `cargo test --workspace` 绿
+- [x] KI-19/20/21/22/23/24 与 N1/N7 探针绿（8 笔提交，每笔 TDD + 真机探针；详见 progress_summary F0 行）
+- [x] `cargo test --workspace` 绿
 
 **Phase 0 / M0-Pre / F1 / M0**
 
-- [ ] 走查包 W01–W08 独立可跑；F0 探针写入 GUIDE
-- [ ] S2–S5 / G13 / G14 / Q13 / var-state 新契约绿
-- [ ] `matches` / `not exists` 绿 + 文档不再写「暂未实现」
-- [ ] `logs` L1+L2 绿；无 `ai→logs`
-- [ ] `test_trace_inject_gating_q1a` + slack 配置测绿
-- [ ] 日志失败不掩盖 exit 1；配置错 exit 2
-- [ ] W15–W19、W21–W22 可绿或 progress 标明阻塞
-- [ ] （目标）真实项目 H1：TTFD < 2min
+- [x] 走查包 W01–W08 独立可跑；F0 探针写入 GUIDE（rupost-test-plan workspace）
+- [x] S2–S5 / G13 / G14 / Q13 / var-state 新契约绿（C1-0a `958369e2` / C1-0b `596df3c6`；对抗审查两轮 R1/R2 回修）
+- [x] `matches` / `not exists` 绿 + 文档不再写「暂未实现」（`fb07ec50`/`ef099d88`/`c26ff951`；W-F1 黑盒 GREEN；`tests_e2e/test_f1_assertions.py` 进 CI）
+- [x] `logs` L1+L2 绿；无 `ai→logs`（`logs→security/variable/platform` 已登记；`ai` 仅消费 `log_excerpt` 字段，无反向依赖——fitness ALLOWED_EDGES 锁）
+- [x] `test_trace_inject_gating_q1a` + slack 配置测绿（Q1-A 独立锚点 `extract_anchors`，不复用 on_failure）
+- [x] 日志失败不掩盖 exit 1；配置错 exit 2（`LogSourceError` 入 main.rs exit-2 matches；三值退出码黑盒实证）
+- [x] W15–W19、W21–W22 可绿或 progress 标明阻塞（本地真机探针四场景全绿；**走查包执行归测试代理**——W15/W16/W17/W18/W19/W21/W22 于 rupost-test-plan workspace `--phase m0`，用户裁决本地不跑；含 W22 凭据回填/发送前拦截 `742d4eca`）
+- [ ] （目标）真实项目 H1：TTFD < 2min —— **待跑**（归入 §17 近期门禁，与 `--phase m0` 一并交测试代理抽样）
 
 ---
 
@@ -378,9 +382,9 @@ TDD + jj 原子提交。禁止默认 X-Request-Id 注入、ai→logs、第四退
 
 ## 15. 进度回写
 
-- 每完成一个 `C-*`：更新 [`progress_summary.md`](../progress_summary.md)
-- F0 整批结束：CHANGELOG `[Unreleased]` 记 v0.5.2 候选
-- M0 整批结束：再同步 README / guides（lifecycle 大文档同步仍可跟 04 的 C3-3）
+- ~~每完成一个 `C-*`：更新 [`progress_summary.md`](../progress_summary.md)~~ ✅ 已执行（M0 行含 C1-1…4 全链 + fitness 回修实录）
+- ~~F0 整批结束：CHANGELOG `[Unreleased]` 记 v0.5.2 候选~~ ✅ 已执行
+- ~~M0 整批结束：再同步 README / guides~~ ✅ CHANGELOG / progress_summary / checkpoint.md（1492/86 基线）均同步；lifecycle 大文档同步仍可跟 04 的 C3-3
 
 ---
 
@@ -393,3 +397,40 @@ TDD + jj 原子提交。禁止默认 X-Request-Id 注入、ai→logs、第四退
 | Agent R0 | 默认不排进 M0 必达；有信号再开 §10 |
 | H-04 落盘 logs/ | 优先同屏；落盘可与 M2 收口并在 progress 标明 |
 | 并发上限 | 默认钳制 **256**（可在实现单测中锁定） |
+
+---
+
+## 17. 下一步规划（M0 闭合后）
+
+**总原则**：先门禁闭环，再开新里程碑；不并行开 M1 实现。
+
+### N-1 门禁闭环（当前唯一进行项，交 rupost-test-plan workspace 测试代理）
+
+| 项 | 内容 | 通过判据 |
+| :--- | :--- | :--- |
+| 黑盒走查 | `run_walkthrough.py --phase m0`（W15/16/17/18/19/21/22 七场景，包内靶场自举，无 Docker 前提） | GREEN；`FAIL` 含 "not delivered" 即真实缺陷升级上报 |
+| H1 抽样 | 真实项目 TTFD < 2min（安装→首跑→首个断言绿） | 计时证据入验收报告 |
+| 探索测试 | E01–E04 新用户探索（`--help` 漂移 / 退出码三值 / panic / 报错友好度） | 发现项登记 future_backlog 或缺陷 |
+
+测试指引与 M0 场景语义见走查包 `AGENT_PROMPT.md` / `WALKTHROUGH_GUIDE.md`（包内 SSOT，本手册不复制）。
+
+### N-2 M1：部署预检 + `@seed` A–H 分层（下一里程碑，方案见 04 §Stage 3）
+
+- **范围**：`C2-1`（红灯测试 `tests/preflight_and_seed_test.rs`）→ `C2-2`（`src/preflight/` + `rupost preflight` 子命令：大小写诊断 / `[preflight.env.*]` / 正则 / SHA-256 / 证书有效期 / HTTP+TCP 探活 / `PreflightReport` 失败 exit 2）→ `C2-3`（`@seed ensure/env/site/secret` 解析与 `ExecutionPhase` 阶段机、串行屏障、产物冻结广播、`--seed-only`/`--skip-seed`/`--seed-filter` + `--dry-run`）
+- **DoD**：A–G 数据全矩阵绿 + 反假守护变异实证（删 `site` `SeedInputError` 必红、删并行广播必红）；走查 `W09/W10/W11/W12/W20/W23` 全绿（`--phase m1`）
+- **验证假设**：H2——团队是否愿意用 `preflight` + `@seed` 替代散落 `setup.sh`（环境缺项拦截率 100% 固定 exit 2）
+- **开工前置**：N-1 门禁 GREEN；沿用本手册同构纪律（每 `C-*` 一笔 jj 原子提交 / TDD + 变异探针 / N1 棘轮零净增 / fitness 棘轮全量回归验证）
+
+### N-3 M2：复现包闭环 + Cookie/CSRF 联动（M1 后，方案见 04 §Stage 4）
+
+- **范围**：`C3-1`（e2e 闭环红灯 + Python 异构 digest/零明文扫描）→ `C3-2`（`--incident-out` 升级生成脱敏 `repro.http` + `logs/<seq>.log` 经 `IncidentExtras` 入 bundle；`generator/trace.rs` Set-Cookie/XSRF 联动）→ `C3-3`（文档 + examples/run_all.sh + 全量门禁）
+- **并入项**：§16 开放假设 **H-04 落盘 logs/**——按既定裁决与 M2 `C3-2` 收口（当前 M0 保同屏 + `FailureContext.log_excerpt`）
+- **DoD**：走查 `W13/W14` + **W01–W23 100% 全绿**（`--phase all`）；H3 复现率 ≥ 85% 抽样
+
+### 不动项
+
+- **Agent R0**（薄 JSON 契约）：仍未排期，有信号再开 §10
+- **0.6 信号驱动**（数据驱动/Action/Schema）：不在本计划包
+- **MITM 代理 / 仓库展开特性**：维持 Won't-Do
+
+---

@@ -15,7 +15,10 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 /// 隔离历史落盘（KI-24 沙箱纪律：外部 RUPOST_HISTORY_DIR 钉进临时目录）
 fn bin() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_rupost"));
-    c.env("RUPOST_HISTORY_DIR", std::env::temp_dir().join("rupost-m1-it"));
+    c.env(
+        "RUPOST_HISTORY_DIR",
+        std::env::temp_dir().join("rupost-m1-it"),
+    );
     c
 }
 
@@ -56,6 +59,11 @@ async fn preflight_all_green_exit0() {
     let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let tcp_port = tcp.local_addr().unwrap().port();
     let server = MockServer::start().await;
+    // HTTP 探活打 server.uri() 根路径——挂 catch-all 200
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
     let fw = dir.path().join("firmware.bin");
     write(&fw, "firmware-payload");
 
@@ -88,10 +96,7 @@ url = "{}"
         ),
     );
     write(&dir.path().join(".env"), "DEVICE_SN=ignored\n");
-    write(
-        &dir.path().join("site-hw.env"),
-        "device_sn=SN-12345678\n",
-    );
+    write(&dir.path().join("site-hw.env"), "device_sn=SN-12345678\n");
 
     let out = bin()
         .current_dir(dir.path())
@@ -102,8 +107,9 @@ url = "{}"
     // 红灯即绿的反假守护：exit 0 现在不可能（子命令不存在）
     assert!(
         out.status.success(),
-        "全绿预检必须 exit 0：{:?} stderr={}",
+        "全绿预检必须 exit 0：{:?} stdout={} stderr={}",
         out.status.code(),
+        String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -151,7 +157,10 @@ port = {dead_port}
     );
     // 一次性全量清单：四类失败同屏出现
     assert!(combined.contains("device_sn"), "缺变量入清单: {combined}");
-    assert!(combined.contains("camera_rtsp"), "正则不符入清单: {combined}");
+    assert!(
+        combined.contains("camera_rtsp"),
+        "正则不符入清单: {combined}"
+    );
     assert!(
         combined.contains("missing.bin"),
         "文件缺失指名文件: {combined}"
@@ -213,7 +222,9 @@ async fn json_report_shape() {
         "缺失项入 items: {v}"
     );
     assert!(
-        items.iter().all(|i| i.get("kind").is_some() && i.get("detail").is_some()),
+        items
+            .iter()
+            .all(|i| i.get("kind").is_some() && i.get("detail").is_some()),
         "item 必含 kind/detail 字段: {v}"
     );
 }
@@ -314,12 +325,11 @@ async fn test_preflight_flag_short_circuits() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(combined.contains("device_sn"), "短路时点名预检缺项: {combined}");
-    let hits = server
-        .received_requests()
-        .await
-        .unwrap_or_default()
-        .len();
+    assert!(
+        combined.contains("device_sn"),
+        "短路时点名预检缺项: {combined}"
+    );
+    let hits = server.received_requests().await.unwrap_or_default().len();
     assert_eq!(hits, 0, "预检失败不得进入主测试（0 请求）: {hits}");
 }
 
@@ -364,7 +374,12 @@ async fn seed_only_runs_stage1_not_main() {
         String::from_utf8_lossy(&out.stderr)
     );
     let reqs = server.received_requests().await.unwrap_or_default();
-    assert_eq!(reqs.len(), 1, "只发 seed PUT，主请求不发出: {:?}", reqs.len());
+    assert_eq!(
+        reqs.len(),
+        1,
+        "只发 seed PUT，主请求不发出: {:?}",
+        reqs.len()
+    );
     assert_eq!(reqs[0].url.path(), "/config");
 }
 
@@ -490,14 +505,20 @@ async fn report_json_phase_field() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "套件应成功: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "套件应成功: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let raw = std::fs::read_to_string(&report).unwrap();
     let v: serde_json::Value = serde_json::from_str(&raw).expect("报告是合法 JSON");
-    let phases: Vec<String> = v["entries"]
+    // JsonTestReport 形状：顶层数组 [ { file_path, results: [...] } ]
+    let phases: Vec<String> = v
         .as_array()
-        .expect("entries 数组")
+        .expect("顶层数组")
         .iter()
+        .flat_map(|f| f["results"].as_array().expect("results 数组").iter())
         .map(|e| e["phase"].as_str().unwrap_or_default().to_string())
         .collect();
     assert!(

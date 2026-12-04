@@ -25,6 +25,7 @@ async fn main() -> Result<()> {
                 | rupost::RupostError::IncidentBundleError(_)
                 | rupost::RupostError::ContractBaselineError(_)
                 | rupost::RupostError::LogSourceError(_)
+                | rupost::RupostError::PreflightFailed(_)
         ) {
             2
         } else {

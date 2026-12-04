@@ -10,6 +10,7 @@ mod import;
 mod init;
 pub(crate) mod logs;
 mod mock;
+pub(crate) mod preflight;
 mod replay;
 mod test;
 mod tui;
@@ -32,6 +33,7 @@ pub use import::ImportCommands;
 pub use init::InitArgs;
 pub use logs::LogsCommands;
 pub use mock::MockArgs;
+pub use preflight::PreflightArgs;
 pub use replay::ReplayArgs;
 pub use test::TestArgs;
 pub use tui::TuiArgs;
@@ -61,6 +63,9 @@ pub enum Commands {
         #[command(subcommand)]
         command: LogsCommands,
     },
+
+    /// 部署预检（M1 C2-2：变量/正则/文件 SHA-256/探活——失败 exit 2）
+    Preflight(PreflightArgs),
 
     /// Generate test file from history
     #[command(alias = "g")]

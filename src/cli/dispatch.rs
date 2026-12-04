@@ -43,7 +43,36 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 std::process::exit(code);
             }
         }
+        Some(Commands::Preflight(args)) => {
+            // M1 C2-2：预检裁决全部下沉库内（run_cli 内 0/2 裁决 + 配置错上浮）；
+            // exit 2 即进程退出码（与 logs 命令同流，非 dispatch 返回值）
+            let code = crate::cli::commands::preflight::run_preflight_command(&args)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         Some(Commands::Test(args)) => {
+            // M1 C2-2（R6）：--preflight 短路——失败即 PreflightFailed（exit 2），
+            // 不进入套件、不产出业务报告/复现包（02 §3.1 串联语义）
+            if args.preflight {
+                let report =
+                    rupost::preflight::run_preflight(&rupost::preflight::PreflightOptions {
+                        env: args.env.clone(),
+                        site_file: None,
+                        var_specs: args.var.clone(),
+                        env_file: args.env_file.clone(),
+                        format: "terminal".to_string(),
+                    })?;
+                if !report.ok {
+                    let failed: Vec<String> = report
+                        .items
+                        .iter()
+                        .filter(|i| !i.ok)
+                        .map(|i| format!("{}: {}", i.name, i.detail))
+                        .collect();
+                    return Err(rupost::RupostError::PreflightFailed(failed.join("; ")));
+                }
+            }
             let crate::cli::TestArgs {
                 paths,
                 mode,
@@ -82,6 +111,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 log_source,
                 max_log_fetches,
                 allow_project_log_sources,
+                preflight: _,
             } = args;
 
             // N-1/W18：套件相邻配置发现基点（paths 首项父目录；在 options 移动前取）

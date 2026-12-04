@@ -14,6 +14,7 @@ pub mod mock;
 pub mod parser;
 pub mod platform;
 pub mod plugin;
+pub mod preflight;
 pub mod report;
 pub mod reporter;
 pub mod runner;

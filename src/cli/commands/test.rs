@@ -158,4 +158,8 @@ pub struct TestArgs {
     /// 放行工作区本地 ./.rupost/plugins 插件（默认隔离，防恶意仓库 RCE）
     #[arg(long)]
     pub allow_project_plugins: bool,
+
+    /// M1 C2-2（R6）：套件前先跑部署预检——任一不满足即短路 exit 2，不进 @seed/主测试
+    #[arg(long)]
+    pub preflight: bool,
 }

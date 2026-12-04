@@ -58,6 +58,11 @@ pub enum RupostError {
     #[error("契约基线工件错误: {0}")]
     ContractBaselineError(String),
 
+    /// 部署预检失败（M1 C2-2 / R6：任一预检项不满足或预检配置错误 → exit 2，
+    /// 先于 @seed/主测试短路，不产出业务报告或复现包——04 §Stage 3 串联语义）
+    #[error("部署预检失败: {0}")]
+    PreflightFailed(String),
+
     /// 日志源配置期错误（M0 C1-1：命名源未找到 / 项目仓库源未放行 / slack 越界 /
     /// 明文凭据拒收 / URI 形态非法——均为「用法与配置」类，main.rs 注册为 exit 2；
     /// 抓取运行期来源故障不走此变体（三态 SourceError 上浮，不打断批次）

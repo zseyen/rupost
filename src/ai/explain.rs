@@ -95,6 +95,8 @@ impl ExplainSession {
             response_body_snippet,
             warnings: r.warnings.clone(),
             // DX-Debug R7：trace 锚点随响应头进入归因上下文，供服务端日志关联
+            // M0 C1-4：日志取证摘要（--log-source 时由表现层回填 entry/ctx）
+            log_excerpt: r.log_excerpt.clone(),
             trace_id: r
                 .response
                 .as_ref()
@@ -413,6 +415,7 @@ mod tests {
             response_body_snippet: Some("token=leftover_inline_token_1122 ok".to_string()),
             warnings: vec![],
             trace_id: None,
+            log_excerpt: None,
         };
         let out = sanitize_failure_context_outbound(ctx);
 

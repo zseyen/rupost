@@ -8,10 +8,13 @@ use clap::{Args, Subcommand};
 /// `logs query` 参数面（结构化——C1-4 切片 2 的 LogCollectArgs 复用面）
 #[derive(Debug, Clone, Args)]
 pub struct LogsQueryArgs {
-    /// 日志源：含 `://` 的显式 URI（file:///var/log/app.log、docker://app），
-    /// 或 [logs.sources.*] 命名源（~/.rupost/logs.toml > 项目 rupost.toml）
+    /// 日志源（位置式）：含 `://` 的显式 URI 或 [logs.sources.*] 命名源
     #[arg(value_name = "SOURCE")]
-    pub source: String,
+    pub source: Option<String>,
+
+    /// 日志源（旗标式，与位置式二选一）：`--source file:///var/log/app.log`
+    #[arg(long = "source", value_name = "SOURCE")]
+    pub source_flag: Option<String>,
 
     /// 关联请求 ID（级 1 精确锚点）
     #[arg(long)]
@@ -29,6 +32,10 @@ pub struct LogsQueryArgs {
     #[arg(long, value_name = "RFC3339")]
     pub to: Option<String>,
 
+    /// 相对窗口（`5m`/`30s`/`1h`/`2d`；与 --from/--to 二选一，缺省 60s）
+    #[arg(long, value_name = "DURATION")]
+    pub since: Option<String>,
+
     /// 关联请求方法（占位符/过滤上下文）
     #[arg(long, default_value = "GET")]
     pub method: String,
@@ -44,6 +51,10 @@ pub struct LogsQueryArgs {
     /// 允许使用项目 rupost.toml [logs.sources.*]（仓库配置默认拒绝）
     #[arg(long)]
     pub allow_project_log_sources: bool,
+
+    /// 放行工作区本地 ./.rupost/plugins（plugin:// 发现；默认隔离防恶意仓库 RCE）
+    #[arg(long)]
+    pub allow_project_plugins: bool,
 }
 
 #[derive(Subcommand)]
@@ -57,20 +68,54 @@ pub fn run_logs_query(args: &LogsQueryArgs) -> rupost::Result<i32> {
     let args = args.clone();
     let LogsQueryArgs {
         source,
+        source_flag,
         request_id,
         trace_id,
         from,
         to,
+        since,
         method,
         path,
         status,
         allow_project_log_sources,
+        allow_project_plugins,
     } = args;
-    use rupost::logs::trust::{ResolvedSource, resolve_log_source};
-    use rupost::logs::types::LogQuery;
+    let source = source
+        .or(source_flag)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            rupost::RupostError::LogSourceError(
+                "缺少日志源：位置参数 SOURCE 或 --source <SOURCE> 二选一".to_string(),
+            )
+        })?;
 
     // 时间窗：RFC3339 显式 或 [now-60s, now] 缺省
     let now = chrono::Utc::now();
+    if let Some(dur) = since.as_deref() {
+        // --since 相对窗口（W19 契约）：5m/30s/1h/2d
+        let secs = parse_human_duration(dur).ok_or_else(|| {
+            rupost::RupostError::ParseError(format!(
+                "--since 不是合法时长（示例 30s / 5m / 1h / 2d）: {dur}"
+            ))
+        })?;
+        if let (Some(_), Some(_)) = (&from, &to) {
+            return Err(rupost::RupostError::ParseError(
+                "--since 与 --from/--to 二选一".to_string(),
+            ));
+        }
+        return run_window(
+            &source,
+            request_id,
+            trace_id,
+            now - chrono::Duration::seconds(secs),
+            now,
+            method,
+            path,
+            status,
+            allow_project_log_sources,
+            allow_project_plugins,
+        );
+    }
     let start = match from.as_deref() {
         Some(s) => chrono::DateTime::parse_from_rfc3339(s)
             .map_err(|e| rupost::RupostError::ParseError(format!("--from 不是合法 RFC3339: {e}")))?
@@ -84,16 +129,57 @@ pub fn run_logs_query(args: &LogsQueryArgs) -> rupost::Result<i32> {
         None => now,
     };
 
-    // 源解析（F-20 优先级 + 项目门控）
-    let config = rupost::logs::resolve_logs_config()?;
-    let resolved = resolve_log_source(
+    run_window(
         &source,
-        &config.sources,
-        &config.sources,
+        request_id,
+        trace_id,
+        start,
+        end,
+        method,
+        path,
+        status,
         allow_project_log_sources,
-    )?;
+        allow_project_plugins,
+    )
+}
 
-    let query = LogQuery {
+/// 人类可读时长解析（30s/5m/1h/2d；组合不支持——单段纪律）
+fn parse_human_duration(s: &str) -> Option<i64> {
+    let (num, unit) = s.split_at(s.len().saturating_sub(1));
+    let n: i64 = num.parse().ok()?;
+    let secs = match unit {
+        "s" => n,
+        "m" => n * 60,
+        "h" => n * 3600,
+        "d" => n * 86400,
+        _ => return None,
+    };
+    Some(secs)
+}
+
+/// 窗口已就绪的执行体（三值退出码裁决）
+#[allow(clippy::too_many_arguments)]
+fn run_window(
+    source: &str,
+    request_id: Option<String>,
+    trace_id: Option<String>,
+    start: chrono::DateTime<chrono::Utc>,
+    end: chrono::DateTime<chrono::Utc>,
+    method: String,
+    path: String,
+    status: Option<u16>,
+    allow_project_log_sources: bool,
+    allow_project_plugins: bool,
+) -> rupost::Result<i32> {
+    // M0 C1-4 DRY：路由/装配/管道 SSOT = logs::collect（本命令面不再平行实现；
+    // trust 裁决/配置加载均由 collect_result 内部同源执行）
+    let opts = rupost::logs::collect::LogCollectOptions::from_arg(
+        Some(source.to_string()),
+        5,
+        allow_project_log_sources,
+        allow_project_plugins,
+    );
+    let query = rupost::logs::types::LogQuery {
         request_id: request_id.filter(|s| !s.is_empty()),
         trace_id: trace_id.filter(|s| !s.is_empty()),
         start_ts: start,
@@ -104,22 +190,7 @@ pub fn run_logs_query(args: &LogsQueryArgs) -> rupost::Result<i32> {
         max_lines: rupost::logs::types::DEFAULT_MAX_LINES,
         max_bytes: rupost::logs::types::DEFAULT_MAX_BYTES,
     };
-
-    // 来源适配器装配（显式 URI 按 scheme 路由；命名源按 source_type/URI 路由）
-    let result = match resolved {
-        ResolvedSource::Uri(uri) => fetch_by_uri(&uri, &query)?,
-        ResolvedSource::Named(spec, _origin) => {
-            let uri = spec.uri.clone().or_else(|| spec.url.clone());
-            if let Some(u) = uri
-                && u.contains("://")
-                && !u.starts_with("http")
-            {
-                fetch_by_uri(&u, &query)?
-            } else {
-                fetch_by_spec(*spec, &query)?
-            }
-        }
-    };
+    let result = rupost::logs::collect::collect_result(&opts, &query)?;
 
     // 打印（stdout 纯文本行；SourceError 详情走 stderr）
     if result.status == rupost::logs::types::LogFetchStatus::SourceError {
@@ -152,66 +223,6 @@ pub fn run_logs_query(args: &LogsQueryArgs) -> rupost::Result<i32> {
     Ok(0)
 }
 
-/// 显式 URI 按 scheme 路由（file/docker/compose/k8s/cmd）
-fn fetch_by_uri(
-    uri: &str,
-    query: &rupost::logs::types::LogQuery,
-) -> crate::Result<rupost::logs::types::LogFetchResult> {
-    use rupost::logs::sources::{LogSource, cli_preset::CliPresetSource, file::FileLogSource};
-    use rupost::logs::types::LogSourceSpec;
-
-    if uri.starts_with("file://") {
-        let mut spec = LogSourceSpec::named("cli-uri");
-        spec.path = Some(
-            rupost::logs::trust::file_uri_to_path(uri)?
-                .to_string_lossy()
-                .into_owned(),
-        );
-        spec.timezone = Some("utc".to_string());
-        return Ok(FileLogSource::from_spec(spec)?.fetch(query));
-    }
-    let (scheme, _target) = uri
-        .split_once("://")
-        .ok_or_else(|| rupost::RupostError::LogSourceError(format!("URI 缺少 scheme: {uri:?}")))?;
-    if matches!(scheme, "docker" | "compose" | "k8s") {
-        let mut spec = LogSourceSpec::named("cli-uri");
-        spec.uri = Some(uri.to_string());
-        return Ok(CliPresetSource::from_spec(spec)?.fetch(query));
-    }
-    if uri.starts_with("cmd://") {
-        // cmd:// 速写：替换 scheme 前缀后按空白切分
-        let line = rupost::logs::sources::cmd::substitute_placeholders(
-            uri.strip_prefix("cmd://").unwrap_or(uri),
-            &[],
-        );
-        let mut spec = LogSourceSpec::named("cli-uri");
-        spec.argv = Some(rupost::logs::sources::cmd::split_command_line(&line));
-        return fetch_by_spec(spec, query);
-    }
-    Err(rupost::RupostError::LogSourceError(format!(
-        "logs query 暂不支持 scheme {scheme:?}（file/docker/compose/k8s/cmd/http 命名源可用）"
-    )))
-}
-
-/// 命名源按 source_type 路由（file/http/cli_preset/cmd/plugin）
-fn fetch_by_spec(
-    spec: rupost::logs::types::LogSourceSpec,
-    query: &rupost::logs::types::LogQuery,
-) -> crate::Result<rupost::logs::types::LogFetchResult> {
-    use rupost::logs::sources::{
-        LogSource, cli_preset::CliPresetSource, file::FileLogSource, http::HttpLogSource,
-    };
-    let st = spec.source_type.as_str();
-    match st {
-        "file" => Ok(FileLogSource::from_spec(spec)?.fetch(query)),
-        "http" | "https" => Ok(HttpLogSource::from_spec(spec)?.fetch(query)),
-        "docker" | "compose" | "k8s" => Ok(CliPresetSource::from_spec(spec)?.fetch(query)),
-        other => Err(rupost::RupostError::LogSourceError(format!(
-            "命名源 source_type={other:?} 暂不可用（file|http|docker|compose|k8s 可用；cmd/plugin 随 C1-4 切片 2 接线）"
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,15 +231,18 @@ mod tests {
     #[test]
     fn invalid_rfc3339_is_parse_error() {
         let args = LogsQueryArgs {
-            source: "file:///nonexistent.log".to_string(),
+            source: Some("file:///nonexistent.log".to_string()),
+            source_flag: None,
             request_id: None,
             trace_id: None,
             from: Some("not-a-time".to_string()),
             to: None,
+            since: None,
             method: "GET".to_string(),
             path: "/".to_string(),
             status: None,
             allow_project_log_sources: false,
+            allow_project_plugins: false,
         };
         let err = run_logs_query(&args).unwrap_err();
         assert!(matches!(err, rupost::RupostError::ParseError(_)));
@@ -238,15 +252,18 @@ mod tests {
     #[test]
     fn unknown_named_source_is_source_error() {
         let args = LogsQueryArgs {
-            source: "ghost-source".to_string(),
+            source: Some("ghost-source".to_string()),
+            source_flag: None,
             request_id: None,
             trace_id: None,
             from: None,
             to: None,
+            since: None,
             method: "GET".to_string(),
             path: "/".to_string(),
             status: None,
             allow_project_log_sources: false,
+            allow_project_plugins: false,
         };
         let err = run_logs_query(&args).unwrap_err();
         assert!(matches!(err, rupost::RupostError::LogSourceError(_)));

@@ -23,5 +23,5 @@ pub mod incident;
 pub use gc::{perform_clear, perform_prune};
 pub use incident::{
     INCIDENT_SCHEMA_VERSION, IncidentArtifactNames, IncidentManifest, create_incident_bundle,
-    failure_counts,
+    failure_counts, open_incident_bundle,
 };

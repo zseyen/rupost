@@ -32,6 +32,10 @@ pub struct FailureContext {
     pub failed_assertions: Vec<FailedAssertionInfo>,
     pub response_body_snippet: Option<String>,
     pub warnings: Vec<String>,
+    /// M0 C1-4：日志取证摘要（--log-source 失败归因；40 行 / 4KiB 上限，
+    /// 已过安全出口管线——ANSI 剥离 / RedactionPolicy / mask_pii）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_excerpt: Option<String>,
     /// 失败响应的 trace 锚点（DX-Debug R7 提取协议；报告文件摄入路径无响应头数据为 None）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
@@ -111,6 +115,7 @@ mod tests {
             response_body_snippet: Some(r#"{"error":"token_expired"}"#.to_string()),
             warnings: vec![],
             trace_id: None,
+            log_excerpt: None,
         }
     }
 

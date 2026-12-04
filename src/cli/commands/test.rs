@@ -52,6 +52,19 @@ pub struct TestArgs {
     #[arg(short, long)]
     pub verbose: bool,
 
+    /// M0 C1-4：失败条目日志取证源（显式 URI 或 [logs.sources.*] 命名源；
+    /// 缺省关闭——设置后失败条目按预算抓取日志摘要注入报告/stdout）
+    #[arg(long, value_name = "SOURCE")]
+    pub log_source: Option<String>,
+
+    /// 日志抓取预算：最多对前 N 个失败条目触发远程抓取（缺省 5）
+    #[arg(long, default_value_t = 5, value_name = "N")]
+    pub max_log_fetches: usize,
+
+    /// 允许使用项目 rupost.toml [logs.sources.*]（仓库配置默认拒绝）
+    #[arg(long)]
+    pub allow_project_log_sources: bool,
+
     /// Disable automatic cookie handling
     #[arg(long)]
     pub no_cookies: bool,

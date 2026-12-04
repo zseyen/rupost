@@ -35,7 +35,9 @@ pub fn context_from_json_test_report(r: &JsonTestReport) -> FailureContext {
         response_body_snippet: r.response_body_snippet.clone(),
         warnings: r.warnings.clone(),
         // JSON 报告摄入路径无响应头数据（schema 锁定不扩字段），trace 锚点仅实时运行路径可得
+        // M0 C1-4：日志取证摘要（JSON 报告摄入路径无日志面——仅实时 --log-source 可得）
         trace_id: None,
+        log_excerpt: None,
     }
 }
 
@@ -80,7 +82,9 @@ pub fn context_from_replay_entry(e: &ReplayEntryResult) -> FailureContext {
         failed_assertions,
         response_body_snippet: e.response_body_snippet.clone(),
         warnings: Vec::new(),
+        // M0 C1-4：replay --log-source 时表现层回填 entry.log_excerpt 后随 ctx 进 AI 面
         trace_id: None,
+        log_excerpt: e.log_excerpt.clone(),
     }
 }
 
@@ -478,6 +482,7 @@ mod tests {
             response_body_snippet: None,
             warnings: vec!["变量 {{token}} 未定义".to_string()],
             trace_id: None,
+            log_excerpt: None,
         };
         let causes = infer_possible_causes(&ctx);
         assert!(causes.iter().any(|c| c.contains("未定义变量")));
@@ -503,6 +508,7 @@ mod tests {
             response_body_snippet: Some(r#"{"user":{"name":"alice"}}"#.to_string()),
             warnings: vec![],
             trace_id: None,
+            log_excerpt: None,
         };
         let causes = infer_possible_causes(&ctx);
         assert!(
@@ -529,6 +535,7 @@ mod tests {
             response_body_snippet: None,
             warnings: vec![],
             trace_id: None,
+            log_excerpt: None,
         };
         assert!(
             infer_possible_causes(&base("connection refused"))
@@ -649,6 +656,9 @@ mod tests {
             body_matched: None,
             body_diff: None,
             response_body_snippet: None,
+            request_id: None,
+            trace_id: None,
+            log_excerpt: None,
         }
     }
 

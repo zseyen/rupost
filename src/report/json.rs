@@ -428,6 +428,7 @@ mod tests {
             timing_attribution: None,
             sensitive_keys: sensitive.iter().map(|s| s.to_string()).collect(),
             no_redact_keys: no_redact.iter().map(|s| s.to_string()).collect(),
+            log_excerpt: None,
         };
 
         // ① 默认：token 键值 URL 掩码； masking=builtin

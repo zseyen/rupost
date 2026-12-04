@@ -110,7 +110,13 @@ pub struct LogSourceSpec {
     pub name: String,
     /// 源类型：`file` | `http` | `docker` | `compose` | `k8s` | `cmd` | `plugin`
     /// （`https` 归并 `http`；显式 URI 形态时由 scheme 推导，可缺省）
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    /// serde 规范名 `type`（02 §2.3 冻结拼写）；`source_type` 为兼容别名
+    #[serde(
+        rename = "type",
+        alias = "source_type",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub source_type: String,
     /// 显式 URI 形态（Tier2/3 预设：`docker://<container>` / `k8s://<ns>/<sel>` 等）
     #[serde(default, skip_serializing_if = "Option::is_none")]

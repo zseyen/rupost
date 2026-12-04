@@ -360,6 +360,7 @@ impl WsRunner {
             timing_attribution: None,
             sensitive_keys: Vec::new(),
             no_redact_keys: Vec::new(),
+            log_excerpt: None,
         };
 
         // 保存历史记录 (WebSocket 专用)

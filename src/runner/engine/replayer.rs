@@ -75,6 +75,15 @@ pub struct ReplayEntryResult {
     /// 实际响应片段（采集点经 redact_and_truncate_body 脱敏）；仅失败条目采集，供 AI 桥
     #[serde(default)]
     pub response_body_snippet: Option<String>,
+    /// 响应侧 X-Request-Id（M0 C1-4：日志取证级 1 锚点，Q1-A 独立提取）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// 响应侧 Traceparent trace-id 段
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+    /// 日志取证摘要（--log-source + 失败条目时由表现层回填；随 context 进 AI 面）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_excerpt: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -309,6 +318,7 @@ impl ReplayExecutor {
                 "[✗]".bold().red(),
                 mismatch_msg
             );
+            let (request_id, trace_id) = crate::logs::collect::extract_anchors(&res.headers);
             return ReplayEntryResult {
                 request_number,
                 method: entry.request.method.clone(),
@@ -320,6 +330,9 @@ impl ReplayExecutor {
                 error: Some(mismatch_msg),
                 body_matched: Some(false),
                 body_diff: None,
+                request_id,
+                trace_id,
+                log_excerpt: None,
                 // 与正常失败路径同源脱敏（审查 P1-3：replay --explain 会把
                 // 该字段送进 FailureContext/LLM，明文凭据不得出站）
                 response_body_snippet: Some(crate::security::redact::redact_and_truncate_body(
@@ -403,6 +416,7 @@ impl ReplayExecutor {
         // 失败条目采集脱敏片段（Gap Review P3：直上 LLM 前必经脱敏截断）
         let response_body_snippet = if matched { None } else { Some(redacted_body()) };
 
+        let (request_id, trace_id) = crate::logs::collect::extract_anchors(&res.headers);
         ReplayEntryResult {
             request_number,
             method: entry.request.method.clone(),
@@ -415,6 +429,9 @@ impl ReplayExecutor {
             body_matched,
             body_diff,
             response_body_snippet,
+            request_id,
+            trace_id,
+            log_excerpt: None,
         }
     }
 
@@ -535,6 +552,9 @@ impl ReplayExecutor {
             body_matched: None,
             body_diff: None,
             response_body_snippet: None,
+            request_id: None,
+            trace_id: None,
+            log_excerpt: None,
         }
     }
 }
@@ -714,6 +734,9 @@ mod tests {
             body_matched: None,
             body_diff: None,
             response_body_snippet: None,
+            request_id: None,
+            trace_id: None,
+            log_excerpt: None,
         }
     }
 

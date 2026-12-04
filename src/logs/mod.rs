@@ -12,6 +12,7 @@
 //! [`types::DEFAULT_TIME_WINDOW_SLACK_SECS`]；`time_window_slack_secs` 越界
 //! 配置期 exit 2。
 
+pub mod collect;
 pub mod correlate;
 pub mod sources;
 pub mod trust;

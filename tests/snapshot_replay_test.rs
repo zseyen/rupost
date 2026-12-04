@@ -1119,6 +1119,7 @@ async fn test_save_batch_snapshot_preserves_error_when_response_is_none() {
         timing_attribution: None,
         sensitive_keys: Vec::new(),
         no_redact_keys: Vec::new(),
+        log_excerpt: None,
     };
 
     let batch = vec![(PathBuf::from("test.http"), vec![fail_result])];

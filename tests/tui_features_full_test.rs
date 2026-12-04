@@ -253,6 +253,7 @@ async fn test_r7_failure_switches_to_diagnose_tab() {
         timing_attribution: None,
         sensitive_keys: Vec::new(),
         no_redact_keys: Vec::new(),
+        log_excerpt: None,
     };
     state.handle_request_result(failed, std::collections::HashMap::new(), 1);
 

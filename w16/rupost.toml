@@ -1,0 +1,7 @@
+default_env = "dev"
+
+[environments.dev]
+base_url = "http://127.0.0.1:61914"
+
+[logs]
+time_window_slack_secs = 5

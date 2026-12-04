@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-04T13:27:10.928557Z",
+  "environment": null,
+  "runner_fingerprint": {
+    "os": "macos",
+    "arch": "aarch64",
+    "rupost_version": "0.5.1"
+  },
+  "masking": "secrets",
+  "entries": [
+    {
+      "request_number": 1,
+      "name": null,
+      "file_path": "/Users/zsyzzx/project/rust/rupost/w16/boom2.http",
+      "success": false,
+      "outcome": "fail",
+      "status": 500,
+      "duration_us": 3398,
+      "plugin_duration_us": null,
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:61914/api/boom",
+        "headers": [],
+        "body": null
+      },
+      "response": {
+        "status": 500,
+        "headers": [
+          [
+            "server",
+            "BaseHTTP/0.6 Python/3.9.6"
+          ],
+          [
+            "date",
+            "Fri, 04 Dec 2026 13:27:10 GMT"
+          ],
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "content-length",
+            "71"
+          ]
+        ],
+        "body": "{\"error\":{\"code\":\"INTERNAL\",\"message\":\"ship failed after payment\"}}",
+        "body_truncated": false,
+        "body_sha256": "c41abf172b5961ac65e66c3c436083bf8c21129c8682da57bc409dbec90241fe"
+      },
+      "error": {
+        "kind": "AssertionFailed",
+        "message": "status == 200 (expected == 200, got 500)",
+        "duration_ms": 3,
+        "occurred_at": "2026-12-04T13:27:10.927172Z"
+      },
+      "timing_waterfall": {
+        "dns_lookup_us": null,
+        "tcp_connect_us": 283,
+        "tls_handshake_us": null,
+        "ttfb_us": 1920,
+        "transfer_us": 1195,
+        "total_us": 3398
+      },
+      "timing_source": "connector",
+      "timing_attribution": "exact",
+      "socket_diagnostics": null,
+      "assertions": [
+        {
+          "expression": "status == 200",
+          "passed": false,
+          "actual": "500",
+          "expected": "== 200"
+        }
+      ]
+    }
+  ]
+}

@@ -94,6 +94,15 @@ impl ConfigLoader {
     /// 返回 `(来源路径, 原文)`；两者皆缺 → `Ok(None)`（消费方取出厂默认）。
     /// 读失败属配置期故障 → `LogSourceError`（exit 2），不静默降级。
     pub fn find_logs_document() -> crate::Result<Option<(std::path::PathBuf, String)>> {
+        Self::find_logs_document_with_base(None)
+    }
+
+    /// 带「套件相邻」回退的发现链（N-1/W18）：`~/.rupost/logs.toml` → cwd 上溯
+    /// `rupost.toml` → `base`（套件文件所在目录）上溯。cwd 与套件目录分离时
+    /// （`rupost t repo/suite.http` 自他处执行），项目 [logs] 配置仍可发现。
+    pub fn find_logs_document_with_base(
+        base: Option<&std::path::Path>,
+    ) -> crate::Result<Option<(std::path::PathBuf, String)>> {
         if let Some(home) = platform::home_dir() {
             let user = home.join(".rupost").join("logs.toml");
             if user.exists() {
@@ -103,15 +112,39 @@ impl ConfigLoader {
                 return Ok(Some((user, raw)));
             }
         }
-        match Self::find_config_path() {
-            Some(p) => {
-                let raw = std::fs::read_to_string(&p).map_err(|e| {
-                    crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", p.display()))
-                })?;
-                Ok(Some((p, raw)))
-            }
-            None => Ok(None),
+        if let Some(p) = Self::find_config_path() {
+            let raw = std::fs::read_to_string(&p).map_err(|e| {
+                crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", p.display()))
+            })?;
+            return Ok(Some((p, raw)));
         }
+        // 套件目录上溯（cwd 链未命中时的回退；优先级低于 cwd 链——不改变既有语义）
+        if let Some(start) = base {
+            let mut current = if start.is_dir() {
+                start.to_path_buf()
+            } else {
+                start
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| start.to_path_buf())
+            };
+            loop {
+                let candidate = current.join(Self::CONFIG_FILE);
+                if candidate.exists() {
+                    let raw = std::fs::read_to_string(&candidate).map_err(|e| {
+                        crate::RupostError::LogSourceError(format!(
+                            "读取 {} 失败: {e}",
+                            candidate.display()
+                        ))
+                    })?;
+                    return Ok(Some((candidate, raw)));
+                }
+                if !current.pop() {
+                    break;
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →

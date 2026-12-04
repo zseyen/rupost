@@ -36,6 +36,8 @@ pub struct LogCollectOptions {
     pub allow_project_log_sources: bool,
     /// 项目仓 ./.rupost/plugins 插件放行（§13：仓库可执行配置默认拒绝）
     pub allow_project_plugins: bool,
+    /// N-1/W18：套件相邻配置发现基点（cwd 链未命中时上溯回退）
+    pub config_base: Option<std::path::PathBuf>,
 }
 
 impl LogCollectOptions {
@@ -50,11 +52,18 @@ impl LogCollectOptions {
             max_log_fetches: max_log_fetches.max(1),
             allow_project_log_sources,
             allow_project_plugins,
+            config_base: None,
         }
     }
 
     pub fn is_enabled(&self) -> bool {
         self.log_source.as_deref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// N-1/W18：套件相邻配置发现基点（套件文件/目录；None = 仅 cwd 链）
+    pub fn with_config_base(mut self, base: Option<std::path::PathBuf>) -> Self {
+        self.config_base = base;
+        self
     }
 }
 
@@ -127,11 +136,11 @@ pub fn collect_result(
         .as_deref()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| RupostError::LogSourceError("--log-source 未提供".to_string()))?;
-    let config = crate::logs::resolve_logs_config()?;
+    let config = crate::logs::resolve_logs_config_with_base(opts.config_base.as_deref())?;
     let resolved = resolve_log_source(
         source_arg,
         &config.sources,
-        &config.sources,
+        &config.project_sources,
         opts.allow_project_log_sources,
     )?;
     let result = match resolved {

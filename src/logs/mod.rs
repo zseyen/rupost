@@ -22,10 +22,27 @@ use crate::RupostError;
 use crate::logs::types::{DEFAULT_TIME_WINDOW_SLACK_SECS, LogSourceSpec};
 
 /// 解析后的日志取证配置（C1-4 接线层消费）
+///
+/// **来源区分（N-1/W18 S 级修复）**：`sources` 仅用户级（`~/.rupost/logs.toml`，
+/// 免门控）；`project_sources` 仅项目级（`rupost.toml`，须经
+/// `--allow-project-log-sources` 放行）。此前单表双传使 trust 门控在 collect
+/// 路径成为死代码（项目源恒命中 user 臂）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LogsConfig {
     pub time_window_slack_secs: u32,
     pub sources: std::collections::BTreeMap<String, LogSourceSpec>,
+    pub project_sources: std::collections::BTreeMap<String, LogSourceSpec>,
+}
+
+impl LogsConfig {
+    /// 自动接线清单（N-1/W18）：用户级在前、项目级在后，段内保持配置序
+    pub fn all_source_names(&self) -> Vec<String> {
+        self.sources
+            .keys()
+            .chain(self.project_sources.keys())
+            .cloned()
+            .collect()
+    }
 }
 
 /// `[logs]` 段原始形态（toml 反序列化载体；未知顶层键容忍——追加式演进）
@@ -63,20 +80,40 @@ pub fn parse_logs_config_from(
         .time_window_slack_secs
         .unwrap_or(DEFAULT_TIME_WINDOW_SLACK_SECS);
     trust::validate_slack_secs(slack)?;
+    let table = section.sources.unwrap_or_default();
+    // 来源按文档文件名裁决：`rupost.toml` = 项目级（须放行）；`logs.toml` = 用户级
+    let is_project = origin
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "rupost.toml");
+    let (sources, project_sources) = if is_project {
+        (Default::default(), table)
+    } else {
+        (table, Default::default())
+    };
     Ok(LogsConfig {
         time_window_slack_secs: slack,
-        sources: section.sources.unwrap_or_default(),
+        sources,
+        project_sources,
     })
 }
 
 /// 配置发现 + 解析总入口（C1-4 接线层调用）：
 /// `~/.rupost/logs.toml` 优先，回退项目 `rupost.toml`；两者皆缺 → 出厂默认。
 pub fn resolve_logs_config() -> Result<LogsConfig, RupostError> {
-    match crate::variable::ConfigLoader::find_logs_document()? {
+    resolve_logs_config_with_base(None)
+}
+
+/// 带「套件相邻」回退的配置解析（N-1/W18：套件目录上溯 rupost.toml）
+pub fn resolve_logs_config_with_base(
+    base: Option<&std::path::Path>,
+) -> Result<LogsConfig, RupostError> {
+    match crate::variable::ConfigLoader::find_logs_document_with_base(base)? {
         Some((path, raw)) => parse_logs_config_from(&raw, &path),
         None => Ok(LogsConfig {
             time_window_slack_secs: DEFAULT_TIME_WINDOW_SLACK_SECS,
             sources: Default::default(),
+            project_sources: Default::default(),
         }),
     }
 }
@@ -152,6 +189,7 @@ path = "/var/log/app.log"
         LogsConfig {
             time_window_slack_secs: DEFAULT_TIME_WINDOW_SLACK_SECS,
             sources: BTreeMap::new(),
+            project_sources: BTreeMap::new(),
         }
     }
 }

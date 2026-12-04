@@ -33,6 +33,12 @@ const CONTINUATION_PREFIXES: [&str; 8] = [
 /// 返回 `(时间戳, 正文)`；非时间戳前缀返回 `(None, 原行)`。
 pub fn strip_log_prefix(line: &str) -> (Option<DateTime<Utc>>, &str) {
     let trimmed = line.trim_start();
+    // 方括号时间戳前缀（`[RFC3339] INFO ...`——logfmt/mock 靶场常见形态，N-1/W16）：
+    // 先剥一层 `[`，head 尾随 `]` 在解析前剥除；短 token 走下方 sep<20 兜底原样返回
+    let (trimmed, had_bracket) = match trimmed.strip_prefix('[') {
+        Some(t) => (t, true),
+        None => (trimmed, false),
+    };
     // RFC3339 前缀至少 20 字符（`YYYY-MM-DDTHH:MM:SSZ`）；先找空白/制表分界
     let Some(sep) = trimmed.find(char::is_whitespace) else {
         return (None, line);
@@ -40,7 +46,12 @@ pub fn strip_log_prefix(line: &str) -> (Option<DateTime<Utc>>, &str) {
     if sep < 20 {
         return (None, line);
     }
-    let head = &trimmed[..sep];
+    let head_raw = &trimmed[..sep];
+    let head = if had_bracket {
+        head_raw.strip_suffix(']').unwrap_or(head_raw)
+    } else {
+        head_raw
+    };
     let Ok(ts) = DateTime::parse_from_rfc3339(head) else {
         return (None, line);
     };
@@ -327,6 +338,21 @@ mod tests {
         // 单词行不 panic
         let (t, _) = strip_log_prefix("notimestamp");
         assert!(t.is_none());
+        // 方括号时间戳（N-1/W16 靶场实测形态：[RFC3339] INFO ...）——
+        // mock/logfmt 常见 `[<ts>]` 前缀，此前判 None 导致时间窗回退失明（RawWindow）
+        let line = "[2026-12-04T10:00:00.123Z] INFO request_id=rid-7 GET /api/boom -> 500";
+        let (t, body) = strip_log_prefix(line);
+        assert!(t.is_some(), "方括号时间戳必须可解析: {line}");
+        assert_eq!(body, "INFO request_id=rid-7 GET /api/boom -> 500");
+        // 方括号 + CRI 双前缀叠加
+        let line = "[2026-12-04T10:00:00.123456Z] stdout F k8s line";
+        let (t, body) = strip_log_prefix(line);
+        assert!(t.is_some());
+        assert_eq!(body, "k8s line");
+        // 方括号但内部非时间戳 → 原样（不误剥）
+        let (t, body) = strip_log_prefix("[warn] something");
+        assert!(t.is_none());
+        assert_eq!(body, "[warn] something");
     }
 
     // ---- group_multiline ----

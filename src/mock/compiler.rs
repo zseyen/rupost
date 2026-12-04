@@ -1,5 +1,4 @@
 use crate::Result;
-use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::error::RupostError;
 use crate::mock::matcher::MockRouteConfig;
 use crate::mock::variant::{
@@ -53,12 +52,8 @@ impl MockCompiler {
 
                 let delay_ms = match var.delay_ms {
                     Some(raw) if raw > MAX_MOCK_DELAY_MS => {
-                        StderrWarningSink.emit(
-                            WarningSeverity::Alert,
-                            "mock_compiler",
-                            &format!(
-                                "@mock-delay {raw}ms 超上限 {MAX_MOCK_DELAY_MS}ms，已截断（{method} {path}）"
-                            ),
+                        tracing::warn!(
+                            "@mock-delay {raw}ms 超上限 {MAX_MOCK_DELAY_MS}ms，已截断（{method} {path}）"
                         );
                         MAX_MOCK_DELAY_MS
                     }

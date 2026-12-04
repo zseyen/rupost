@@ -8,6 +8,7 @@ mod generate;
 mod history;
 mod import;
 mod init;
+pub(crate) mod logs;
 mod mock;
 mod replay;
 mod test;
@@ -29,6 +30,7 @@ pub use generate::GenerateArgs;
 pub use history::HistoryCommands;
 pub use import::{ImportCommands, ImportCurlArgs};
 pub use init::InitArgs;
+pub use logs::LogsCommands;
 pub use mock::MockArgs;
 pub use replay::ReplayArgs;
 pub use test::TestArgs;
@@ -51,6 +53,13 @@ pub enum Commands {
     History {
         #[command(subcommand)]
         command: HistoryCommands,
+    },
+
+    /// Log forensics query (M0 C1-4)
+    #[command(alias = "lg")]
+    Logs {
+        #[command(subcommand)]
+        command: LogsCommands,
     },
 
     /// Generate test file from history

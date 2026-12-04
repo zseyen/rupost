@@ -18,6 +18,14 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
+        Some(Commands::Logs { command }) => {
+            let crate::cli::commands::LogsCommands::Query(args) = command;
+            // 三值退出码：命中 0 / 未命中 1 / 配置或来源错误 2（run_logs_query 内裁决）
+            let code = crate::cli::commands::logs::run_logs_query(&args)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         Some(Commands::Test(args)) => {
             let crate::cli::TestArgs {
                 paths,

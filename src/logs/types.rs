@@ -112,6 +112,9 @@ pub struct LogSourceSpec {
     /// （`https` 归并 `http`；显式 URI 形态时由 scheme 推导，可缺省）
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_type: String,
+    /// 显式 URI 形态（Tier2/3 预设：`docker://<container>` / `k8s://<ns>/<sel>` 等）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
     // ---- Tier 1 · file ----
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,

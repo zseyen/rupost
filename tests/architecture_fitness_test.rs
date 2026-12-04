@@ -116,6 +116,8 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     // 配置发现复用 ConfigLoader（[logs] 段 + ~/.rupost/logs.toml 优先级）
     ("logs", "security"),
     ("logs", "variable"),
+    // M0 C1-3：cmd:// 执行复用 platform::ProcessGroupGuard（超时组杀防孤儿）
+    ("logs", "platform"),
     // reporter（表现层）
     ("reporter", "http"),
     ("reporter", "report"),

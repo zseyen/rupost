@@ -316,7 +316,9 @@ impl<F: HttpFetcher> LogSource for HttpLogSource<F> {
             Ok(raw_lines) => (raw_lines, None, LogFetchStatus::NoMatch),
             Err(e) => (
                 Vec::new(),
-                Some(crate::security::redact::mask_pii(&e.to_string())),
+                Some(crate::security::redact::mask_pii(
+                    &crate::security::redact::mask_inline_secrets(&e.to_string()),
+                )),
                 LogFetchStatus::SourceError,
             ),
         };

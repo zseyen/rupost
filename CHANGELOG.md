@@ -6,8 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
-### Added（M0 日志取证 · C1-1…4 切片 1）
+### Added（M0 日志取证 · C1-1…4）
 
+- **`test` / `replay` 日志取证接线**（C1-4）：`--log-source`（显式 URI 或 `[logs.sources.*]` 命名源）+ `--max-log-fetches`（抓取预算，缺省前 5 个失败条目，超出注记 `omitted log fetches`）+ `--allow-project-log-sources`/`--allow-project-plugins` 双门控；失败条目抓取经统一安全出口（ANSI 剥离→RedactionPolicy→mask_pii→40 行/4KiB 截断）注入 stdout 与 `FailureContext.log_excerpt`（AI 归因面）；replay 取证先行——不随回放匹配结果起落；`replay <目录>` 打开 incident 复现包，缺件/篡改（snapshot.json sha256 对 manifest 摘要）即 exit 2 指名文件（W21 完整性门）；`logs query --source <URI> --since 5m` 相对窗口形态。
+- **安全门控（本轮审计修复）**：`plugin://` 项目目录发现须 `--allow-project-plugins` 显式放行（恶意仓植入插件封堵，用户 `~/.rupost/plugins` 免门控）；命名源 `type` 字段规范拼写（`source_type` 兼容别名）。
 - **日志取证核心管道 `src/logs/`**（C1-1，02 §2.2 接口冻结 v1.0）：`LogQuery`（**无派生 `since_secs`**——执行时刻动态计算，F-12）/三态 `LogFetchStatus`/三模式 `LogMatchMode`/`LogFetchResult`/`LogSourceSpec`（`deny_unknown_fields`——明文 `token` 字段配置即拒）；多行归组（Docker/CRI 前缀剥离、栈帧续行、120 行上限）、两级过滤（级 1 精确关联 ID 命中则窗口噪声不混入；级 2 `[start-slack, end+slack]`+path/错误标记）、安全出口流水线（ANSI 剥离→RedactionPolicy→mask_pii→截断）；`[logs]` 配置（`~/.rupost/logs.toml` 优先于项目 rupost.toml，`time_window_slack_secs` 缺省 2、越界 0..=300 配置期拒绝）；`LogSourceError` → exit 2。
 - **Tier 1/2/3 日志源**（C1-2/C1-3）：`file://`（64KB 块逆向读、2MB 上限、lossy UTF-8、轮转补读、时区）；`http(s)://`（loki/es/custom 预设、`token_env` 仅 env 名、`wait_ms` 首查退避一次）；`docker://|compose://|k8s://`（纯 argv 冻结模板+目标白名单）；`cmd://`（跨平台占位符、无 shell、10s 超时+进程组组杀+2MB 截断）；`plugin://`（manifest 须显式 `capabilities=["log_source"]`——F-24，Stdio IPC 无派生字段，输出强制二次脱敏）。
 - **`rupost logs query` 子命令**（C1-4 切片 1）：显式 URI 或命名源查询，命中 exit 0 / 未命中 exit 1 / 配置或来源错误 exit 2；`--allow-project-log-sources` 门控与插件同型（仓库配置默认拒绝）。

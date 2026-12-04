@@ -1,4 +1,4 @@
-//! M0 C1-3（02 §2.3 Tier 2）：`docker://` / `compose://` / `k8s://` 纯 argv 预设。
+//! M0 C1-3（02-architecture-and-tech-choices.md §2.3 Tier 2）：`docker://` / `compose://` / `k8s://` 纯 argv 预设。
 //!
 //! 安全纪律：**纯 argv，无 shell**——命令串按表驱动模板拼接，目标/服务/命名
 //! 空间等 URI 成分经白名单字符校验（防 `; rm -rf` 经容器名注入参数面）；
@@ -229,7 +229,7 @@ use chrono::Utc;
 mod tests {
     use super::*;
 
-    /// argv 决策表（02 §2.3 冻结模板逐字段）
+    /// argv 决策表（02-architecture-and-tech-choices.md §2.3 冻结模板逐字段）
     #[test]
     fn preset_argv_tables() {
         let docker = build_docker_argv("order-svc", 90).unwrap();

@@ -32,6 +32,7 @@ GET http://example.com/api/test
 
     let options = TestSuiteOptions {
         paths: vec![http_file.to_string_lossy().to_string()],
+        config_base: None,
         mode: "sequential".to_string(),
         concurrency: 1,
         report: "html".to_string(),
@@ -160,6 +161,7 @@ Accept: text/event-stream
 
     let options = TestSuiteOptions {
         paths: vec![http_file.to_string_lossy().to_string()],
+        config_base: None,
         mode: "sequential".to_string(),
         concurrency: 1,
         report: "terminal".to_string(),

@@ -107,6 +107,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 }
             }
             let options = rupost::runner::TestSuiteOptions {
+                config_base: suite_base.clone(),
                 paths,
                 mode,
                 concurrency,

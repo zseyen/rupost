@@ -1,4 +1,4 @@
-//! M0 C1-1（02 §2.4 + development_standards §13）：日志源信任边界——纯决策。
+//! M0 C1-1（02-architecture-and-tech-choices.md §2.4 + development_standards §13）：日志源信任边界——纯决策。
 //!
 //! 裁决面：slack 合法范围、项目仓库配置源默认拒绝（供应链姿态，与插件
 //! `--allow-project-log-sources` 同型）、命名源解析优先级。所有裁决表驱动，

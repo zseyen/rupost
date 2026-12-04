@@ -1,4 +1,4 @@
-//! M0 C1-2（02 §2.3 Tier 1 · `http(s)://`）：Loki / Elasticsearch / custom 查询源。
+//! M0 C1-2（02-architecture-and-tech-choices.md §2.3 Tier 1 · `http(s)://`）：Loki / Elasticsearch / custom 查询源。
 //!
 //! 冻结纪律：
 //! - 凭据只走 `token_env`（环境变量名）——env 缺失按 `SourceError` 三态上浮

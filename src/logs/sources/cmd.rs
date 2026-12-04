@@ -1,4 +1,4 @@
-//! M0 C1-3（02 §2.3 Tier 2 · `cmd://`）：跨平台 {placeholder} 参数化命令源。
+//! M0 C1-3（02-architecture-and-tech-choices.md §2.3 Tier 2 · `cmd://`）：跨平台 {placeholder} 参数化命令源。
 //!
 //! 安全纪律：**无 shell**——推荐数组配置 `argv = ["...", "{request_id}"]`；
 //! 单字符串速写经受控占位符替换后按空白切分（不识别引号嵌套套件，文档写明）。

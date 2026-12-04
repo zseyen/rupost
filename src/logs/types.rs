@@ -1,4 +1,4 @@
-//! M0 C1-1（[02 §2.2](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)
+//! M0 C1-1（[02-architecture-and-tech-choices.md §2.2](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)
 //! 接口冻结 v1.0）：日志取证核心类型。
 //!
 //! 冻结纪律：字段只增不改名；[`LogQuery`] **禁止**派生 `since_secs` 存储
@@ -8,11 +8,11 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// 无精确关联 ID 时 TimeWindowPath 两侧松弛秒数缺省（02 §2.4 Q14 冻结）
+/// 无精确关联 ID 时 TimeWindowPath 两侧松弛秒数缺省（02-architecture-and-tech-choices.md §2.4 Q14 冻结）
 pub const DEFAULT_TIME_WINDOW_SLACK_SECS: u32 = 2;
 /// slack 合法范围上限（越界配置期 exit 2；0 表示不加松弛）
 pub const MAX_TIME_WINDOW_SLACK_SECS: u32 = 300;
-/// 单次批量运行默认最多对前 N 个失败条目触发远程日志抓取（02 §2.4 全局抓取预算）
+/// 单次批量运行默认最多对前 N 个失败条目触发远程日志抓取（02-architecture-and-tech-choices.md §2.4 全局抓取预算）
 pub const DEFAULT_MAX_LOG_FETCHES: usize = 5;
 /// 抓取事件默认行数上限（防畸形大段文本）
 pub const DEFAULT_MAX_LINES: usize = 200;
@@ -100,7 +100,7 @@ pub struct LogFetchResult {
 /// `[logs.sources.<name>]` 段，冻结字段面）。
 ///
 /// 凭据纪律：**只有 `token_env`**（环境变量名）——`deny_unknown_fields` 使
-/// `token = "明文"` 等凭据字面量键在反序列化层即被拒（02 §2.3「出现明文
+/// `token = "明文"` 等凭据字面量键在反序列化层即被拒（02-architecture-and-tech-choices.md §2.3「出现明文
 /// token 字段即配置报错」的机制化），同时锁死字段拼写笔误静默丢配置。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,7 +110,7 @@ pub struct LogSourceSpec {
     pub name: String,
     /// 源类型：`file` | `http` | `docker` | `compose` | `k8s` | `cmd` | `plugin`
     /// （`https` 归并 `http`；显式 URI 形态时由 scheme 推导，可缺省）
-    /// serde 规范名 `type`（02 §2.3 冻结拼写）；`source_type` 为兼容别名
+    /// serde 规范名 `type`（02-architecture-and-tech-choices.md §2.3 冻结拼写）；`source_type` 为兼容别名
     #[serde(
         rename = "type",
         alias = "source_type",
@@ -186,7 +186,7 @@ impl LogSourceSpec {
 mod tests {
     use super::*;
 
-    /// 冻结契约（02 §2.2）：serde 字段名与 snake_case 三态/模式拼写锁定——
+    /// 冻结契约（02-architecture-and-tech-choices.md §2.2）：serde 字段名与 snake_case 三态/模式拼写锁定——
     /// 下游（incident bundle / 插件 IPC / replay）按此消费，改名即断链。
     #[test]
     fn test_frozen_serde_contract() {

@@ -1,7 +1,7 @@
 //! M0（[07 §9 C1-1](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md)）：
 //! 日志取证核心管道——replay/test 失败归因的日志证据面。
 //!
-//! 模块分层（02 §2.1）：
+//! 模块分层（02-architecture-and-tech-choices.md §2.1）：
 //! - [`types`]：接口冻结（`LogQuery` / `LogFetchResult` / 三态 / `LogSourceSpec`）；
 //! - [`correlate`]：纯函数后处理（多行归组、两级过滤、安全出口流水线）；
 //! - [`trust`]：§13 信任边界决策（项目源默认拒绝、明文凭据拒收、slack 范围）；

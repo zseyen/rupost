@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "rupost"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "assert_cmd",
  "async-trait",
@@ -2885,7 +2885,7 @@ dependencies = [
 
 [[package]]
 name = "rupost-ai"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "mockall",

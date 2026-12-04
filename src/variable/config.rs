@@ -34,6 +34,32 @@ impl ConfigLoader {
 
     /// 查找配置文件物理路径（查找顺序：当前目录 -> 父目录递归 -> ~/.config/rupost/）
     pub fn find_config_path() -> Option<std::path::PathBuf> {
+        Self::find_config_path_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的配置发现（N-1/W18）：`base`（套件父目录）上溯命中
+    /// 即返回；未命中回退 cwd 上溯链 + `~/.config/rupost/` 出厂位。此前 cwd 链
+    /// 先行会命中间接祖先的同名配置，遮蔽套件自身的项目配置（W18 正向对照不可达）。
+    pub fn find_config_path_with_base(base: Option<&Path>) -> Option<std::path::PathBuf> {
+        if let Some(start) = base {
+            let mut current = if start.is_dir() {
+                start.to_path_buf()
+            } else {
+                start
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| start.to_path_buf())
+            };
+            loop {
+                let candidate = current.join(Self::CONFIG_FILE);
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+                if !current.pop() {
+                    break;
+                }
+            }
+        }
         if let Ok(mut current) = std::env::current_dir() {
             loop {
                 let config_path = current.join(Self::CONFIG_FILE);
@@ -112,39 +138,44 @@ impl ConfigLoader {
                 return Ok(Some((user, raw)));
             }
         }
+        // 套件目录上溯优先（N-1/W18 复跑教训：cwd 链先行的间接祖先同名配置会
+        // 遮蔽套件自身的项目配置——具体性优先，cwd 链降为回退）
+        if let Some(found) = Self::walk_up_config_file(base) {
+            let raw = std::fs::read_to_string(&found).map_err(|e| {
+                crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", found.display()))
+            })?;
+            return Ok(Some((found, raw)));
+        }
         if let Some(p) = Self::find_config_path() {
             let raw = std::fs::read_to_string(&p).map_err(|e| {
                 crate::RupostError::LogSourceError(format!("读取 {} 失败: {e}", p.display()))
             })?;
             return Ok(Some((p, raw)));
         }
-        // 套件目录上溯（cwd 链未命中时的回退；优先级低于 cwd 链——不改变既有语义）
-        if let Some(start) = base {
-            let mut current = if start.is_dir() {
-                start.to_path_buf()
-            } else {
-                start
-                    .parent()
-                    .map(|p| p.to_path_buf())
-                    .unwrap_or_else(|| start.to_path_buf())
-            };
-            loop {
-                let candidate = current.join(Self::CONFIG_FILE);
-                if candidate.exists() {
-                    let raw = std::fs::read_to_string(&candidate).map_err(|e| {
-                        crate::RupostError::LogSourceError(format!(
-                            "读取 {} 失败: {e}",
-                            candidate.display()
-                        ))
-                    })?;
-                    return Ok(Some((candidate, raw)));
-                }
-                if !current.pop() {
-                    break;
-                }
+        Ok(None)
+    }
+
+    /// 自 base（文件取父目录）向上逐级找 `rupost.toml`；base 为 None 返回 None
+    fn walk_up_config_file(base: Option<&Path>) -> Option<std::path::PathBuf> {
+        let start = base?;
+        let mut current = if start.is_dir() {
+            start.to_path_buf()
+        } else {
+            start
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| start.to_path_buf())
+        };
+        loop {
+            let candidate = current.join(Self::CONFIG_FILE);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+            if !current.pop() {
+                break;
             }
         }
-        Ok(None)
+        None
     }
 
     /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →
@@ -266,15 +297,23 @@ impl ConfigLoader {
     }
 
     pub fn find_and_load() -> (Option<VariableConfig>, Vec<String>) {
+        Self::find_and_load_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的整包加载（N-1/W18：变量面与 [logs] 同一发现语义；
+    /// 解析/告警行为与 find_and_load 同源——try_load_config_file 单点复用）
+    pub fn find_and_load_with_base(base: Option<&Path>) -> (Option<VariableConfig>, Vec<String>) {
         let mut warnings = Vec::new();
         let config =
-            Self::find_config_path().and_then(|path| match Self::try_load_config_file(&path) {
-                Ok(config) => config,
-                Err(e) => {
-                    warnings.push(e);
-                    None
-                }
-            });
+            Self::find_config_path_with_base(base).and_then(
+                |path| match Self::try_load_config_file(&path) {
+                    Ok(config) => config,
+                    Err(e) => {
+                        warnings.push(e);
+                        None
+                    }
+                },
+            );
         (config, warnings)
     }
 
@@ -425,9 +464,25 @@ impl ConfigLoader {
         var_specs: &[String],
         env_file: Option<&str>,
     ) -> (VariableContext, Vec<String>) {
+        Self::load_context_with_var_specs_base(env_name, var_specs, env_file, None)
+    }
+
+    /// 带「套件相邻」优先的上下文装配（N-1/W18：`rupost t <suite>` 时变量
+    /// [environments] 与 [logs]/预检同一发现语义——base 上溯优先于 cwd 链）
+    pub fn load_context_with_var_specs_base(
+        env_name: Option<&str>,
+        var_specs: &[String],
+        env_file: Option<&str>,
+        base: Option<&Path>,
+    ) -> (VariableContext, Vec<String>) {
         let (cli_vars, mut warnings) = Self::parse_cli_vars_with_warnings(var_specs);
-        let (context, ctx_warnings) = Self::load_context(env_name, &cli_vars, env_file);
-        warnings.extend(ctx_warnings);
+        let (config, mut cfg_warnings) = Self::find_and_load_with_base(base);
+        let config = config.unwrap_or_default();
+        let env_file_to_load = env_file.map(|p| (p, true)).or(Some((".env", false)));
+        let (context, env_warnings) =
+            Self::build_context(&config, env_name, &cli_vars, env_file_to_load);
+        warnings.append(&mut cfg_warnings);
+        warnings.extend(env_warnings);
         (context, warnings)
     }
 }

@@ -1,4 +1,4 @@
-//! M0 C1-3（02 §2.3 Tier 3 · `plugin://`）：插件日志源 Stdio IPC 桥接。
+//! M0 C1-3（02-architecture-and-tech-choices.md §2.3 Tier 3 · `plugin://`）：插件日志源 Stdio IPC 桥接。
 //!
 //! 安全纪律（F-24）：插件 manifest 必须显式声明 `capabilities` 含 `log_source`
 //! ——缺省视为请求插件，`plugin://` 拒绝调用无能力插件；IPC 协议为纯 JSON

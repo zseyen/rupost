@@ -1,4 +1,4 @@
-//! M0 C1-1（02 §2.4）：多行归组、两级过滤与安全出口流水线——**纯函数**。
+//! M0 C1-1（02-architecture-and-tech-choices.md §2.4）：多行归组、两级过滤与安全出口流水线——**纯函数**。
 //!
 //! 输入原始日志行，输出脱敏后的事件集与命中模式；所有判定可表驱动锁定。
 //! 安全出口固定顺序：ANSI 剥离 → RedactionPolicy（含 D 类 secret）→
@@ -9,7 +9,7 @@ use super::types::{DEFAULT_MAX_LINES, LogEvent, LogFetchStatus, LogMatchMode, Lo
 use crate::security::redact::RedactionPolicy;
 use chrono::{DateTime, Utc};
 
-/// 单条事件最大行数上限（02 §2.4：防畸形无时间戳大段文本把整文件粘成 1 条）
+/// 单条事件最大行数上限（02-architecture-and-tech-choices.md §2.4：防畸形无时间戳大段文本把整文件粘成 1 条）
 pub const MAX_EVENT_LINES: usize = 120;
 
 /// 续行标记：以这些前缀开头的行并入上一条事件（Java/Kotlin/Rust/PY/通用栈帧）
@@ -72,7 +72,7 @@ pub fn strip_log_prefix(line: &str) -> (Option<DateTime<Utc>>, &str) {
     (Some(ts.with_timezone(&Utc)), rest.trim_start())
 }
 
-/// 行是否为续行（02 §2.4 判定，满足任一）：
+/// 行是否为续行（02-architecture-and-tech-choices.md §2.4 判定，满足任一）：
 /// 无新时间戳且以空白/制表符或已知栈帧标记开头；或带前缀时间戳但正文
 /// 以缩进/栈帧标记开头（CRI 续行自带时间戳问题）。
 fn is_continuation(stripped_ts: Option<DateTime<Utc>>, body: &str) -> bool {
@@ -116,14 +116,14 @@ pub fn group_multiline(lines: &[String]) -> Vec<LogEvent> {
     events
 }
 
-/// 错误级标记（02 §2.4 级 2 白名单）：命中任一即视为「错误相关」事件
+/// 错误级标记（02-architecture-and-tech-choices.md §2.4 级 2 白名单）：命中任一即视为「错误相关」事件
 fn has_error_marker(text: &str) -> bool {
     ["ERROR", "FATAL", "PANIC", "Exception", "Traceback", "500"]
         .iter()
         .any(|m| text.contains(m))
 }
 
-/// 两级过滤判定（02 §2.4）：
+/// 两级过滤判定（02-architecture-and-tech-choices.md §2.4）：
 /// - 级 1 [`LogMatchMode::ExactCorrelationId`]：事件文本包含 request_id 或 trace_id；
 /// - 级 2 [`LogMatchMode::TimeWindowPath`]（仅级 1 全局 0 命中时启用）：
 ///   时间戳落入 `[start - slack, end + slack]` 且含 `query.path` 或错误级标记；
@@ -168,7 +168,7 @@ pub fn classify_event(
     None
 }
 
-/// 后处理总入口（02 §2.4 两级过滤 + 安全出口流水线）。
+/// 后处理总入口（02-architecture-and-tech-choices.md §2.4 两级过滤 + 安全出口流水线）。
 ///
 /// 返回 `(命中模式, 脱敏事件集, 截断标记, 窗内并发数)`；
 /// `match_mode` 为 `None` 对应 [`LogFetchStatus::NoMatch`]。
@@ -369,7 +369,7 @@ mod tests {
             "stack backtrace:".to_string(),
         ];
         let events = group_multiline(&lines);
-        // Traceback 是续行标记（02 §2.4 逐字规范）——无新时间戳时并入前条
+        // Traceback 是续行标记（02-architecture-and-tech-choices.md §2.4 逐字规范）——无新时间戳时并入前条
         assert_eq!(events.len(), 2, "归组为 2 条: {events:?}");
         assert!(events[0].text.contains("at com.example"));
         assert!(events[0].text.contains("Caused by:"));

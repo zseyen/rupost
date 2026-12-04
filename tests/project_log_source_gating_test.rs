@@ -116,7 +116,67 @@ fn auto_engage_is_noop_without_configured_sources() {
     );
 }
 
-/// 防挂起护栏：本套件全部用例走进程级 + 死端口，无网络外发
+/// N-1 复跑定性腿：变量面同语义——套件相邻 rupost.toml 的 [environments] 必须
+/// 压过祖先目录同名配置（复跑实证：cwd 链先行的间接祖先遮蔽套件自身配置，
+/// base_url 解析到祖先端口 → 正向对照不可达）。基点目录放「诱饵」配置模拟祖先。
+#[test]
+fn suite_adjacent_config_shadows_ancestor_for_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+
+    // 诱饵（祖先）：dev base_url 指向死端口——若被误用，套件必失败
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead = l.local_addr().unwrap().port();
+    drop(l);
+    std::fs::write(
+        dir.path().join("rupost.toml"),
+        format!("[environments.dev]\nbase_url = \"http://127.0.0.1:{dead}\"\n"),
+    )
+    .unwrap();
+
+    // 微型 HTTP 靶场（std 线程，单响应 200）
+    let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let live = srv.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut sock, _)) = srv.accept() {
+            let mut buf = [0u8; 1024];
+            let _ = std::io::Read::read(&mut sock, &mut buf);
+            let _ = std::io::Write::write_all(
+                &mut sock,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            );
+        }
+    });
+
+    // 套件相邻（正确）：base_url 指向活端口
+    std::fs::write(
+        repo.join("rupost.toml"),
+        format!("[environments.dev]\nbase_url = \"http://127.0.0.1:{live}\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("suite.http"),
+        "@name:hit\n# @assert status == 200\nGET {{base_url}}/hit\n",
+    )
+    .unwrap();
+
+    // cwd = base（祖先链可达）——套件必须用 repo/ 的配置命中活端口
+    let out = bin()
+        .current_dir(dir.path())
+        .args(["t", repo.join("suite.http").to_str().unwrap(), "-e", "dev"])
+        .output()
+        .expect("run");
+    assert!(
+        out.status.success(),
+        "套件相邻 [environments] 必须压过祖先配置：stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = server.join();
+}
+
+/// 防挂起护栏：本套件全部用例走进程级 + 死端口/单响应本地靶，无外网外发
 #[allow(dead_code)]
 fn timeout_hint() -> Duration {
     Duration::from_secs(30)

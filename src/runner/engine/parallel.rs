@@ -3,6 +3,7 @@
 //! 承载整个并行拓扑图的调度逻辑，负责任务间的依赖同步和并发限制。
 
 use crate::Result;
+use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::parser::ParsedFile;
 use crate::runner::executor::TestExecutor;
 use crate::runner::path::display_path;
@@ -121,9 +122,13 @@ impl<'a> ParallelScheduler<'a> {
         let mut join_set = JoinSet::new();
         if self.concurrency > MAX_CONCURRENCY {
             // 与 mock delay 截断告警同风格：静默截断会让用户误以为请求了更高并发
-            eprintln!(
-                "[!] 并发度 {} 超上限 {MAX_CONCURRENCY}，已截断",
-                self.concurrency
+            StderrWarningSink.emit(
+                WarningSeverity::Alert,
+                "parallel_runner",
+                &format!(
+                    "并发度 {} 超上限 {MAX_CONCURRENCY}，已截断",
+                    self.concurrency
+                ),
             );
         }
         let semaphore = Arc::new(Semaphore::new(effective_concurrency(self.concurrency)));

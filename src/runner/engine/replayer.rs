@@ -1,5 +1,6 @@
 #![allow(clippy::collapsible_if)]
 use crate::Result;
+use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::history::SnapshotEntry;
 use crate::http::{Client, Request};
 use colored::Colorize;
@@ -241,8 +242,10 @@ impl ReplayExecutor {
             if !strict && !legacy_warned {
                 for (_n, v) in &pairs {
                     if v.contains("[REDACTED]") {
-                        eprintln!(
-                            "[!] 遗留脱敏快照（无回填线索）：敏感头将按 [REDACTED] 原样发送——请用新版本重录或 --var 回填"
+                        StderrWarningSink.emit(
+                            WarningSeverity::Alert,
+                            "replayer",
+                            "遗留脱敏快照（无回填线索）：敏感头将按 [REDACTED] 原样发送——请用新版本重录或 --var 回填",
                         );
                         legacy_warned = true;
                         break;

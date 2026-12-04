@@ -1,6 +1,6 @@
 //! M0 C0-3/C1-1 日志相关器守护（crate 外黑盒：走 `rupost::logs` 公共面）。
 //!
-//! 锁定契约（02 §2.4）：多行归组续行规则、两级过滤（级 1 精确关联 ID 优先、
+//! 锁定契约（02-architecture-and-tech-choices.md §2.4）：多行归组续行规则、两级过滤（级 1 精确关联 ID 优先、
 //! 级 2 时间窗+路径/错误标记、slack 松弛）、安全出口流水线（ANSI→策略→PII→截断）。
 
 use chrono::{Duration, Utc};

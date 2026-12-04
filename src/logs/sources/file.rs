@@ -1,4 +1,4 @@
-//! M0 C1-2（02 §2.3 Tier 1 · `file://`）：本地/轮转文件逆向扫描。
+//! M0 C1-2（02-architecture-and-tech-choices.md §2.3 Tier 1 · `file://`）：本地/轮转文件逆向扫描。
 //!
 //! 算法（冻结）：按 64KB 块从文件尾部逆向读取（硬上限 2MB），逐行
 //! `String::from_utf8_lossy` 解码（免疫 GBK/二进制乱码崩盘）；若最旧时间戳

@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 pub struct TestSuiteOptions {
     pub paths: Vec<String>,
+    /// N-1/W18：套件相邻配置发现基点（首个套件路径的父目录）——
+    /// 变量/[logs]/预检配置发现优先自此处上溯，cwd 链仅作回退
+    /// （防祖先目录同名配置遮蔽套件自身的项目配置）
+    pub config_base: Option<PathBuf>,
     pub mode: String,
     pub concurrency: usize,
     pub report: String,
@@ -84,6 +88,7 @@ impl Default for TestSuiteOptions {
     fn default() -> Self {
         Self {
             paths: Vec::new(),
+            config_base: None,
             mode: "sequential".to_string(),
             concurrency: 4,
             report: "terminal".to_string(),

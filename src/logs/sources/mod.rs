@@ -1,4 +1,4 @@
-//! M0 C1-1（[02 §2.1 sources/](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)）：
+//! M0 C1-1（[02-architecture-and-tech-choices.md §2.1 sources/](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)）：
 //! 来源适配器契约与子进程依赖注入面。
 //!
 //! C1-1 只冻结 trait；Tier 1/2/3 适配器在 C1-2 / C1-3 落地：
@@ -27,7 +27,7 @@ pub trait LogSource: Sync {
     fn fetch(&self, query: &LogQuery) -> LogFetchResult;
 }
 
-/// 子进程执行依赖注入（02 §2.1：便于 L1/L2 单测——cmd/docker/k8s 适配器
+/// 子进程执行依赖注入（02-architecture-and-tech-choices.md §2.1：便于 L1/L2 单测——cmd/docker/k8s 适配器
 /// 不直接 `std::process::Command`，经此 trait 注入 fake runner 锁 argv 契约）。
 pub trait CommandRunner: Sync {
     /// 纯 argv 执行（无 shell）；`env` 为白名单注入键值对（G13 同源纪律）

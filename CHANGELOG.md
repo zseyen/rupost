@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
 ### Added（M0 日志取证 · C1-1…4）
 
 - **`[REDACTED]` 凭据回填与发送前拦截**（C1-4，W22）：快照记录敏感头的解析前模板（`redacted_var_hints`，如 `Bearer {{auth_token}}`）；`replay --var KEY=VALUE` 回填真实值（保留 `Bearer ` 前缀，大小写不敏感命中）；**缺回填发送前整批拦截 exit 2（0 外发，字面量 `[REDACTED]` 绝不出网）**；遗留无 hints 快照透传 + 一次性警示（不破坏旧包回放语义）。

@@ -15,6 +15,7 @@
 parser      -> runner ✗   variable
 parser      -> assertion（F1 C-F1-1：@assert 载入期经 assertion SSOT 校验 matches 静态模式——非法正则解析期 exit 2；校验与求值共用 find_operator 切分，fitness ALLOWED_EDGES 同源登记）
 logs        -> security   variable platform（M0 C1-1/3：安全出口复用 redaction SSOT；[logs] 配置经 ConfigLoader；cmd:// 执行复用 ProcessGroupGuard，fitness ALLOWED_EDGES 同源登记）
+runner      -> logs（M0 C1-4/W15：replay 失败条目经 logs::collect::extract_anchors 从响应头取 request/trace 锚点注入取证摘要；fitness ALLOWED_EDGES 同源登记）
 assertion   -> http ✗     utils
 variable    -> parser
 http        -> parser     variable

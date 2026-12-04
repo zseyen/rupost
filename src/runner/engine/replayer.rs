@@ -18,6 +18,8 @@ pub struct ReplayExecutor {
     ignore_fields: Vec<String>,
     /// T4 逃生舱：true 时停用 body 比对，恢复 R6 仅状态码语义
     status_only: bool,
+    /// M0 C1-4（W22）：[REDACTED] 头回填变量（--var KEY=VALUE）
+    refill_vars: std::collections::HashMap<String, String>,
 }
 
 /// body 比对参与上限：任一侧超过即跳过（body_matched=None），防 MB 级全量 parse
@@ -95,6 +97,71 @@ pub struct ReplayReport {
     pub entries: Vec<ReplayEntryResult>,
 }
 
+/// W22 纯函数：脱敏头回填/拦截裁决。
+/// 值 == `[REDACTED]` 的头 → 查 hints 模板 → 用回填变量重解析；任一变量缺失 →
+/// Err(缺失变量清单)（发送前拦截，0 外发）；非脱敏头原样透传。
+/// 字符串切片入口（replay 发送路径 + 纯函数测试共用）
+fn resolve_redacted_headers_str(
+    headers: &[(String, String)],
+    hints: &[(String, String)],
+    refill: &std::collections::HashMap<String, String>,
+    strict: bool,
+) -> std::result::Result<Vec<(String, String)>, Vec<String>> {
+    let mut ctx = crate::variable::VariableContext::new();
+    for (k, v) in refill {
+        ctx.insert(k, v.clone());
+    }
+    let mut missing: Vec<String> = Vec::new();
+    let mut out = Vec::with_capacity(headers.len());
+    for (name, value) in headers {
+        // 掩码形态含前缀保留（如 `Bearer [REDACTED]`）——contains 判定
+        if !value.contains("[REDACTED]") {
+            out.push((name.clone(), value.clone()));
+            continue;
+        }
+        // 遗留快照（无 hints schema）：无法安全回填，原样透传（调用方警示）——
+        // 严格拦截仅针对 W22 新 schema（有 hints 即可判定回填能力）
+        if !strict {
+            out.push((name.clone(), value.clone()));
+            continue;
+        }
+        let template = hints
+            .iter()
+            .find(|(hk, _)| hk.eq_ignore_ascii_case(name))
+            .map(|(_, t)| t.clone());
+        match template {
+            Some(t) => {
+                let resolved = crate::variable::VariableResolver::resolve(&t, &ctx);
+                if resolved.contains("{{") {
+                    // 残留占位符 → 提取变量名入缺失清单（同 resolver RESIDUE_REGEX 语义）
+                    let inner = resolved
+                        .split("{{")
+                        .skip(1)
+                        .filter_map(|seg| seg.split("}}").next())
+                        .map(|v| v.to_string())
+                        .collect::<Vec<_>>();
+                    missing.extend(inner);
+                    out.push((name.clone(), resolved));
+                } else if resolved.contains("[REDACTED]") {
+                    // 模板无 {{var}} 且解析结果仍含字面量 → 字面量绝不外发
+                    missing.push(format!("{name}(模板无回填变量)"));
+                    out.push((name.clone(), resolved));
+                } else {
+                    out.push((name.clone(), resolved));
+                }
+            }
+            None => {
+                missing.push(format!("{name}(无模板线索)"));
+            }
+        }
+    }
+    if missing.is_empty() {
+        Ok(out)
+    } else {
+        Err(missing)
+    }
+}
+
 impl ReplayExecutor {
     pub fn new(target_url: Option<String>, verbose: bool) -> crate::Result<Self> {
         let parsed_target = match target_url.as_deref() {
@@ -112,6 +179,7 @@ impl ReplayExecutor {
             target_url,
             parsed_target,
             verbose,
+            refill_vars: std::collections::HashMap::new(),
             ignore_fields: Vec::new(),
             status_only: false,
         })
@@ -124,6 +192,12 @@ impl ReplayExecutor {
     }
 
     /// 停用 body 比对（`--status-only`，恢复 R6 仅状态码语义）
+    /// W22：--var 回填面（[REDACTED] 头凭 hints 模板重解析）
+    pub fn with_variables(mut self, vars: std::collections::HashMap<String, String>) -> Self {
+        self.refill_vars = vars;
+        self
+    }
+
     pub fn status_only(mut self) -> Self {
         self.status_only = true;
         self
@@ -137,6 +211,45 @@ impl ReplayExecutor {
             "[*]".bold().blue(),
             suite.entries.len()
         );
+        // W22 发送前拦截：新 schema（含 hints）条目缺回填 → 整批拒绝（0 外发）；
+        // 遗留快照（无 hints）无法回填，透传并警示（不静默）
+        let mut legacy_warned = false;
+        for entry in &suite.entries {
+            let strict = !entry.request.redacted_var_hints.is_empty();
+            let pairs: Vec<(String, String)> = entry
+                .request
+                .headers
+                .iter()
+                .map(|(n, v)| {
+                    (
+                        n.as_str().to_string(),
+                        String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                    )
+                })
+                .collect();
+            if let Err(missing) = resolve_redacted_headers_str(
+                &pairs,
+                &entry.request.redacted_var_hints,
+                &self.refill_vars,
+                strict,
+            ) {
+                return Err(crate::RupostError::ParseError(format!(
+                    "脱敏头缺回填变量：{}——请用 --var KEY=VALUE 提供（发送前拦截，0 外发）",
+                    missing.join(", ")
+                )));
+            }
+            if !strict && !legacy_warned {
+                for (_n, v) in &pairs {
+                    if v.contains("[REDACTED]") {
+                        eprintln!(
+                            "[!] 遗留脱敏快照（无回填线索）：敏感头将按 [REDACTED] 原样发送——请用新版本重录或 --var 回填"
+                        );
+                        legacy_warned = true;
+                        break;
+                    }
+                }
+            }
+        }
         // B-2（02-artifact-contract-for-plugins.md §4）：masked 快照消费前必须声明"数据不完整"——验签/Diff 结论降级
         if suite.masking.as_deref() == Some("secrets") {
             println!(
@@ -271,7 +384,7 @@ impl ReplayExecutor {
         let start = Instant::now();
 
         // 2. 还原 Request（失败落条目，不再 Err 分叉）
-        let req = match Self::restore_request(entry, &target_url) {
+        let req = match Self::restore_request(entry, &target_url, &self.refill_vars) {
             Ok(req) => req,
             Err(e) => {
                 return Self::transport_error_entry(
@@ -495,12 +608,38 @@ impl ReplayExecutor {
     }
 
     /// 从快照条目还原请求（URL 解析/header 还原失败以 Err 上浮，由调用方落条目）
-    fn restore_request(entry: &SnapshotEntry, target_url: &str) -> Result<Request> {
+    fn restore_request(
+        entry: &SnapshotEntry,
+        target_url: &str,
+        refill_vars: &std::collections::HashMap<String, String>,
+    ) -> Result<Request> {
         let mut req = Request::new(&entry.request.method, target_url)?;
-        for (name, val) in &entry.request.headers {
-            // lossy 还原：非 ASCII（含 obs-text）值保真重建——旧 to_str() 过滤使
-            // 快照中的非 ASCII 请求头静默缺席，重放与录制不一致（wedge P0 T2）
-            let val_str = String::from_utf8_lossy(val.as_bytes()).into_owned();
+        // W22：脱敏头回填/拦截裁决（缺 --var 回填 → 发送前阻断，0 外发）
+        let pairs: Vec<(String, String)> = entry
+            .request
+            .headers
+            .iter()
+            .map(|(n, v)| {
+                (
+                    n.as_str().to_string(),
+                    String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        let strict = !entry.request.redacted_var_hints.is_empty();
+        let resolved_pairs = resolve_redacted_headers_str(
+            &pairs,
+            &entry.request.redacted_var_hints,
+            refill_vars,
+            strict,
+        )
+        .map_err(|missing| {
+            crate::RupostError::ParseError(format!(
+                "脱敏头缺回填变量：{}——请用 --var KEY=VALUE 提供（W22：发送前拦截，0 外发）",
+                missing.join(", ")
+            ))
+        })?;
+        for (name, val_str) in resolved_pairs {
             req = req.with_header(name.as_str(), &val_str)?;
         }
         if let Some(body_str) = &entry.request.body {
@@ -703,6 +842,7 @@ mod tests {
                 url: "http://origin/x".to_string(),
                 headers,
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             crate::history::model::ResponseSnapshot {
                 status: 200,
@@ -711,8 +851,12 @@ mod tests {
                 body_truncated: Some(false),
             },
         );
-        let req = ReplayExecutor::restore_request(&entry, "http://127.0.0.1:1/x")
-            .expect("restore must succeed");
+        let req = ReplayExecutor::restore_request(
+            &entry,
+            "http://127.0.0.1:1/x",
+            &std::collections::HashMap::new(),
+        )
+        .expect("restore must succeed");
         let restored = req.headers.get("x-note").expect("header must survive");
         assert_eq!(
             String::from_utf8_lossy(restored.as_bytes()),
@@ -929,6 +1073,81 @@ mod tests {
             diff.len() <= 512 + "...[truncated]".len(),
             "capped at 512B: {}",
             diff.len()
+        );
+    }
+}
+
+#[cfg(test)]
+mod w22_refill_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// W22 决策表：非脱敏头透传 / hints 模板回填（保留 Bearer 前缀）/ 缺变量
+    /// Err 清单 / 无模板线索 Err。（反假守护：删 contains("{{") 缺失臂 → 缺回填
+    /// 臂红；删 eq_ignore_ascii_case → 大小写变体臂红。）
+    #[test]
+    fn resolve_redacted_headers_decision_table() {
+        let headers = vec![
+            ("content-type".to_string(), "application/json".to_string()),
+            ("authorization".to_string(), "Bearer [REDACTED]".to_string()),
+        ];
+        let hints = vec![(
+            "Authorization".to_string(),
+            "Bearer {{auth_token}}".to_string(),
+        )];
+
+        // 回填齐备 → Bearer 前缀保留 + 大小写不敏感命中 + 非脱敏头透传
+        let out = resolve_redacted_headers_str(
+            &headers,
+            &hints,
+            &vars(&[("auth_token", "tok-refill-123")]),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            out[0],
+            ("content-type".to_string(), "application/json".to_string())
+        );
+        assert_eq!(
+            out[1],
+            (
+                "authorization".to_string(),
+                "Bearer tok-refill-123".to_string()
+            )
+        );
+
+        // 缺回填 → Err 清单（发送前拦截，0 外发）
+        let err = resolve_redacted_headers_str(&headers, &hints, &vars(&[]), true).unwrap_err();
+        assert!(err.iter().any(|m| m.contains("auth_token")), "{err:?}");
+
+        // 字面量模板（无 {{var}}，解析结果仍为 [REDACTED]）→ 拦截（字面量绝不外发）
+        let literal_headers = vec![
+            ("authorization".to_string(), "Bearer [REDACTED]".to_string()),
+            ("x-legacy".to_string(), "[REDACTED]".to_string()),
+        ];
+        let literal_hints = vec![("x-legacy".to_string(), "X [REDACTED]".to_string())];
+        let err = resolve_redacted_headers_str(
+            &literal_headers,
+            &literal_hints,
+            &vars(&[("auth_token", "tok-x")]),
+            true,
+        )
+        .unwrap_err();
+        assert!(err.iter().any(|m| m.contains("x-legacy")), "{err:?}");
+
+        // 遗留模式（strict=false）：无法回填也透传（调用方警示，兼容旧包回放语义）
+        let legacy_headers = vec![("authorization".to_string(), "Bearer [REDACTED]".to_string())];
+        let out = resolve_redacted_headers_str(&legacy_headers, &[], &vars(&[]), false).unwrap();
+        assert_eq!(
+            out[0],
+            ("authorization".to_string(), "Bearer [REDACTED]".to_string())
         );
     }
 }

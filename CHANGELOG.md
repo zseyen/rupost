@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Added（M0 日志取证 · C1-1…4）
 
+- **`[REDACTED]` 凭据回填与发送前拦截**（C1-4，W22）：快照记录敏感头的解析前模板（`redacted_var_hints`，如 `Bearer {{auth_token}}`）；`replay --var KEY=VALUE` 回填真实值（保留 `Bearer ` 前缀，大小写不敏感命中）；**缺回填发送前整批拦截 exit 2（0 外发，字面量 `[REDACTED]` 绝不出网）**；遗留无 hints 快照透传 + 一次性警示（不破坏旧包回放语义）。
 - **`test` / `replay` 日志取证接线**（C1-4）：`--log-source`（显式 URI 或 `[logs.sources.*]` 命名源）+ `--max-log-fetches`（抓取预算，缺省前 5 个失败条目，超出注记 `omitted log fetches`）+ `--allow-project-log-sources`/`--allow-project-plugins` 双门控；失败条目抓取经统一安全出口（ANSI 剥离→RedactionPolicy→mask_pii→40 行/4KiB 截断）注入 stdout 与 `FailureContext.log_excerpt`（AI 归因面）；replay 取证先行——不随回放匹配结果起落；`replay <目录>` 打开 incident 复现包，缺件/篡改（snapshot.json sha256 对 manifest 摘要）即 exit 2 指名文件（W21 完整性门）；`logs query --source <URI> --since 5m` 相对窗口形态。
 - **安全门控（本轮审计修复）**：`plugin://` 项目目录发现须 `--allow-project-plugins` 显式放行（恶意仓植入插件封堵，用户 `~/.rupost/plugins` 免门控）；命名源 `type` 字段规范拼写（`source_type` 兼容别名）。
 - **日志取证核心管道 `src/logs/`**（C1-1，02 §2.2 接口冻结 v1.0）：`LogQuery`（**无派生 `since_secs`**——执行时刻动态计算，F-12）/三态 `LogFetchStatus`/三模式 `LogMatchMode`/`LogFetchResult`/`LogSourceSpec`（`deny_unknown_fields`——明文 `token` 字段配置即拒）；多行归组（Docker/CRI 前缀剥离、栈帧续行、120 行上限）、两级过滤（级 1 精确关联 ID 命中则窗口噪声不混入；级 2 `[start-slack, end+slack]`+path/错误标记）、安全出口流水线（ANSI 剥离→RedactionPolicy→mask_pii→截断）；`[logs]` 配置（`~/.rupost/logs.toml` 优先于项目 rupost.toml，`time_window_slack_secs` 缺省 2、越界 0..=300 配置期拒绝）；`LogSourceError` → exit 2。

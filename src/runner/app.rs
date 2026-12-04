@@ -330,13 +330,8 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
     // 漂移；按值过滤——运行期 @capture 覆盖出的新值照常持久化），
     // `--var-state-include-cli` 显式放行；default_scheme 系统键恒排除。
     if let Some(state_path) = &options.var_state {
-        let cli_vars: Vec<(String, String)> = options
-            .var
-            .iter()
-            .filter_map(|spec| {
-                spec.split_once('=')
-                    .map(|(k, v)| (k.trim().to_string(), v.to_string()))
-            })
+        let cli_vars: Vec<(String, String)> = crate::variable::parse_var_specs(&options.var)
+            .into_iter()
             .collect();
         let captured = crate::variable::var_state::filter_persisted_vars(
             var_context.variables(),

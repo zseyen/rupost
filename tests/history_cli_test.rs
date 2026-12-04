@@ -23,6 +23,7 @@ fn create_test_entry(id: &str, method: &str, url: &str, status: u16) -> HistoryE
             headers: HeaderMap::new(),
             body: None,
             timeout: None,
+            redacted_var_hints: Vec::new(),
         },
         source: Some("cli".to_string()),
         response: ResponseMeta {

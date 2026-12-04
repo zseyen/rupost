@@ -22,6 +22,7 @@ fn entry_with_creds(url: &str) -> HistoryEntry {
             url: url.to_string(),
             headers,
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: Some("test".to_string()),
         response: ResponseMeta {

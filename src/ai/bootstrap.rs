@@ -352,6 +352,7 @@ mod tests {
                 headers: HeaderMap::new(),
                 body: None,
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("test".to_string()),
             response: ResponseMeta {

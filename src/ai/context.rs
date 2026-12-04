@@ -129,6 +129,7 @@ mod tests {
                 headers: HeaderMap::new(),
                 body: req_body.map(|s| s.to_string()),
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("test".to_string()),
             response: ResponseMeta {

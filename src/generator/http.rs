@@ -578,6 +578,7 @@ mod tests {
                 url: "https://api.com/users?x-tenant-token=tok999&limit=10".to_string(),
                 headers,
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             response: ResponseMeta {
                 status: 200,

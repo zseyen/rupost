@@ -100,10 +100,11 @@ pub fn build_query(
 /// `traceparent`（`00-<trace_id>-<span_id>-<flags>`）取第 2 段为 trace_id。
 pub fn extract_anchors(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
     let get = |name: &str| -> Option<String> {
+        // lossy 还原（头值保真棘轮 P3）：非 UTF-8 值以 U+FFFD 呈现而非静默缺席——
+        // 锚点 ID 为 spec-ASCII，lossy 改写不影响命中语义
         headers
             .get(name)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.trim().to_string())
+            .map(|v| String::from_utf8_lossy(v.as_bytes()).trim().to_string())
             .filter(|s| !s.is_empty())
     };
     let request_id = get("x-request-id");

@@ -42,6 +42,7 @@ impl RequestImporter for CurlImporter {
             metadata: Default::default(),
             line_number: 1,
             base_path: None,
+            redacted_var_hints: Vec::new(),
         };
         Ok(vec![parsed])
     }
@@ -290,6 +291,7 @@ pub fn parse_curl_to_entry(raw: &str) -> Result<HistoryEntry> {
             headers: header_map,
             body: cmd.body.clone(),
             timeout: None,
+            redacted_var_hints: Vec::new(),
         },
         source: Some("curl-import".to_string()),
         response: ResponseMeta {

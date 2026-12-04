@@ -44,6 +44,10 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub allow_project_plugins: bool,
 
+    /// W22：[REDACTED] 头回填变量（KEY=VALUE；缺回填发送前拦截 exit 2，0 外发）
+    #[arg(long, value_name = "KEY=VALUE")]
+    pub var: Vec<String>,
+
     /// Explain each failed entry in place (rule baseline + AI attribution when configured)
     #[arg(long, visible_alias = "ai-explain")]
     pub explain: bool,

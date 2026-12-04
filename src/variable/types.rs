@@ -368,9 +368,44 @@ impl VariableConfig {
     }
 }
 
+/// CLI `--var KEY=VALUE` 规范解析（SSOT：test/replay 共用一义——
+/// 此前 app.rs 与 dispatch.rs 各写一份平行 filter_map，AGENTS.md §9 违例）。
+/// 无 `=` 的条目静默丢弃（沿用 test 既有语义）；KEY 去首尾空白，VALUE 原样不清洗。
+pub fn parse_var_specs(specs: &[String]) -> HashMap<String, String> {
+    specs
+        .iter()
+        .filter_map(|spec| {
+            spec.split_once('=')
+                .map(|(k, v)| (k.trim().to_string(), v.to_string()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--var KEY=VALUE` SSOT 解析表：KEY 首尾空白去除 / **VALUE 原样**（不清洗——
+    /// 沿用 test 既有语义，首个 `=` 之后全部内容含前导空白）/ 无 `=` 条目静默丢弃 /
+    /// VALUE 为空串保留。（反假守护：删 trim → 空白键臂红；删 filter_map → 无 `=` 臂红。）
+    #[test]
+    fn parse_var_specs_table() {
+        let specs = vec![
+            "auth_token = tok-1".to_string(),
+            "url_a=http://h/?a=1".to_string(),
+            "novalue".to_string(),
+            "empty=".to_string(),
+        ];
+        let m = parse_var_specs(&specs);
+        assert_eq!(m.get("auth_token").map(String::as_str), Some(" tok-1"));
+        assert_eq!(
+            m.get("url_a").map(String::as_str),
+            Some("http://h/?a=1"),
+            "VALUE 原样保留首个 = 之后全部内容"
+        );
+        assert_eq!(m.get("empty").map(String::as_str), Some(""));
+        assert_eq!(m.len(), 3, "无 = 条目静默丢弃");
+    }
 
     #[test]
     fn test_variable_context_basic() {

@@ -265,6 +265,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             if args.status_only {
                 replayer = replayer.status_only();
             }
+            // W22：--var → [REDACTED] 头回填面（解析 SSOT：variable::parse_var_specs，与 test 同源）
+            if !args.var.is_empty() {
+                replayer = replayer.with_variables(rupost::variable::parse_var_specs(&args.var));
+            }
             // M0 C1-4（W21 完整性门）：目录形态 = incident 复现包（缺件/篡改 exit 2 指名文件）
             let snapshot_path = if std::path::Path::new(&args.file).is_dir() {
                 rupost::history::incident::open_incident_bundle(std::path::Path::new(&args.file))?

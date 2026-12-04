@@ -36,6 +36,7 @@ async fn test_history_recording() {
         metadata: RequestMetadata::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
 
     let parsed_file = ParsedFile {

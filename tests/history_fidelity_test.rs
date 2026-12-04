@@ -45,6 +45,7 @@ async fn test_dual_set_cookie_survives_record_and_read_chain() {
         metadata: RequestMetadata::default(),
         line_number: 1,
         base_path: None,
+        redacted_var_hints: Vec::new(),
     };
     let parsed_file = ParsedFile {
         requests: vec![parsed_request],

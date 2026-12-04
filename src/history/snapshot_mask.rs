@@ -237,6 +237,7 @@ mod tests {
             plugin_duration_us: None,
             request: SnapshotRequest {
                 method: "GET".to_string(),
+                redacted_var_hints: Vec::new(),
                 url: "https://alice:toppass@api.example.com/x?access_token=leaky_tok&page=2"
                     .to_string(),
                 headers: vec![
@@ -292,6 +293,7 @@ mod tests {
             request: RequestSnapshot {
                 method: "GET".to_string(),
                 url: "https://api.example.com/v1?access_token=leaky_history_tok&page=2".to_string(),
+                redacted_var_hints: Vec::new(),
                 headers,
                 body: Some(r#"{"password":"P@ssw0rd-Test-42","memo":"ok"}"#.to_string()),
                 timeout: None,
@@ -380,6 +382,7 @@ mod tests {
             request: RequestSnapshot {
                 method: "GET".to_string(),
                 url: "https://api.example.com/v1".to_string(),
+                redacted_var_hints: Vec::new(),
                 headers,
                 body: None,
                 timeout: None,
@@ -476,6 +479,7 @@ mod tests {
             request: RequestSnapshot {
                 method: "GET".to_string(),
                 url: "https://bob:s3cr3t@api.example.com/v1?api_key=query_secret&v=1".to_string(),
+                redacted_var_hints: Vec::new(),
                 headers: HeaderMap::new(),
                 body: None,
                 timeout: None,

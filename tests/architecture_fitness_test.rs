@@ -129,6 +129,9 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("runner", "error"),
     ("runner", "history"),
     ("runner", "http"),
+    // M0 C1-4/W15：replay 失败条目经 logs::collect::extract_anchors 从响应头取
+    // request/trace 锚点，注入取证摘要（log_excerpt）
+    ("runner", "logs"),
     ("runner", "middleware"),
     ("runner", "parser"),
     ("runner", "platform"),

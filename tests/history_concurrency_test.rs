@@ -17,6 +17,7 @@ fn create_dummy_entry(id: String) -> HistoryEntry {
             url: "https://example.com".to_string(),
             headers: HeaderMap::new(),
             body: None,
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: ResponseMeta {

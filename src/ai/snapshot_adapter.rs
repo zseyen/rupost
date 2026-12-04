@@ -155,6 +155,7 @@ mod tests {
                     headers: vec![],
                     body: None,
                     timeout_ms: None,
+                    redacted_var_hints: Vec::new(),
                 },
                 response: None,
                 error: Some(ExecutionErrorDetail {
@@ -219,6 +220,7 @@ mod tests {
                     headers: vec![],
                     body: None,
                     timeout_ms: None,
+                    redacted_var_hints: Vec::new(),
                 },
                 response: Some(SnapshotResponse {
                     status: 504,

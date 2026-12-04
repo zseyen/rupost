@@ -11,5 +11,5 @@ pub use env_file::EnvFileParser;
 pub use resolver::VariableResolver;
 pub use types::{
     Environment, PluginTomlConfig, VariableConfig, VariableContext, WorkspaceConfig,
-    WorkspacePathsConfig, WorkspacePathsToml,
+    WorkspacePathsConfig, WorkspacePathsToml, parse_var_specs,
 };

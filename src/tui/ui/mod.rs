@@ -150,6 +150,7 @@ mod tests {
                 url: "http://example.com/api".to_string(),
                 headers: reqwest::header::HeaderMap::new(),
                 body: None,
+                redacted_var_hints: Vec::new(),
             },
             source: None,
             response: crate::history::model::ResponseMeta {

@@ -37,6 +37,7 @@ fn create_test_entry(
             url: url.to_string(),
             headers: header_map,
             body: body.map(str::to_string),
+            redacted_var_hints: Vec::new(),
         },
         source: None,
         response: ResponseMeta {
@@ -435,6 +436,7 @@ fn test_generate_templatizes_dynamic_shapes_skips_sensitive_keys() {
             },
             body: Some(r#"{"created":"2026-11-04T00:00:00Z","user_token":"8f9c2d55-1a2b-4c3d-9e4f-5a6b7c8d9e0f","memo":"pro"}"#.to_string()),
             timeout: None,
+            redacted_var_hints: Vec::new(),
         },
         source: Some("t".to_string()),
         response: rupost::history::model::ResponseMeta {
@@ -513,6 +515,7 @@ async fn test_generate_chain_tracing_closed_loop_reruns() {
                 headers: reqwest::header::HeaderMap::new(),
                 body: Some(r#"{"u":"lee"}"#.into()),
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("t".into()),
             response: rupost::history::model::ResponseMeta {
@@ -535,6 +538,7 @@ async fn test_generate_chain_tracing_closed_loop_reruns() {
                 },
                 body: None,
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("t".into()),
             response: rupost::history::model::ResponseMeta {
@@ -634,6 +638,7 @@ async fn test_generate_cookie_chain_header_omission_closed_loop() {
                 headers: reqwest::header::HeaderMap::new(),
                 body: None,
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("t".into()),
             response: rupost::history::model::ResponseMeta {
@@ -660,6 +665,7 @@ async fn test_generate_cookie_chain_header_omission_closed_loop() {
                 },
                 body: None,
                 timeout: None,
+                redacted_var_hints: Vec::new(),
             },
             source: Some("t".into()),
             response: rupost::history::model::ResponseMeta {

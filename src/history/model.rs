@@ -47,6 +47,11 @@ pub struct RequestSnapshot {
     /// 缺失时重放退回 client 级默认超时，而非报错。
     #[serde(default)]
     pub timeout: Option<Duration>,
+
+    /// M0 C1-4（W22）：敏感头的解析前模板（如 `Bearer {{auth_token}}`）——
+    /// replay 凭此 + `--var` 回填真实值；缺回填发送前拦截（0 外发）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redacted_var_hints: Vec<(String, String)>,
 }
 
 /// 响应元数据 (TUI 模式下可选包含 Body，节省空间且向前兼容)
@@ -182,6 +187,7 @@ impl RequestSnapshot {
             headers,
             body: parsed.body.clone(),
             timeout: parsed.metadata.timeout,
+            redacted_var_hints: parsed.redacted_var_hints.clone(),
         }
     }
 }
@@ -313,6 +319,9 @@ pub struct SnapshotRequest {
     /// B-6：`@timeout` 往返（毫秒）。缺失 = 旧快照，重放退回 client 默认（serde default 兼容）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    /// M0 C1-4（W22）：敏感头解析前模板（缺 = 旧快照，replay 走拦截臂）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redacted_var_hints: Vec<(String, String)>,
 }
 
 /// 黑匣子响应镜像（256KB 截断保护 + SHA-256 验真摘要）
@@ -468,6 +477,8 @@ impl SnapshotRequest {
             url: self.url.clone(),
             headers: header_pairs_to_map(&self.headers),
             body: self.body.clone(),
+            // M0 C1-4：SnapshotRequest 自身携带 hints（快照 JSON 追加字段）
+            redacted_var_hints: self.redacted_var_hints.clone(),
             timeout: self.timeout_ms.map(Duration::from_millis),
         }
     }

@@ -344,6 +344,7 @@ fn test_cli_ai_triage_accepts_snapshot_and_hidden_legacy_alias_and_rejects_confl
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
+                redacted_var_hints: Vec::new(),
             },
             response: Some(rupost::history::model::SnapshotResponse {
                 status: 504,

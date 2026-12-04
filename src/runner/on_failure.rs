@@ -198,7 +198,11 @@ async fn test_run_hook_env_is_sanitized_and_anchors_present() {
     }
     let dir = tempfile::tempdir().unwrap();
     let out_path = dir.path().join("env.txt");
-    let cmd = format!("env > '{}'", out_path.display());
+    let cmd = if cfg!(windows) {
+        format!("set > \"{}\"", out_path.display())
+    } else {
+        format!("env > '{}'", out_path.display())
+    };
     let outcome = run_hook(
         &cmd,
         "https://api.example.com/x",
@@ -220,7 +224,11 @@ async fn test_run_hook_env_is_sanitized_and_anchors_present() {
     );
     assert!(text.contains("RUPOST_FAILED_STATUS=500"), "{text}");
     assert!(text.contains("RUPOST_FAILED_TRACE_ID=trace-42"), "{text}");
-    assert!(text.contains("PATH="), "system allowlist (PATH) retained");
+    assert!(
+        text.lines()
+            .any(|l| l.to_ascii_uppercase().starts_with("PATH=")),
+        "system allowlist (PATH) retained: {text}"
+    );
     // SAFETY：恢复探针变量
     unsafe {
         std::env::remove_var("RUPOST_AI_API_KEY");

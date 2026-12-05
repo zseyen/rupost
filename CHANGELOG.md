@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **`cmd://` 日志源 stdout 超过 64KiB 管道缓冲死锁（外部审计 N15）**：`StdCommandRunner` 的 stdout/stderr 改为读线程与 `try_wait` 轮询**并发**——修复前「先 wait 后读」会让写满 64KiB 缓冲的子进程阻塞在 `write()` 永不退出，只能等 10s 超时组杀（`kubectl logs`/`docker logs` 等大输出场景必现）；读侧超 2MiB 上限后继续 drain 丢弃（子进程可自然退出、退出码真实，截断语义不变）；超时错误信息附带已读取字节数（区分「没输出」与「读不动」）；预设源（docker/k8s/journalctl…）超时（`code: None`）不再静默按空结果处理，统一按退出码 -1 报来源错误。
+
 ## [0.6.0] - 2026-12-04
 
 ### Added（M0 日志取证 · C1-1…4）

@@ -186,8 +186,9 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         );
     }
 
-    // A4：snapshot 可被既有 rupost replay 直接消费（同类失败：掩码值使精确 mock
-    // 不再命中，重放得到同类失败 → exit 1；stdout 必须出现快照加载行）
+    // A4（N16/AF-3c fail-closed）：无回填线索的掩码快照 → 重放发送前拦截（exit 2），
+    // 字面 [REDACTED] 绝不发往靶场——旧语义透传掩码值"复现同类失败"，实为把掩码
+    // 字面量发给服务端的脏写路径；错误必须指明重录路径而非 --var 死路
     let replay = run_rupost(
         workdir.path(),
         history.path(),
@@ -199,14 +200,19 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         ],
     );
     let replay_stdout = String::from_utf8_lossy(&replay.stdout);
+    let replay_stderr = String::from_utf8_lossy(&replay.stderr);
     assert!(
         replay_stdout.contains("Loaded snapshot containing"),
         "replay must consume the incident snapshot directly: {replay_stdout}"
     );
     assert_eq!(
         replay.status.code(),
-        Some(1),
-        "replay against target must reproduce the same-class failure, stdout: {replay_stdout}"
+        Some(2),
+        "hint-less redacted snapshot must be blocked pre-send: stdout {replay_stdout} stderr {replay_stderr}"
+    );
+    assert!(
+        replay_stderr.contains("快照无回填线索"),
+        "错误必须给出重录路径: {replay_stderr}"
     );
 }
 

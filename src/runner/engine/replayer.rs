@@ -1,6 +1,5 @@
 #![allow(clippy::collapsible_if)]
 use crate::Result;
-use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::history::SnapshotEntry;
 use crate::http::{Client, Request};
 use colored::Colorize;
@@ -98,15 +97,15 @@ pub struct ReplayReport {
     pub entries: Vec<ReplayEntryResult>,
 }
 
-/// W22 纯函数：脱敏头回填/拦截裁决。
-/// 值 == `[REDACTED]` 的头 → 查 hints 模板 → 用回填变量重解析；任一变量缺失 →
-/// Err(缺失变量清单)（发送前拦截，0 外发）；非脱敏头原样透传。
+/// W22 纯函数：脱敏头回填/拦截裁决（N16/AF-3c 起 legacy 与 strict **同轨 fail-closed**）。
+/// 值 == `[REDACTED]` 的头 → 查 hints 模板 → 用回填变量重解析；模板缺失或任一变量
+/// 缺失 → Err(缺失变量清单)（发送前拦截，0 外发，字面 `[REDACTED]` 绝不出网）；
+/// 非脱敏头原样透传。
 /// 字符串切片入口（replay 发送路径 + 纯函数测试共用）
 fn resolve_redacted_headers_str(
     headers: &[(String, String)],
     hints: &[(String, String)],
     refill: &std::collections::HashMap<String, String>,
-    strict: bool,
 ) -> std::result::Result<Vec<(String, String)>, Vec<String>> {
     let mut ctx = crate::variable::VariableContext::new();
     for (k, v) in refill {
@@ -120,12 +119,10 @@ fn resolve_redacted_headers_str(
             out.push((name.clone(), value.clone()));
             continue;
         }
-        // 遗留快照（无 hints schema）：无法安全回填，原样透传（调用方警示）——
-        // 严格拦截仅针对 W22 新 schema（有 hints 即可判定回填能力）
-        if !strict {
-            out.push((name.clone(), value.clone()));
-            continue;
-        }
+        // N16（AF-3c）：legacy 与 strict 同轨——无 hints 的快照无法安全回填，
+        // 一律入缺失清单由调用方拦截（字面 [REDACTED] 绝不外发）。
+        // 旧「遗留透传 + 警示」语义会把字面量发给服务端，且新制快照的
+        // 字面凭据同样落此分支——「遗留」归因本身误导。
         let template = hints
             .iter()
             .find(|(hk, _)| hk.eq_ignore_ascii_case(name))
@@ -212,9 +209,9 @@ impl ReplayExecutor {
             "[*]".bold().blue(),
             suite.entries.len()
         );
-        // W22 发送前拦截：新 schema（含 hints）条目缺回填 → 整批拒绝（0 外发）；
-        // 遗留快照（无 hints）无法回填，透传并警示（不静默）
-        let mut legacy_warned = false;
+        // W22/N16 发送前拦截：脱敏头无法回填 → 整批拒绝（0 外发）。
+        // AF-3c 起 legacy（无 hints）与 strict 同轨 fail-closed——字面 [REDACTED]
+        // 绝不出网；错误文案按「有无 hints」分流（--var 回填 vs 重录）
         for entry in &suite.entries {
             let strict = !entry.request.redacted_var_hints.is_empty();
             let pairs: Vec<(String, String)> = entry
@@ -232,25 +229,18 @@ impl ReplayExecutor {
                 &pairs,
                 &entry.request.redacted_var_hints,
                 &self.refill_vars,
-                strict,
             ) {
+                // N16（AF-3c）双文案：有 hints 缺变量 → --var 可回填；无 hints（遗留/
+                // 字面凭据快照）→ --var 无从解析，指重录而非死路指引
+                let hint = if strict {
+                    "请用 --var KEY=VALUE 提供".to_string()
+                } else {
+                    "快照无回填线索（redacted_var_hints 为空），--var 无法解析——请用当前版本带 --var-state 重录，或手工修正快照中的 [REDACTED] 头".to_string()
+                };
                 return Err(crate::RupostError::ParseError(format!(
-                    "脱敏头缺回填变量：{}——请用 --var KEY=VALUE 提供（发送前拦截，0 外发）",
+                    "脱敏头无法回填：{}——{hint}（发送前拦截，0 外发）",
                     missing.join(", ")
                 )));
-            }
-            if !strict && !legacy_warned {
-                for (_n, v) in &pairs {
-                    if v.contains("[REDACTED]") {
-                        StderrWarningSink.emit(
-                            WarningSeverity::Alert,
-                            "replayer",
-                            "遗留脱敏快照（无回填线索）：敏感头将按 [REDACTED] 原样发送——请用新版本重录或 --var 回填",
-                        );
-                        legacy_warned = true;
-                        break;
-                    }
-                }
             }
         }
         // B-2（02-artifact-contract-for-plugins.md §4）：masked 快照消费前必须声明"数据不完整"——验签/Diff 结论降级
@@ -630,18 +620,20 @@ impl ReplayExecutor {
             })
             .collect();
         let strict = !entry.request.redacted_var_hints.is_empty();
-        let resolved_pairs = resolve_redacted_headers_str(
-            &pairs,
-            &entry.request.redacted_var_hints,
-            refill_vars,
-            strict,
-        )
-        .map_err(|missing| {
-            crate::RupostError::ParseError(format!(
-                "脱敏头缺回填变量：{}——请用 --var KEY=VALUE 提供（W22：发送前拦截，0 外发）",
-                missing.join(", ")
-            ))
-        })?;
+        let resolved_pairs =
+            resolve_redacted_headers_str(&pairs, &entry.request.redacted_var_hints, refill_vars)
+                .map_err(|missing| {
+                    // N16（AF-3c）双文案：无 hints 时 --var 无从解析，指重录而非死路
+                    let hint = if strict {
+                        "请用 --var KEY=VALUE 提供".to_string()
+                    } else {
+                        "快照无回填线索（redacted_var_hints 为空）——请用当前版本带 --var-state 重录，或手工修正快照中的 [REDACTED] 头".to_string()
+                    };
+                    crate::RupostError::ParseError(format!(
+                        "脱敏头无法回填：{}——{hint}（W22/N16：发送前拦截，0 外发）",
+                        missing.join(", ")
+                    ))
+                })?;
         for (name, val_str) in resolved_pairs {
             req = req.with_header(name.as_str(), &val_str)?;
         }
@@ -1111,7 +1103,6 @@ mod w22_refill_tests {
             &headers,
             &hints,
             &vars(&[("auth_token", "tok-refill-123")]),
-            true,
         )
         .unwrap();
         assert_eq!(
@@ -1127,7 +1118,7 @@ mod w22_refill_tests {
         );
 
         // 缺回填 → Err 清单（发送前拦截，0 外发）
-        let err = resolve_redacted_headers_str(&headers, &hints, &vars(&[]), true).unwrap_err();
+        let err = resolve_redacted_headers_str(&headers, &hints, &vars(&[])).unwrap_err();
         assert!(err.iter().any(|m| m.contains("auth_token")), "{err:?}");
 
         // 字面量模板（无 {{var}}，解析结果仍为 [REDACTED]）→ 拦截（字面量绝不外发）
@@ -1140,17 +1131,15 @@ mod w22_refill_tests {
             &literal_headers,
             &literal_hints,
             &vars(&[("auth_token", "tok-x")]),
-            true,
         )
         .unwrap_err();
         assert!(err.iter().any(|m| m.contains("x-legacy")), "{err:?}");
 
-        // 遗留模式（strict=false）：无法回填也透传（调用方警示，兼容旧包回放语义）
+        // N16（AF-3c）fail-closed：遗留快照（strict=false，无 hints）无法回填 → 同样拦截——
+        // 旧「透传 + 警示」语义会把字面 [REDACTED] 发给服务端（debug-repro S03b 实证，
+        // 且新制快照的字面凭据同样落此分支，警示「遗留」措辞误导）
         let legacy_headers = vec![("authorization".to_string(), "Bearer [REDACTED]".to_string())];
-        let out = resolve_redacted_headers_str(&legacy_headers, &[], &vars(&[]), false).unwrap();
-        assert_eq!(
-            out[0],
-            ("authorization".to_string(), "Bearer [REDACTED]".to_string())
-        );
+        let err = resolve_redacted_headers_str(&legacy_headers, &[], &vars(&[])).unwrap_err();
+        assert!(err.iter().any(|m| m.contains("authorization")), "{err:?}");
     }
 }

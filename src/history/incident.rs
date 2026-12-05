@@ -242,9 +242,13 @@ pub fn open_incident_bundle(dir: &std::path::Path) -> crate::Result<std::path::P
             continue; // 已验
         }
         let path = dir.join(&digest.file);
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue; // 在场性由上方缺件检查负责（snapshot/report 主工件）
-        };
+        // 审查 R1：登记产物缺件/不可读 = 证据灭失，与篡改同级指名拦截——绝不静默跳过
+        let bytes = std::fs::read(&path).map_err(|e| {
+            RupostError::IncidentBundleError(format!(
+                "复现包缺件或不可读: {}（manifest 已登记，{e}）",
+                path.display()
+            ))
+        })?;
         let actual = sha256_hex(&bytes);
         if actual != digest.sha256 {
             return Err(RupostError::IncidentBundleError(format!(
@@ -329,6 +333,35 @@ mod tests {
         assert!(
             err.to_string().contains("sha256"),
             "篡改错误须载明证据: {err}"
+        );
+
+        // 审查 R1（fail-closed 收口）：manifest 登记的产物缺件 → 指名拦截，
+        // 绝不静默跳过（schema 演进加新工件时，缺件=证据灭失，按篡改同级处理）
+        let d5 = dir.path().join("inc_missing_listed");
+        std::fs::create_dir_all(&d5).unwrap();
+        for f in ["manifest.json", "report.json", "snapshot.json"] {
+            std::fs::copy(bundle.join(f), d5.join(f)).unwrap();
+        }
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d5.join("manifest.json")).unwrap())
+                .unwrap();
+        manifest["artifact_digests"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "file": "repro.http",
+                "sha256": "0".repeat(64),
+                "bytes": 1,
+            }));
+        std::fs::write(
+            d5.join("manifest.json"),
+            serde_json::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        let err = open_incident_bundle(&d5).unwrap_err();
+        assert!(
+            err.to_string().contains("repro.http"),
+            "登记产物缺件必须指名: {err}"
         );
     }
 

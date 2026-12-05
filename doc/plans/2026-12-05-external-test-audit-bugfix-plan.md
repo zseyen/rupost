@@ -111,7 +111,7 @@
 
 1. **本地验收链**：`cargo test --workspace` 全绿 → `tests/verify_features.sh` → `examples/run_all.sh` → 走查 `--phase m0-pre / f1 / m0` 在仓库外全绿（AF-6a 自检生效）。
 2. **xfail 翻绿清单**（对外部套件 `e2e-v060` 的期望）：N2×1、N4×5、N6×1（**不翻**，转 backlog 维持 xfail）、N13×1、N14×3、N16×1 = **11 翻 1 留**。
-3. **移交测试 agent 的回归项**：① 用新二进制重跑 `e2e-v060` 与三份旧脚本（usersim 74 项、debug-repro 30 项——AF-3c 会使 debug-repro S03b 断言过期，需重基线）；② N8/N10/N11 补测；③ 走查包更新后 `--phase all` 三连跑。
+3. **移交测试 agent 的回归项**：① 用新二进制重跑 `e2e-v060` 与三份旧脚本（usersim 74 项、debug-repro 30 项——AF-3c 会使 debug-repro S03b 断言过期，需重基线）；② N8/N10/N11 补测；③ 走查包更新后 `--phase all` 三连跑；④（AF-3d 落地追加）外部用例 `test_replay_does_not_verify_report_json_digest` 锁的是特征化 A 的**旧缺口行为**（篡改 report.json 放行），AF-3d 后确定性失败——需翻转为守护（篡改 → exit 2 指名）；⑤（AF-3c 落地追加）仓库内三处旧语义锁已随批翻转（resolve 决策表 / incident A4 / snapshot mask-secrets），外部如有个别断言旧「透传 + 遗留警告」文案的用例同理需重基线。
 4. **CHANGELOG 行为变更面**（patch 批仍须显著注明）：N16 exit 0→2；N13 exit 1→2；04 默认 `--path` 语义；N4/N14 失败路径与日志输出出现新增掩码。
 5. **发布挂点**：随统一路线图 Wave 2 的 **v0.6.1** tag；AF 批次全部合入是 v0.6.1 的新增前置项（与路线图原前置项叠加，列车裁决仍待路线图自己的 4 项裁定）。
 

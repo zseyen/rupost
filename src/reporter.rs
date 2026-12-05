@@ -84,11 +84,17 @@ impl TestReporter {
         if (self.verbose || !result.success)
             && let Some(response) = &result.response
         {
+            // N4（AF-3b）：终端失败详情按本次请求自身凭据值掩码——服务端回显场景
+            // （Authorization 原样回写 body）下，原始响应体不走报告管线的掩码链
             // 复用 ResponseFormatter 格式化响应
             match self.formatter.format(response) {
                 Ok(formatted) => {
+                    let masked = crate::security::redact::redact_explicit_secrets(
+                        &formatted,
+                        &result.own_credential_values(),
+                    );
                     // 缩进显示
-                    for line in formatted.lines() {
+                    for line in masked.lines() {
                         println!("   {}", line);
                     }
                 }
@@ -105,7 +111,11 @@ impl TestReporter {
 
         // 如果有错误消息（转换或网络错误），显示错误
         if let Some(error) = &result.error {
-            println!("   {}: {}", "Error".red().bold(), error);
+            let masked = crate::security::redact::redact_explicit_secrets(
+                error,
+                &result.own_credential_values(),
+            );
+            println!("   {}: {}", "Error".red().bold(), masked);
             println!();
         }
 
@@ -118,7 +128,11 @@ impl TestReporter {
                 } else {
                     println!("     {} {}", "✗".red(), assertion.raw);
                     if let Some(msg) = &assertion.message {
-                        println!("       {}", msg.red());
+                        let masked = crate::security::redact::redact_explicit_secrets(
+                            msg,
+                            &result.own_credential_values(),
+                        );
+                        println!("       {}", masked.red());
                     }
                 }
             }

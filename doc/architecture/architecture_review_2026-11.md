@@ -25,7 +25,7 @@ mock        -> history    parser  runner ✗  utils  variable
 history     -> http       parser  runner ✗
 generator   -> history
 tui         -> assertion  history  http  parser  runner  variable   （表现层，方向正确）
-reporter    -> http       runner  utils                       （表现层，方向正确）
+reporter    -> http       runner  security  utils                （表现层，方向正确；security 为 AF-3b/N4：终端失败详情按本次请求自身凭据值掩码——`redact_explicit_secrets`，与报告管线同语义；fitness ALLOWED_EDGES 同源登记）
 report      -> security   variable（M0-Pre C1-0a：报告出口加载项目 RedactionPolicy，fitness ALLOWED_EDGES 同源登记）
 utils       -> http ✗
 runner      -> assertion  history  http  middleware  parser  reporter ✗  variable  ws

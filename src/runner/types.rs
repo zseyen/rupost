@@ -98,6 +98,33 @@ pub struct TestResult {
 }
 
 impl TestResult {
+    /// N4（AF-3b）：本次请求自身的敏感凭据原值（Authorization/Cookie 等敏感头）。
+    /// 服务端回显场景下，报告/终端出口用它按值掩码——这是短 token（躲过全部
+    /// 值形态规则）的唯一精确拦截手段；请求头原值在 `request` 快照里，运行期已知。
+    /// `@no-redact` 键放行、`@sensitive` 额外纳入（与报告策略派生同源）。
+    pub fn own_credential_values(&self) -> Vec<String> {
+        let Some(snapshot) = &self.request else {
+            return Vec::new();
+        };
+        snapshot
+            .headers
+            .iter()
+            .filter(|(name, _)| {
+                let key = name.as_str();
+                (crate::security::redact::is_sensitive_key(key)
+                    || self
+                        .sensitive_keys
+                        .iter()
+                        .any(|k| k.eq_ignore_ascii_case(key)))
+                    && !self
+                        .no_redact_keys
+                        .iter()
+                        .any(|k| k.eq_ignore_ascii_case(key))
+            })
+            .map(|(_, value)| String::from_utf8_lossy(value.as_bytes()).into_owned())
+            .collect()
+    }
+
     pub fn success(
         request_number: usize,
         name: Option<String>,
@@ -259,6 +286,61 @@ impl TestSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// N4（AF-3b）决策表：自身凭据值收集——敏感头纳入 / `@no-redact` 放行 /
+    /// `@sensitive` 额外纳入 / 普通头与缺快照不产出
+    #[test]
+    fn test_own_credential_values_decision_table() {
+        use crate::history::RequestSnapshot;
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        fn snapshot_with_headers(pairs: &[(&str, &str)]) -> RequestSnapshot {
+            let mut headers = HeaderMap::new();
+            for (k, v) in pairs {
+                headers.insert(
+                    HeaderName::from_lowercase(k.as_bytes()).unwrap(),
+                    HeaderValue::from_str(v).unwrap(),
+                );
+            }
+            RequestSnapshot {
+                method: "GET".to_string(),
+                url: "http://x".to_string(),
+                headers,
+                body: None,
+                timeout: None,
+                redacted_var_hints: Vec::new(),
+            }
+        }
+
+        // 敏感头（Authorization / X-Api-Key）纳入
+        let mut r = TestResult::error(
+            1,
+            None,
+            "GET".to_string(),
+            "http://x".to_string(),
+            "e".to_string(),
+            Duration::from_millis(1),
+        );
+        r.request = Some(snapshot_with_headers(&[
+            ("authorization", "Bearer tok-9z8y"),
+            ("x-api-key", "short9z"),
+            ("accept", "text/plain"),
+        ]));
+        let vals = r.own_credential_values();
+        assert_eq!(vals.len(), 2, "普通头不产出: {vals:?}");
+        assert!(vals.contains(&"Bearer tok-9z8y".to_string()));
+
+        // @no-redact 对 Authorization 放行；@sensitive 额外纳入普通头
+        r.no_redact_keys = vec!["Authorization".to_string()];
+        r.sensitive_keys = vec!["accept".to_string()];
+        let vals = r.own_credential_values();
+        assert!(!vals.contains(&"Bearer tok-9z8y".to_string()), "放行生效");
+        assert!(vals.contains(&"text/plain".to_string()), "@sensitive 纳入");
+
+        // 缺快照 → 空
+        r.request = None;
+        assert!(r.own_credential_values().is_empty());
+    }
 
     #[test]
     fn test_summary_all_passed() {

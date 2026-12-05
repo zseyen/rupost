@@ -114,6 +114,13 @@ pub fn build_json_reports_full(
                     // S2：请求级 @sensitive/@no-redact 派生定制策略（硬键护栏同源）
                     let policy =
                         base_policy.with_key_overrides(&r.sensitive_keys, &r.no_redact_keys);
+                    // N4（AF-3b）：本次请求自身凭据值通道——服务端回显场景（如 Authorization
+                    // 原样回写 body）下短 token 躲过全部形态规则，只有按值掩码能精确拦截
+                    let own_values = r.own_credential_values();
+                    let own_ordered = redactor::order_secret_values(&own_values);
+                    let mask_own = |s: String| -> String {
+                        redactor::redact_explicit_secrets_ordered(&s, &own_ordered)
+                    };
                     let masking_label = {
                         let n = policy.extra_key_count();
                         if n > 0 {
@@ -130,20 +137,23 @@ pub fn build_json_reports_full(
                             // Gap Review P1-2：expected/actual/message 可能携带响应体敏感值
                             // （如 body.access_token 的实际取值），与 snippet 同级脱敏
                             JsonAssertionReport {
-                                raw: mask_explicit(a.raw.clone()),
+                                raw: mask_own(mask_explicit(a.raw.clone())),
                                 passed: a.passed,
                                 message: policy
                                     .redact_assertion_value(&a.raw, a.message.as_deref())
-                                    .map(mask_explicit),
+                                    .map(mask_explicit)
+                                    .map(mask_own),
                                 expected: policy
                                     .redact_assertion_value(
                                         &a.raw,
                                         (!a.expected.is_empty()).then_some(a.expected.as_str()),
                                     )
-                                    .map(mask_explicit),
+                                    .map(mask_explicit)
+                                    .map(mask_own),
                                 actual: policy
                                     .redact_assertion_value(&a.raw, a.actual.as_deref())
-                                    .map(mask_explicit),
+                                    .map(mask_explicit)
+                                    .map(mask_own),
                                 stream_event_index: a.stream_event_index,
                             }
                         })
@@ -160,6 +170,7 @@ pub fn build_json_reports_full(
                                     redactor::DEFAULT_SNIPPET_MAX_BYTES,
                                 )
                             })
+                            .map(mask_own)
                             .filter(|s| !s.is_empty())
                     } else {
                         None
@@ -187,7 +198,8 @@ pub fn build_json_reports_full(
                             .error
                             .as_deref()
                             .map(|text| policy.mask_free_text_and_secrets(text))
-                            .map(mask_explicit),
+                            .map(mask_explicit)
+                            .map(mask_own),
                         skipped: r.skipped,
                         assertions,
                         // 报告级红线：warnings 值源（未定义变量名/位置错误上下文）统一脱敏

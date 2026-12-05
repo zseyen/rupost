@@ -11,17 +11,8 @@ mod suite_presenter;
 
 use clap::{CommandFactory, Parser};
 
-// 路径稳定重导出：crate::cli::{Commands, XxxArgs} 与迁移前一致（bin crate 内
-// 未被 mod.rs 直接消费的类型会触发 unused_imports，显式豁免）
-#[allow(unused_imports)]
-pub use commands::{
-    AiCommands, AstArgs, Commands, DiagnoseArgs, ExportArgs, GenerateArgs, HistoryCommands,
-    ImportCommands, ImportCurlArgs, InitArgs, MockArgs, PluginCommands, ReplayArgs, TestArgs,
-    TuiArgs, WebArgs,
-};
+pub use commands::{Commands, PluginCommands, TestArgs};
 pub use dispatch::dispatch;
-#[allow(unused_imports)]
-pub use runner::RunParams;
 
 #[derive(Parser)]
 #[command(author, version, about, long_about = None)]
@@ -139,6 +130,8 @@ pub fn parse_cli() -> Cli {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::commands::{ExportArgs, TuiArgs, WebArgs};
+    use crate::cli::runner::RunParams;
 
     #[test]
     fn test_export_args_and_run_params_mapping() {

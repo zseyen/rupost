@@ -28,7 +28,7 @@ pub struct AstArgs {
 }
 pub use generate::GenerateArgs;
 pub use history::HistoryCommands;
-pub use import::{ImportCommands, ImportCurlArgs};
+pub use import::ImportCommands;
 pub use init::InitArgs;
 pub use logs::LogsCommands;
 pub use mock::MockArgs;

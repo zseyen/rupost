@@ -2,19 +2,10 @@
 //!
 //! 集中所有路径相关的工具函数，避免在各模块中散落 PathBuf 操作。
 //! 职责：
-//! - 文件类型判断（是否为受支持的测试文件）
 //! - 依赖路径解析（将相对路径 dep 转换为 canonical 绝对路径）
 //! - 展示用路径格式化（去除冗余前缀，美化输出）
 
-use crate::parser::is_supported_doc;
 use std::path::{Path, PathBuf};
-
-// ─── 支持的文件扩展名 ─────────────────────────────────────────────────────────
-
-/// 判断给定路径是否为受支持的测试文件（.http / .md）。
-pub fn is_supported_file(path: &Path) -> bool {
-    is_supported_doc(path)
-}
 
 // ─── 依赖路径解析 ─────────────────────────────────────────────────────────────
 
@@ -62,28 +53,6 @@ pub fn display_path(path: &Path) -> String {
 mod tests {
     use super::*;
     use std::path::Path;
-
-    #[test]
-    fn test_is_supported_file_http() {
-        assert!(is_supported_file(Path::new("api.http")));
-    }
-
-    #[test]
-    fn test_is_supported_file_md() {
-        assert!(is_supported_file(Path::new("readme.md")));
-    }
-
-    #[test]
-    fn test_is_supported_file_case_insensitive() {
-        assert!(is_supported_file(Path::new("api.HTTP")));
-        assert!(is_supported_file(Path::new("api.MD")));
-    }
-
-    #[test]
-    fn test_unsupported_extension() {
-        assert!(!is_supported_file(Path::new("script.rs")));
-        assert!(!is_supported_file(Path::new("no_extension")));
-    }
 
     #[test]
     fn test_resolve_dep_relative() {

@@ -25,7 +25,7 @@ members = [
 # examples/run_all.sh 的外网用例（本地 http wiremock 无法捕获静默失效）。
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "stream", "rustls", "blocking"] }
 rupost-ai = { path = "crates/rupost-ai" }
-tokio = { version = "1.49.0", features = ["full"] }
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "time", "fs", "io-util", "process", "sync"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 thiserror = "2.0.17"
@@ -59,7 +59,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 toml = "0.9.11"
-tracing = "0.1"
+tracing = { version = "0.1", features = ["release_max_level_warn"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2.5.8"
 uuid = { version = "1.19.0", features = ["v4"] }
@@ -128,8 +128,14 @@ debug = 0
 [profile.test.package."*"]
 debug = 0
 
-# Release 统一开启符号剥离与 Thin LTO，保证本地与 CI musl 静态产物满足 ≤20MB 体积预算
+# Release 统一开启体积优先、符号剥离、Thin LTO 与 abort panic，保证本地与 CI musl 静态产物极简紧凑
 [profile.release]
+opt-level = "z"
+panic = "abort"
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+
+# Benchmark 保持最高性能优化级别，不受 release 体积优先策略影响
+[profile.bench]
+opt-level = 3

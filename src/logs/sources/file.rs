@@ -212,7 +212,8 @@ impl LogSource for FileLogSource {
         let outcome = correlate_and_filter(&raw_events, query, resolve_slack(), &policy, 0);
         let (match_mode, events, truncated) =
             (outcome.match_mode, outcome.events, outcome.truncated);
-        let dropped_error_events = Some(outcome.dropped_error_events).filter(|&n| n > 0);
+        let dropped_error_events =
+            crate::logs::types::dropped_error_count(outcome.dropped_error_events);
         let status = if match_mode.is_some() {
             crate::logs::types::LogFetchStatus::Matched
         } else {

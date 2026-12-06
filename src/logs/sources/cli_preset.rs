@@ -218,7 +218,9 @@ impl<R: CommandRunner> LogSource for CliPresetSource<R> {
             truncated: outcome.truncated,
             elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             concurrent_requests_in_window: None,
-            dropped_error_events: Some(outcome.dropped_error_events).filter(|&n| n > 0),
+            dropped_error_events: crate::logs::types::dropped_error_count(
+                outcome.dropped_error_events,
+            ),
             warning: None,
         }
     }

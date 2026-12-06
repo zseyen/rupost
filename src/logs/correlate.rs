@@ -270,6 +270,8 @@ pub fn correlate_and_filter(
         kept += 1;
     }
     let dropped_events = ordered.len() - kept;
+    // 前提：上方循环对 ordered 顺序推入、预算耗尽即 break——kept 即首个被丢弃
+    // 事件下标；若改变循环形状（条件推入/提前 continue），此处必须同步重算
     let dropped_error_events = ordered[kept..]
         .iter()
         .filter(|e| has_error_marker(&e.text))

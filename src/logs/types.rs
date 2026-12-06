@@ -100,6 +100,13 @@ pub struct LogFetchResult {
     pub dropped_error_events: Option<usize>,
 }
 
+/// `dropped_error_events` 口径的单一权威定义：0 折叠为 None
+/// （None = 无丢弃信息；Some(n) = 丢弃 n 条，n ≥ 1）。全部 `LogFetchResult`
+/// 构造点统一经此折叠，禁止平写 `Some(x).filter(...)`（2026-12-06 review P3-2）
+pub fn dropped_error_count(n: usize) -> Option<usize> {
+    (n > 0).then_some(n)
+}
+
 /// 命名日志源配置（`rupost.toml` / `~/.rupost/logs.toml` 的
 /// `[logs.sources.<name>]` 段，冻结字段面）。
 ///

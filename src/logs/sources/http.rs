@@ -341,7 +341,9 @@ impl<F: HttpFetcher> LogSource for HttpLogSource<F> {
                 elapsed_ms,
                 concurrent_requests_in_window: None,
                 warning,
-                dropped_error_events: Some(outcome.dropped_error_events).filter(|&n| n > 0),
+                dropped_error_events: crate::logs::types::dropped_error_count(
+                    outcome.dropped_error_events,
+                ),
             };
         }
 

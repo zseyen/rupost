@@ -287,7 +287,7 @@ fn finish_pipeline(source_name: &str, lines: &[String], query: &LogQuery) -> Log
         elapsed_ms: 0,
         concurrent_requests_in_window: None,
         warning: None,
-        dropped_error_events: Some(outcome.dropped_error_events).filter(|&n| n > 0),
+        dropped_error_events: crate::logs::types::dropped_error_count(outcome.dropped_error_events),
     }
 }
 

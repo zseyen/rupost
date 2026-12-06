@@ -1,9 +1,9 @@
 # 全生命周期闭环（调试复现 / 部署初始化 / 发布取证）需求与执行总纲
 
 - **任务代号**：`lifecycle-repro-logs-preflight`
-- **状态**：`Accepted`（Q1–Q14 已冻结；统一流水线 **F0 → Phase 0 → M0-Pre → F1 → M0**；执行入口见 [`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md)）
+- **状态**：`In Progress`（Q1–Q14 已冻结；Phase 0 / F0 / M0-Pre / F1 / M0 已随 `v0.6.0` 合入 `main`；**当前进入 Stage 3 / M1：C2-1/C2-2 已完成，待推进 C2-3**）
 - **创建日期**：2026-12-03
-- **适用基线**：RuPost `v0.5.1`（`main` @ `747f467b` / `release/v0.5.1` @ `04e7ccbc`）
+- **适用基线**：RuPost `v0.6.0`（`main` @ `668e7fe8`）
 - **事实源分工**：本目录承载需求定义、技术选型、接口冻结、全层级测试方案、执行计划与难点追踪，**不记录开发进度**——进度唯一事实源为 [`doc/plans/progress_summary.md`](../progress_summary.md)。
 
 ---

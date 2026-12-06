@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added（M1 部署预检 · C2-2）
+
+- **`rupost preflight` 子命令与 `rupost t --preflight` 短路门控**（M1 C2-2，R6）：支持基于 `[preflight.env.*]`、`--site-file` 叠加的变量严格区分大小写校验（含近似大小写诊断提示）、正则格式校验、文件存在性与 SHA-256 校验、TLS 证书有效期检查及 HTTP/TCP 探活；支持 `--format json` 输出结构化 `PreflightReport`，预检失败统一返回 `PreflightFailed`（exit 2，零业务请求外发）。
+
 ## [0.6.1] - 2026-12-07
 
 ### Added

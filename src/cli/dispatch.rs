@@ -213,7 +213,23 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                                 log_source: Some(src.clone()),
                                 ..collect_opts.clone()
                             };
-                            match rupost::logs::collect::collect_result(&entry_opts, &query) {
+                            // http.rs:55 处方：reqwest::blocking 严禁 async 上下文直调——
+                            // 接线层经 spawn_blocking（外部审计验证期实证：loki wait_ms
+                            // 重试窗内 runtime drop → shutdown.rs:51 panic，rc=101）
+                            let fetch_res = tokio::task::spawn_blocking({
+                                let entry_opts = entry_opts.clone();
+                                let query = query.clone();
+                                move || {
+                                    rupost::logs::collect::collect_result(&entry_opts, &query)
+                                }
+                            })
+                            .await
+                            .unwrap_or_else(|e| {
+                                Err(rupost::RupostError::LogSourceError(format!(
+                                    "日志抓取任务 join 失败: {e}"
+                                )))
+                            });
+                            match fetch_res {
                                 Ok(lr) => {
                                     let excerpt = rupost::logs::collect::render_excerpt(&lr);
                                     println!("{}", excerpt.trim_end());
@@ -355,7 +371,19 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                         entry.actual_status,
                         entry.duration_ms,
                     );
-                    match rupost::logs::collect::collect_result(&collect_opts, &query) {
+                    // http.rs:55 处方同上：spawn_blocking 隔离 reqwest::blocking
+                    let fetch_res = tokio::task::spawn_blocking({
+                        let collect_opts = collect_opts.clone();
+                        let query = query.clone();
+                        move || rupost::logs::collect::collect_result(&collect_opts, &query)
+                    })
+                    .await
+                    .unwrap_or_else(|e| {
+                        Err(rupost::RupostError::LogSourceError(format!(
+                            "日志抓取任务 join 失败: {e}"
+                        )))
+                    });
+                    match fetch_res {
                         Ok(lr) => {
                             let excerpt = rupost::logs::collect::render_excerpt(&lr);
                             println!("{}", excerpt.trim_end());

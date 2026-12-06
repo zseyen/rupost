@@ -35,7 +35,7 @@ pub fn parse_metadata_at(line: &str, line_no: usize) -> ParseResult<Option<Metad
         "@name" => parse_name(content, line_no).map(Some),
         "@skip" => parse_skip(content).map(Some),
         "@timeout" => parse_timeout(content).map(Some),
-        "@assert" => parse_assert(content).map(Some),
+        "@assert" => parse_assert(content, line_no).map(Some),
         "@capture" => parse_capture(content).map(Some),
         "@test" => Ok(Some(Metadata::Test)),
         "@sse" => parse_sse(content).map(Some),
@@ -302,13 +302,13 @@ fn parse_timeout(content: &str) -> ParseResult<Metadata> {
     Ok(Metadata::Timeout(duration))
 }
 
-fn parse_assert(content: &str) -> ParseResult<Metadata> {
+fn parse_assert(content: &str, line_no: usize) -> ParseResult<Metadata> {
     // C-F1-1（KI-15/F1）：`matches` 静态正则模式解析期严检——非法正则/空/超长
     // 模式属配置错误（suite 加载即报错 → exit 2），不等运行期才红。`{{var}}`
     // 模板运行期才展开，此处跳过（展开后非法由求值期捕获为断言失败）。
     if let Err(e) = crate::assertion::validate_matches_pattern(content) {
         return Err(ParseError::InvalidMetadata {
-            line: 0,
+            line: line_no, // P3-1：指名真实行号（与 parse_name 的 KI-22 同规）
             message: e.to_string(),
         });
     }
@@ -318,7 +318,7 @@ fn parse_assert(content: &str) -> ParseResult<Metadata> {
     // 发出后才红（外部审计 N2：`status ?? 200` 实证请求先外发后报错）。
     if let Err(e) = crate::assertion::parse_assertion(content) {
         return Err(ParseError::InvalidMetadata {
-            line: 0,
+            line: line_no, // P3-1：同上（原误报 line 0）
             message: e.to_string(),
         });
     }

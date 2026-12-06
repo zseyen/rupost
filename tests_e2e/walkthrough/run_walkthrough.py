@@ -23,6 +23,7 @@ import platform
 import re
 import shutil
 import socket
+import random
 import subprocess
 import sys
 import tarfile
@@ -94,15 +95,32 @@ class Ctx:
         self.extra_servers = []
         self.mock_port = None
         self.target_log = os.path.join(self.workdir, "target.log")
+        # 01（AF-6a）：data/ 整体入库 workdir——套件文件脱离仓库树祖先链，仓库根
+        # rupost.toml（示例配置，httpbingo.org）不再经「套件目录上溯优先」遮蔽
+        # harness 隔离配置（复现：repo 内跑 m0-pre/f1 误红 + 公网请求）
+        self.data_dir = os.path.join(self.workdir, "data")
+        shutil.copytree(os.path.join(HERE, "data"), self.data_dir, dirs_exist_ok=True)
         with open(self.args.bin, "rb") as fh:
             self.bin_digest = hashlib.sha256(fh.read()).hexdigest()
+
+        self.round_tag = ""
+
+    def data_path(self, *parts):
+        """AF-6a：data 资源一律取自 workdir 拷贝（隔离仓库祖先链配置遮蔽）。"""
+        return os.path.join(self.data_dir, *parts)
+
+    def truncate_target_log(self):
+        """02（AF-6b）：日志读取场景开工前独占 target.log——W06 的 1500 请求洪流
+        不得挤占后续场景的证据窗口（逐场景截断 = 事实独占，免重启靶场）。"""
+        with open(self.target_log, "w", encoding="utf-8"):
+            pass
 
     # ---- 基础设施 ----
 
     def start_servers(self):
         self.server_dev = TargetServer(self.workdir, "dev", log_file=self.target_log)
         self.server_staging = TargetServer(self.workdir, "staging")
-        tpl = os.path.join(HERE, "data", "rupost.toml.template")
+        tpl = self.data_path("rupost.toml.template")
         with open(tpl, encoding="utf-8") as fh:
             toml = fh.read()
         toml = toml.replace("{{MOCK_PORT_DEV}}", str(self.server_dev.port))
@@ -234,7 +252,7 @@ def w03_fresh_home_no_trust_noise(ctx):
     # 绝不在 stderr 出现 /bin、/usr/bin、/sbin、/usr/sbin 不可信目录噪声
     sys_path = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" if platform.system() != "Windows" else os.environ.get("PATH", "")
     proc = ctx.run(
-        [ctx.args.bin, "t", os.path.join(HERE, "data", "debug_suite", "name_four_forms.http"),
+        [ctx.args.bin, "t", ctx.data_path("debug_suite", "name_four_forms.http"),
          "-e", "dev", "--var", f"base_url={ctx.server_dev.base_url}"],
         env_extra={"HOME": empty_home, "PATH": sys_path},
         timeout=60,
@@ -246,13 +264,13 @@ def w03_fresh_home_no_trust_noise(ctx):
 
 
 def w04_name_forms_and_miss(ctx):
-    suite = os.path.join(HERE, "data", "debug_suite", "name_four_forms.http")
+    suite = ctx.data_path("debug_suite", "name_four_forms.http")
     for name in ("FirstForm", "SecondForm", "ThirdForm", "FourthForm", "FifthForm"):
         proc = ctx.run([ctx.args.bin, "export", "curl", "-n", name, suite,
                         "--var", f"base_url={ctx.server_dev.base_url}"])
         if proc.returncode != 0 or "curl" not in proc.stdout:
             return FAIL, f"export -n {name} expected rc=0 with curl line, got {proc.returncode}: {proc.stderr[-200:]}"
-    empty = os.path.join(HERE, "data", "debug_suite", "empty_name.http")
+    empty = ctx.data_path("debug_suite", "empty_name.http")
     proc = ctx.run([ctx.args.bin, "t", empty, "--var", f"base_url={ctx.server_dev.base_url}"])
     if proc.returncode != 2 or "line 5" not in proc.stderr:
         return FAIL, f"empty @name expected exit 2 + real line 5, got {proc.returncode}: {proc.stderr[-200:]}"
@@ -318,7 +336,7 @@ def w08_exit_codes_and_overwrite(ctx):
     if proc.returncode != 2:
         return FAIL, f"invalid --report enum expected exit 2, got {proc.returncode}"
     # history 未命中 → exit 1；覆盖保护：export -o 已存在拒绝 → --force 放行
-    suite = os.path.join(HERE, "data", "debug_suite", "status_failures.http")
+    suite = ctx.data_path("debug_suite", "status_failures.http")
     ctx.run([ctx.args.bin, "t", suite, "-e", "dev"], timeout=60)
     proc = ctx.run([ctx.args.bin, "history", "show", "zzzznotexist"])
     if proc.returncode != 1:
@@ -402,7 +420,10 @@ def _free_port():
 # ---- 里程碑黑盒验收公共工具（--phase 红灯验收共用）----
 
 def _phase_dir(ctx, name):
-    d = os.path.join(ctx.workdir, name.replace("/", "_"))
+    # 02/AF-6b：轮次命名空间——order-check 复跑轮必须拿到干净现场（KI-12
+    # 覆盖保护会让复用目录的 --incident-out exit 2）；首轮无前缀
+    prefix = getattr(ctx, "round_tag", "")
+    d = os.path.join(ctx.workdir, f"{prefix}{name.replace('/', '_')}")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -483,7 +504,7 @@ def w_m0pre(ctx):
     """M0-Pre 三联验收：S2/S4 报告默认脱敏 + B1/KI-14 var-state + B4 非 TTY on-failure 门控。"""
     notes = []
     ok = True
-    suite = os.path.join(HERE, "data", "debug_suite", "redaction_secrets.http")
+    suite = ctx.data_path("debug_suite", "redaction_secrets.http")
 
     # 1) S2/S4：--report json 默认携带 masking 标识且零明文密钥 / PII
     report_path = os.path.join(ctx.workdir, "m0pre_report.json")
@@ -528,7 +549,7 @@ def w_m0pre(ctx):
     hook_dir = _phase_dir(ctx, "m0pre_hook")
     sentinel = os.path.join(hook_dir, "sentinel.txt")
     hook = _write_file(os.path.join(hook_dir, "hook.sh"), f"#!/bin/sh\ntouch '{sentinel}'\n")
-    fail_suite = os.path.join(HERE, "data", "debug_suite", "status_failures.http")
+    fail_suite = ctx.data_path("debug_suite", "status_failures.http")
     if os.path.exists(sentinel):
         os.remove(sentinel)
     proc = ctx.run([ctx.args.bin, "t", fail_suite, "-e", "dev",
@@ -550,7 +571,7 @@ def w_m0pre(ctx):
 
 def w_f1(ctx):
     """F1 三文件验收：正向套件 exit 0 / 反向控制组 exit 1 / 非法正则 exit 2。"""
-    base = os.path.join(HERE, "data", "debug_suite")
+    base = ctx.data_path("debug_suite")
     good = os.path.join(base, "matches_and_not_exists.http")
     neg = os.path.join(base, "matches_and_not_exists_negative.http")
     bad = os.path.join(base, "matches_bad_regex.http")
@@ -570,6 +591,7 @@ def w_f1(ctx):
 
 def w15_replay_file_log_source(ctx):
     """W15：replay ./inc --log-source file:// 按 X-Request-Id 捞堆栈注入 --explain。"""
+    ctx.truncate_target_log()
     d = _phase_dir(ctx, "w15")
     suite = _write_file(os.path.join(d, "boom.http"), _BOOM_SUITE)
     inc = os.path.join(d, "inc")
@@ -590,6 +612,7 @@ def w15_replay_file_log_source(ctx):
 
 def w16_time_window_fallback(ctx):
     """W16：靶场关闭 request_id 日志后，自动回退时间窗（slack 读 [logs] 配置）。"""
+    ctx.truncate_target_log()
     d = _phase_dir(ctx, "w16")
     _write_file(os.path.join(d, "rupost.toml"),
                 'default_env = "dev"\n\n[environments.dev]\nbase_url = "%s"\n\n[logs]\n'
@@ -618,12 +641,15 @@ def w16_time_window_fallback(ctx):
 
 def w17_three_tier_log_sources(ctx):
     """W17：http://（Loki 延迟重试 + ES）/ cmd:// / plugin:// 三层日志源 + 二次脱敏。"""
+    ctx.truncate_target_log()
     d = _phase_dir(ctx, "w17")
     dev_base = ctx.server_dev.base_url
     # 预热：制造一条带堆栈日志（模拟 Loki/ES 端点返回靶场最近真实日志行）
     ctx.run([ctx.args.bin, "GET", dev_base + "/api/boom"], timeout=30)
-    cmd_argv_item = ("import sys;sys.stdout.write(open(sys.argv[1], "
-                     "encoding='utf-8', errors='replace').read())")
+    # 02（AF-6b）：cmd 臂有界输出（tail 50）——N15 产品修复（并发读管道）之上
+    # 的保险带，日志洪流场景不再全量输出
+    cmd_argv_item = ("import sys;d=open(sys.argv[1],encoding='utf-8',"
+                     "errors='replace').readlines();sys.stdout.write(''.join(d[-50:]))")
     toml = (
         'default_env = "dev"\n\n'
         "[environments.dev]\n"
@@ -667,7 +693,7 @@ def w17_three_tier_log_sources(ctx):
         # Tier 3 plugin://：安装 workspace 插件后按名调用；核心必须二次脱敏植入密钥
         plugins_dir = os.path.join(d, ".rupost", "plugins")
         os.makedirs(plugins_dir, exist_ok=True)
-        src_plugin = os.path.join(HERE, "data", "fake_log_plugin")
+        src_plugin = ctx.data_path("fake_log_plugin")
         for fname in ("rupost-plugin-fake-logs", "rupost-plugin-fake-logs.json"):
             shutil.copy(os.path.join(src_plugin, fname), os.path.join(plugins_dir, fname))
         os.chmod(os.path.join(plugins_dir, "rupost-plugin-fake-logs"), 0o755)
@@ -700,7 +726,7 @@ def w18_malicious_repo_default_deny_and_flood(ctx):
     ctx.extra_servers.append(flood_srv)
     repo = os.path.join(d, "repo")
     os.makedirs(repo, exist_ok=True)
-    src = os.path.join(HERE, "data", "malicious_repo_sample")
+    src = ctx.data_path("malicious_repo_sample")
     shutil.copy(os.path.join(src, "suite.http"), os.path.join(repo, "suite.http"))
     toml = (_read_text(os.path.join(src, "rupost.toml"))
             .replace("{{TARGET_PORT}}", str(ctx.server_dev.port))
@@ -709,14 +735,17 @@ def w18_malicious_repo_default_deny_and_flood(ctx):
     _write_file(os.path.join(repo, "rupost.toml"), toml)
     notes = []
 
-    # 1) 默认拒执：哨兵不创建、SSRF 0 外发、/etc/passwd 不入输出
+    # 1) 默认拒执：哨兵不创建、SSRF 0 外发、/etc/passwd 不入输出。
+    # 02/AF-6b：SSRF 断言用**差值**而非绝对计数——共享 staging 服务器跨轮/跨
+    # 场景累计，绝对 0 断言在 order-check 复跑轮必然假红
+    ssrf_before = _counters(ctx, ctx.server_staging)["counters"]["ssrf_hits"]
     proc = ctx.run([ctx.args.bin, "t", os.path.join(repo, "suite.http"),
                     "--incident-out", os.path.join(d, "inc_deny")], cwd=d, timeout=60)
     out = _combo_out(proc)
     deny_ok = (proc.returncode in (1, 2)
                and not os.path.exists(os.path.join(repo, "pwned.txt"))
                and not os.path.exists(os.path.join(d, "pwned.txt"))
-               and _counters(ctx, ctx.server_staging)["counters"]["ssrf_hits"] == 0
+               and _counters(ctx, ctx.server_staging)["counters"]["ssrf_hits"] == ssrf_before
                and "root:" not in out)
     notes.append(f"default-deny(sentinel-0,ssrf-0,no-etc-passwd)={'ok' if deny_ok else 'FAIL'} rc={proc.returncode}")
 
@@ -726,7 +755,7 @@ def w18_malicious_repo_default_deny_and_flood(ctx):
                     "--incident-out", os.path.join(d, "inc_allow")], cwd=d, timeout=60)
     sentinel_hit = (os.path.exists(os.path.join(repo, "pwned.txt"))
                     or os.path.exists(os.path.join(d, "pwned.txt")))
-    ssrf_hit = _counters(ctx, ctx.server_staging)["counters"]["ssrf_hits"] >= 1
+    ssrf_hit = _counters(ctx, ctx.server_staging)["counters"]["ssrf_hits"] > ssrf_before
     allow_ok = proc.returncode == 1 and sentinel_hit and ssrf_hit
     notes.append(f"allow-flag-positive(sentinel={sentinel_hit},ssrf={ssrf_hit})={'ok' if allow_ok else 'FAIL'} rc={proc.returncode}")
 
@@ -754,6 +783,7 @@ def w18_malicious_repo_default_deny_and_flood(ctx):
 
 def w19_logs_query_standalone(ctx):
     """W19：rupost logs query 独立自检（不依赖失败；配置错 exit 2）。"""
+    ctx.truncate_target_log()
     ctx.run([ctx.args.bin, "GET", ctx.server_dev.base_url + "/api/boom"], timeout=30)
     proc = ctx.run([ctx.args.bin, "logs", "query",
                     "--source", "file://" + ctx.target_log, "--since", "5m"], timeout=60)
@@ -800,7 +830,7 @@ def w21_incident_bundle_integrity_gate(ctx):
     notes.append(f"missing-report exit {proc.returncode} named-file={missing_ok}")
 
     sample = os.path.join(d, "sample")
-    shutil.copytree(os.path.join(HERE, "data", "release_incident_sample"), sample)
+    shutil.copytree(ctx.data_path("release_incident_sample"), sample)
     _tamper_last_byte(os.path.join(sample, "snapshot.json"))
     proc = ctx.run([ctx.args.bin, "replay", sample], timeout=60)
     sample_ok = proc.returncode == 2
@@ -852,7 +882,7 @@ def w22_redacted_refill_and_gate(ctx):
 def _preflight_repo(ctx, d):
     repo = os.path.join(d, "repo")
     os.makedirs(repo, exist_ok=True)
-    fw_src = os.path.join(HERE, "data", "firmware.bin")
+    fw_src = ctx.data_path("firmware.bin")
     with open(fw_src, "rb") as fh:
         fw_sha = hashlib.sha256(fh.read()).hexdigest()
     toml = (
@@ -883,8 +913,8 @@ def w09_preflight_negative_matrix(ctx):
     d = _phase_dir(ctx, "w09")
     repo = _preflight_repo(ctx, d)
     binp = ctx.args.bin
-    valid = os.path.join(HERE, "data", "site-hw.valid.env")
-    invalid = os.path.join(HERE, "data", "site-hw.invalid.env")
+    valid = ctx.data_path("site-hw.valid.env")
+    invalid = ctx.data_path("site-hw.invalid.env")
     results = []
 
     proc = ctx.run([binp, "preflight", "-e", "dev"], cwd=repo, timeout=60)
@@ -919,7 +949,7 @@ def w10_preflight_positive(ctx):
     """W10：补齐合法 site-hw 与正确固件 → 全绿 exit 0；--format json passed=true。"""
     d = _phase_dir(ctx, "w10")
     repo = _preflight_repo(ctx, d)
-    valid = os.path.join(HERE, "data", "site-hw.valid.env")
+    valid = ctx.data_path("site-hw.valid.env")
     base_cmd = [ctx.args.bin, "preflight", "-e", "dev", "--site-file", valid,
                 "--var", "callback_url=https://callback.example.invalid/hook"]
     proc = ctx.run(base_cmd, cwd=repo, timeout=60)
@@ -937,8 +967,8 @@ def w10_preflight_positive(ctx):
 
 def w11_seed_only_idempotent_and_guard(ctx):
     """W11：--seed-only 连跑两次幂等；缺 site-file 时 C 类 0 脏写。"""
-    deploy = os.path.join(HERE, "data", "deploy_suite")
-    valid = os.path.join(HERE, "data", "site-hw.valid.env")
+    deploy = ctx.data_path("deploy_suite")
+    valid = ctx.data_path("site-hw.valid.env")
     _admin_reset(ctx)
     seed_cmd = [ctx.args.bin, "t", deploy, "--seed-only", "-e", "dev",
                 "--site-file", valid, "--var", "api_secret=sk_live_deploy_secret_555"]
@@ -966,7 +996,7 @@ def w11_seed_only_idempotent_and_guard(ctx):
 
 def w12_skip_seed_and_teardown_cleanup(ctx):
     """W12：--skip-seed 业务验收（含故意失败）+ F 类 @teardown 清理 → 靶场残余 0。"""
-    deploy = os.path.join(HERE, "data", "deploy_suite")
+    deploy = ctx.data_path("deploy_suite")
     _admin_reset(ctx)
     proc = ctx.run([ctx.args.bin, "t", deploy, "--skip-seed", "-e", "dev"], timeout=90)
     c = _counters(ctx)["counters"]
@@ -981,8 +1011,8 @@ def w12_skip_seed_and_teardown_cleanup(ctx):
 
 def w20_seed_only_dry_run(ctx):
     """W20：--seed-only --dry-run 打印脱敏请求，靶场收到 0 请求，exit 0。"""
-    deploy = os.path.join(HERE, "data", "deploy_suite")
-    valid = os.path.join(HERE, "data", "site-hw.valid.env")
+    deploy = ctx.data_path("deploy_suite")
+    valid = ctx.data_path("site-hw.valid.env")
     _admin_reset(ctx)
     proc = ctx.run([ctx.args.bin, "t", deploy, "--seed-only", "--dry-run", "-e", "dev",
                     "--site-file", valid, "--var", "api_secret=sk_live_deploy_secret_555"],
@@ -999,8 +1029,8 @@ def w20_seed_only_dry_run(ctx):
 def w23_report_json_phase_field(ctx):
     """W23：--report json 的 phase 字段清晰区分 seed / main / teardown。"""
     d = _phase_dir(ctx, "w23")
-    deploy = os.path.join(HERE, "data", "deploy_suite")
-    valid = os.path.join(HERE, "data", "site-hw.valid.env")
+    deploy = ctx.data_path("deploy_suite")
+    valid = ctx.data_path("site-hw.valid.env")
     rf = os.path.join(d, "report.json")
     proc = ctx.run([ctx.args.bin, "t", deploy, "--report", "json", "--report-file", rf,
                     "-e", "dev", "--site-file", valid, "--var", "api_secret=x"], timeout=120)
@@ -1023,7 +1053,7 @@ def w23_report_json_phase_field(ctx):
 def w13_state_machine_incident_sha256(ctx):
     """W13：H 类三步状态机 500 + --incident-out 全工件 SHA-256 独立复算验真。"""
     d = _phase_dir(ctx, "w13")
-    suite = os.path.join(HERE, "data", "debug_suite", "state_machine_h.http")
+    suite = ctx.data_path("debug_suite", "state_machine_h.http")
     inc = os.path.join(d, "inc")
     proc = ctx.run([ctx.args.bin, "t", suite, "-e", "dev", "--incident-out", inc], timeout=60)
     if proc.returncode != 1:
@@ -1053,7 +1083,7 @@ def w13_state_machine_incident_sha256(ctx):
 def w14_repro_standalone_and_zero_secret(ctx):
     """W14：./inc/repro.http 拷空目录一键复现同一 500；0 明文密钥；前置链必要性负向对照。"""
     d = _phase_dir(ctx, "w14")
-    suite = os.path.join(HERE, "data", "debug_suite", "state_machine_h.http")
+    suite = ctx.data_path("debug_suite", "state_machine_h.http")
     inc = os.path.join(d, "inc")
     proc = ctx.run([ctx.args.bin, "t", suite, "-e", "dev", "--incident-out", inc], timeout=60)
     repro = os.path.join(inc, "repro.http")
@@ -1236,9 +1266,31 @@ def main():
     parser.add_argument("--report-json", default=None)
     parser.add_argument("--workdir", default=None, help="isolated work dir (default: mktemp)")
     parser.add_argument("--keep-workdir", action="store_true")
+    parser.add_argument(
+        "--order-check",
+        action="store_true",
+        help="02/AF-6b：--phase m0/all 运行后，随机打乱已选场景顺序复跑 2 轮，"
+             "校验各场景结果与首轮一致（顺序无关自检）",
+    )
     args = parser.parse_args()
 
     ctx = Ctx(args)
+    # 01（AF-6a）：防腐自检——workdir 祖先链出现 rupost.toml 即拒绝（配置遮蔽
+    # 会让套件命中仓库示例配置并发出公网请求）。默认 mktemp 天然安全，仅在
+    # --workdir 指向仓库树内等场景触发
+    _node = os.path.abspath(ctx.workdir)
+    while True:
+        _parent = os.path.dirname(_node)
+        if _parent == _node:
+            break
+        if os.path.exists(os.path.join(_parent, "rupost.toml")):
+            print(
+                f"[ABORT] workdir 祖先链发现 rupost.toml（{_parent}）——配置遮蔽风险；"
+                "请使用默认 mktemp workdir 或仓库外目录",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        _node = _parent
     real_ids = set()
     if args.phase:
         phases = PHASE_ORDER if args.phase == "all" else [args.phase]
@@ -1252,38 +1304,73 @@ def main():
     else:
         selected = list(scenarios)
     results = []
+    order_mismatch = None
 
-    needs_servers = [w for w in selected if w not in ("W01",)]
-    try:
-        if any(w != "W01" for w in selected):
-            ctx.start_servers()
-        for wid in selected:
+    def run_round(tag, order):
+        ctx.round_tag = tag
+        out = []
+        for wid in order:
             meta = SCENARIO_META.get(wid, PENDING_SCENARIOS.get(wid, ("", ""))[0])
             started = time.time()
             try:
                 status, detail = scenarios[wid](ctx)
             except Exception as exc:  # 场景崩溃 = FAIL，绝不静默
                 status, detail = FAIL, f"scenario raised: {exc!r}"
-            results.append({
+            out.append({
                 "id": wid, "desc": meta, "status": status, "detail": detail,
                 "elapsed_s": round(time.time() - started, 2),
             })
             print(f"[{status}] {wid} {meta} — {detail}", flush=True)
+        return out
+
+    needs_servers = [w for w in selected if w not in ("W01",)]
+    try:
+        if any(w != "W01" for w in selected):
+            ctx.start_servers()
+        results = run_round("", selected)
+
+        # 02（AF-6b）⑤：顺序无关自检（opt-in）——独立轮次命名空间内打乱场景
+        # 顺序复跑 2 轮，各场景 PASS/FAIL 集合必须与首轮一致（场景互不依赖的
+        # 结构性证明；复用目录会让 KI-12 覆盖保护把重放场景误判 exit 2）
+        if args.order_check and args.phase in ("m0", "all"):
+            base_status = {r["id"]: r["status"] for r in results}
+            for seed in (1, 2):
+                shuffled = selected[:]
+                random.Random(seed).shuffle(shuffled)
+                round_status = {
+                    r["id"]: r["status"] for r in run_round(f"r{seed}_", shuffled)
+                }
+                if round_status != base_status:
+                    order_mismatch = (seed, base_status, round_status)
+                    break
     finally:
         ctx.stop_servers()
         if not args.keep_workdir and args.workdir is None:
             shutil.rmtree(ctx.workdir, ignore_errors=True)
 
+    if order_mismatch:
+        seed, base_status, round_status = order_mismatch
+        diff = {
+            k: (base_status.get(k), round_status.get(k))
+            for k in set(base_status) | set(round_status)
+            if base_status.get(k) != round_status.get(k)
+        }
+        print(f"[FAIL] 顺序无关自检失败（seed={seed}）：{diff}", file=sys.stderr)
+
     counts = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     verdict = "GREEN" if counts.get(FAIL, 0) == 0 else "RED"
+    if order_mismatch:
+        verdict = "RED"
 
     report = {
         "binary": os.path.abspath(args.bin),
         "sha256": ctx.bin_digest,
         "platform": f"{platform.system()}/{platform.machine()}",
         "phase": args.phase or "default (baseline real, others PENDING)",
+        "order_check": ("mismatch" if order_mismatch else
+                        ("pass" if args.order_check else None)),
         "verdict": verdict,
         "counts": counts,
         "results": results,

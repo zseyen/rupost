@@ -6,9 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
-### Added（M1 部署预检 · C2-2）
+### Added（M1 部署预检与 `@seed` 阶段机 · C2-2/C2-3）
 
 - **`rupost preflight` 子命令与 `rupost t --preflight` 短路门控**（M1 C2-2，R6）：支持基于 `[preflight.env.*]`、`--site-file` 叠加的变量严格区分大小写校验（含近似大小写诊断提示）、正则格式校验、文件存在性与 SHA-256 校验、TLS 证书有效期检查及 HTTP/TCP 探活；支持 `--format json` 输出结构化 `PreflightReport`，预检失败统一返回 `PreflightFailed`（exit 2，零业务请求外发）。
+- **`# @seed` 三阶段执行机**（M1 C2-3，W11/W12/W20/W23）：`# @seed [env | site | secret | ensure [<probe-url>]]` 四型解析（裸 `@seed` 缺省 env；与 `@teardown` 互斥、POST ensure 必须显式 probe-url——载入期 exit 2）；Stage 1 串行屏障先于主测试（Site 缺变量执行前拦截 exit 2、0 脏请求；secret 捕获产物进脱敏集；ensure 2xx 跳写/404 写入）；seed 产物与 Cookie 会话冻结广播给主测试；任一 seed 失败熔断主测试、teardown 清理权保留；`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`（0 外发 exit 0）；JSON 报告与快照条目新增 `phase` 三态字段（恒序列化、旧文件缺省 main 向后兼容）；契约基线按 `phase != Main` 排除；静态依赖校验（@seed 引用主阶段 @capture 变量即载入拒绝）。
 
 ## [0.6.1] - 2026-12-07
 

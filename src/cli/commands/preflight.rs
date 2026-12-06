@@ -38,5 +38,7 @@ pub fn run_preflight_command(args: &PreflightArgs) -> rupost::Result<i32> {
         var_specs: args.var.clone(),
         env_file: args.env_file.clone(),
         format: args.format.clone(),
+        // 独立子命令：cwd 语义（无套件基点）
+        config_base: None,
     })
 }

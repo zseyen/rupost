@@ -333,6 +333,42 @@ async fn test_preflight_flag_short_circuits() {
     assert_eq!(hits, 0, "预检失败不得进入主测试（0 请求）: {hits}");
 }
 
+/// M1-0 对齐腿：`t --preflight` 必须感知套件相邻配置——cwd 与套件目录分离时，
+/// 预检从套件目录上溯 rupost.toml（与变量/[logs] 的 base 语义同流，防 cwd-only
+/// 分叉）。祖先（cwd）放「无 [preflight] 段」的诱饵配置：若 cwd-only 语义回归，
+/// 预检误读祖先配置 → 放行 → 套件继续 200 通过，本腿红。
+#[tokio::test]
+async fn preflight_short_circuit_reads_suite_adjacent_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/main"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    write(&dir.path().join("rupost.toml"), ""); // 诱饵（cwd 链）：无 [preflight] 段
+    write_preflight_config(&repo, ""); // 套件相邻：device_sn 缺失 → 预检必败
+    write_suite(&repo, &server.uri());
+
+    let out = bin()
+        .current_dir(dir.path())
+        .args(["t", "repo/suite.http", "--preflight", "-e", "site"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "t --preflight 必须读套件相邻配置（base 上溯优先于 cwd 链）: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let hits = server.received_requests().await.unwrap_or_default().len();
+    assert_eq!(hits, 0, "预检失败不得发请求: {hits}");
+}
+
 // ---------- @seed 面（C2-3 交付后绿；W11/W12/W20/W23 契约） ----------
 
 /// seed 套件夹具：`# @seed env` PUT + 主 GET + `# @teardown` DELETE
@@ -394,9 +430,7 @@ async fn seed_site_missing_var_zero_dirty_requests() {
         .await;
     write(
         &dir.path().join("deploy.http"),
-        &format!(
-            "@name:seed-site\n# @seed site\nPUT {{{{base}}}}/device/{{{{device_sn}}}}\n\n{{\"sn\":\"{{{{device_sn}}}}\"}}\n"
-        ),
+        "@name:seed-site\n# @seed site\nPUT {{base}}/device/{{device_sn}}\n\n{\"sn\":\"{{device_sn}}\"}\n",
     );
     // {{base}} 经 --var 提供；device_sn 故意不给
     write(

@@ -128,6 +128,9 @@ pub struct PreflightOptions {
     pub var_specs: Vec<String>,
     pub env_file: Option<String>,
     pub format: String,
+    /// M1-0（N-1/W18 语义同流）：配置发现基点——`t --preflight` 传套件目录
+    /// （套件相邻上溯优先于 cwd 链）；`rupost preflight` 独立命令保持 cwd 语义。
+    pub config_base: Option<std::path::PathBuf>,
 }
 
 // ---------- 纯函数（单测锁定） ----------
@@ -168,12 +171,10 @@ fn scope_for(
 ) -> (Vec<String>, BTreeMap<String, String>) {
     let mut required = section.required_vars.clone();
     let mut patterns = section.var_patterns.clone();
-    if let Some(name) = env {
-        if let Some(scope) = section.env.get(name) {
-            required.extend(scope.required_vars.iter().cloned());
-            for (k, v) in &scope.var_patterns {
-                patterns.insert(k.clone(), v.clone());
-            }
+    if let Some(scope) = env.and_then(|name| section.env.get(name)) {
+        required.extend(scope.required_vars.iter().cloned());
+        for (k, v) in &scope.var_patterns {
+            patterns.insert(k.clone(), v.clone());
         }
     }
     (required, patterns)
@@ -275,9 +276,12 @@ fn to_socket_addrs_first(host_port: &str) -> std::io::Result<std::net::SocketAdd
 
 // ---------- 高阶入口 ----------
 
-/// 加载 rupost.toml [preflight] 段（缺失 → None；畸形 → ParseError）
-pub fn load_section() -> Result<Option<PreflightSectionToml>, RupostError> {
-    let path = match crate::variable::ConfigLoader::find_config_path() {
+/// 加载 rupost.toml [preflight] 段（缺失 → None；畸形 → ParseError）。
+/// `base` 为配置发现基点（M1-0：套件相邻上溯优先于 cwd 链，与变量/[logs] 同语义）
+pub fn load_section_with_base(
+    base: Option<&std::path::Path>,
+) -> Result<Option<PreflightSectionToml>, RupostError> {
+    let path = match crate::variable::ConfigLoader::find_config_path_with_base(base) {
         Some(p) => p,
         None => return Ok(None),
     };
@@ -290,7 +294,7 @@ pub fn load_section() -> Result<Option<PreflightSectionToml>, RupostError> {
 
 /// 预检执行（库内高阶入口）：一次性全量检查，不短路——清单完整性优先
 pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostError> {
-    let section = load_section()?;
+    let section = load_section_with_base(opts.config_base.as_deref())?;
     let Some(section) = section else {
         // 未配置预检 = 无检查项 → 就绪（W09 配置错误场景走解析失败分支）
         return Ok(PreflightReport {
@@ -301,10 +305,12 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
     };
 
     // 合并变量上下文：environments/.env 基座 → site-file → CLI --var
-    let (mut ctx, _warnings) = crate::variable::ConfigLoader::load_context_with_var_specs(
+    // （M1-0：基点同贯穿变量面，套件相邻 [environments] 压过祖先/ cwd 链）
+    let (mut ctx, _warnings) = crate::variable::ConfigLoader::load_context_with_var_specs_base(
         opts.env.as_deref(),
         &[],
         opts.env_file.as_deref(),
+        opts.config_base.as_deref(),
     );
     overlay_variables(&mut ctx, opts.site_file.as_deref(), &opts.var_specs)?;
     let keys: Vec<String> = ctx.variables().keys().cloned().collect();

@@ -128,6 +128,9 @@ async fn test_parallel_batch_runs_plugins_and_shares_suite_cache() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -215,6 +218,9 @@ async fn test_parallel_batch_passes_session_cookie_to_teardown_without_disk_leak
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -590,6 +596,9 @@ async fn test_parallel_batch_merges_vars_deterministically_by_execution_order() 
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -893,6 +902,9 @@ async fn test_parallel_fail_fast_runs_teardown_for_aborted_in_flight_file() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: true,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .expect("parallel fail_fast must return Ok");

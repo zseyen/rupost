@@ -162,4 +162,21 @@ pub struct TestArgs {
     /// M1 C2-2（R6）：套件前先跑部署预检——任一不满足即短路 exit 2，不进 @seed/主测试
     #[arg(long)]
     pub preflight: bool,
+
+    /// M1 C2-3（W11）：仅执行 Stage 1（@seed 前置准备）后退出——主测试与
+    /// teardown 不执行（0 业务外发）
+    #[arg(long, conflicts_with = "skip_seed")]
+    pub seed_only: bool,
+
+    /// M1 C2-3（W12）：跳过 Stage 1 直进主测试（seed 占位 skipped，teardown 照常）
+    #[arg(long)]
+    pub skip_seed: bool,
+
+    /// M1 C2-3：Stage 1 只执行 @name 含该子串的 seed 请求
+    #[arg(long, value_name = "NAME")]
+    pub seed_filter: Option<String>,
+
+    /// M1 C2-3（W20）：渲染脱敏预演——0 外发 exit 0（@seed site 变量预检照常生效）
+    #[arg(long)]
+    pub dry_run: bool,
 }

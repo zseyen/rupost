@@ -299,6 +299,7 @@ mod tests {
 
     fn passing(n: usize) -> JsonTestReport {
         JsonTestReport {
+            phase: "main".to_string(),
             request_number: n,
             source_line: None,
             name: Some(format!("case{n}")),

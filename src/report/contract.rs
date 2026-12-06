@@ -76,7 +76,9 @@ pub fn build_contract_summary(
     let mut contracts = Vec::new();
     for (path, results) in batch_results {
         for r in results {
-            if r.is_teardown {
+            // F-08：契约基线按 phase != Main 排除（seed/teardown 均不污染业务
+            // API 契约；is_teardown 保留兼容旧调用方）
+            if r.is_teardown || r.phase != crate::runner::types::ExecutionPhase::Main {
                 continue;
             }
             for a in &r.assertions {

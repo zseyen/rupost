@@ -2,8 +2,10 @@ use super::parallel::ParallelScheduler;
 use crate::Result;
 use crate::parser::ParsedFile;
 use crate::parser::ParsedRequest;
+use crate::parser::types::SeedKind;
 use crate::runner::executor::TestExecutor;
 use crate::runner::path::display_path;
+use crate::runner::types::ExecutionPhase;
 use crate::runner::types::TestResult;
 use crate::variable::VariableContext;
 use crate::variable::resolver::VariableResolver;
@@ -36,6 +38,24 @@ pub struct BatchRunRequest<'a> {
     pub concurrency: usize,
     /// 失败时是否立刻中断
     pub fail_fast: bool,
+    /// M1 C2-3：Stage 1（Seed Barrier）编排模式（--seed-only / --skip-seed）
+    pub seed_stage: SeedStage,
+    /// M1 C2-3：Stage 1 过滤——@name 含该子串的 seed 才执行（None = 全部）
+    pub seed_filter: Option<String>,
+    /// M1 C2-3（W20）：预演模式——渲染脱敏预览，0 外发
+    pub dry_run: bool,
+}
+
+/// M1 C2-3：Stage 1（Seed Barrier）编排模式
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SeedStage {
+    /// 缺省：执行全部非 skip 的 @seed 后进主测试
+    #[default]
+    Run,
+    /// `--seed-only`：仅 Stage 1，主测试与 teardown 不执行
+    Only,
+    /// `--skip-seed`：整段跳过（seed 占位 skipped 保留，teardown 照常）
+    Skip,
 }
 
 /// 批量测试执行器
@@ -78,60 +98,251 @@ impl BatchExecutor {
         let mut parallel_cookie_state: Option<serde_json::Value> = None;
         let mut parallel_started_files: Option<Vec<PathBuf>> = None;
 
-        match request.mode {
-            BatchMode::Parallel => {
-                let scheduler = ParallelScheduler::new(
-                    &self.executor,
-                    request.execution_order.clone(),
-                    request.dependencies,
-                    request.files_map,
-                    request.context,
-                    request.concurrency,
-                    request.fail_fast,
-                );
-                let out = scheduler.run().await?;
-                results = out.results;
-                parallel_started_files = Some(out.started_files);
-                parallel_cookie_state = out.final_cookie_state;
-            }
-            BatchMode::Serial => {
-                'outer: for file_path in &request.execution_order {
-                    if let Some(parsed_file) = request.files_map.remove(file_path) {
-                        let res = match self
+        // ───── M1 C2-3 Stage 1：Seed Barrier（串行）─────
+        // 语义（02 §3.2）：按文件拓扑序 + 文件内序串行执行全部非 skip 的 @seed；
+        // Site 执行前预渲染严检未解析变量（命中 SeedInputError → exit 2，0 外发，
+        // F-07）；Secret 的 @capture 产物名经 sensitive_keys 进既有脱敏机器（F-22
+        // 挂点：值面由 own_credential_values / 形态规则 / 键覆盖通道掩码）；ensure
+        // 先探测（2xx 跳写 / 404 写入 / 其余判失败，F-06）；任一 seed 失败熔断主
+        // 测试（teardown 清理权保留）；--seed-only 仅 Stage 1；--skip-seed 跳过；
+        // --dry-run 渲染脱敏预览（0 外发）。
+        let mut seed_results: HashMap<(PathBuf, usize), TestResult> = HashMap::new();
+        let mut seed_failed = false;
+        let seed_only = request.seed_stage == SeedStage::Only;
+        if request.seed_stage != SeedStage::Skip {
+            'seed_barrier: for path in &request.execution_order {
+                let Some(parsed_file) = request.files_map.get(path) else {
+                    continue;
+                };
+                for (pos, req) in parsed_file.requests.iter().enumerate() {
+                    let n = pos + 1;
+                    if req.metadata.seed.is_none() || req.metadata.skip {
+                        continue;
+                    }
+                    if let Some(filter) = &request.seed_filter
+                        && !req
+                            .name()
+                            .is_some_and(|name| name.contains(filter.as_str()))
+                    {
+                        continue;
+                    }
+                    let kind = req.metadata.seed.clone().unwrap_or(SeedKind::Env);
+                    // 预渲染检（P1-9 同流）：渲染副本检残留——Site 命中即拦（F-07）
+                    let mut rendered = req.clone();
+                    VariableResolver::resolve_parsed_request(&mut rendered, request.context);
+                    let unresolved = VariableResolver::placeholder_names(&rendered);
+                    if matches!(kind, SeedKind::Site) && !unresolved.is_empty() {
+                        // 未发出任何请求 → Err 冒泡 exit 2（不产业务报告/复现包）
+                        return Err(crate::RupostError::SeedInputError(format!(
+                            "@seed site 缺少变量（请用 --var / --site-file / [environments] 提供）: {}",
+                            unresolved.join(", ")
+                        )));
+                    }
+                    let name = req.name().map(|s| s.to_string());
+                    let method = req.method_or_default().to_string();
+                    let result = if request.dry_run {
+                        // W20：渲染脱敏预演，0 外发
+                        let preview_url =
+                            crate::security::redact::mask_inline_secrets(&rendered.url);
+                        let mut r = TestResult::skipped(n, name, method, preview_url);
+                        r.phase = ExecutionPhase::Seed;
+                        r.warnings.push("[dry-run] 预演（0 外发）".to_string());
+                        r
+                    } else {
+                        // F-06 ensure 探测：PUT/PATCH 缺省同 URL GET；2xx 跳写 /
+                        // 404 写入 / 其余状态码判 seed 失败
+                        if let SeedKind::Ensure { probe_url } = &kind {
+                            let probe = crate::parser::ParsedRequest {
+                                method: Some("GET".to_string()),
+                                url: probe_url.clone().unwrap_or_else(|| req.url.clone()),
+                                headers: Vec::new(),
+                                body: None,
+                                metadata: crate::parser::RequestMetadata::default(),
+                                line_number: req.line_number,
+                                base_path: req.base_path.clone(),
+                                redacted_var_hints: Vec::new(),
+                            };
+                            let pr = self
+                                .executor
+                                .execute_one(
+                                    probe,
+                                    n,
+                                    request.context,
+                                    Some(path.to_string_lossy().to_string()),
+                                )
+                                .await;
+                            let probe_status = pr.status;
+                            if probe_status.is_some_and(|s| (200..300).contains(&s)) {
+                                let mut r = pr;
+                                r.phase = ExecutionPhase::Seed;
+                                r.warnings.push(format!(
+                                    "ensure 探测 {probe_status:?} → 已就绪（2xx），跳过写入"
+                                ));
+                                seed_results.insert((path.clone(), n), r);
+                                continue;
+                            }
+                            if probe_status != Some(404) {
+                                let mut r = pr;
+                                r.phase = ExecutionPhase::Seed;
+                                r.error = r
+                                    .error
+                                    .or_else(|| Some("ensure 探测失败（非 2xx/404）".to_string()));
+                                seed_results.insert((path.clone(), n), r);
+                                seed_failed = true;
+                                break 'seed_barrier;
+                            }
+                            // 404 → 资源不存在，落到写入
+                        }
+                        // seed 本体：用已渲染副本执行（captures 进上下文——冻结
+                        // 广播语义：屏障先于主阶段派发，主 worker 拿到的即含 seed
+                        // 产物与 Cookie 会话的初始快照）
+                        let mut r = self
                             .executor
-                            .execute_all(parsed_file, request.context)
-                            .await
-                        {
-                            Ok(res_list) => res_list,
-                            Err(e) => vec![TestResult::error(
-                                1,
-                                None,
-                                "BATCH".to_string(),
-                                display_path(file_path),
-                                e.to_string(),
-                                Duration::from_secs(0),
-                            )],
-                        };
-                        let has_failure = res.iter().any(|r| !r.success);
-                        results.push((file_path.clone(), res));
+                            .execute_one(
+                                rendered,
+                                n,
+                                request.context,
+                                Some(path.to_string_lossy().to_string()),
+                            )
+                            .await;
+                        r.phase = ExecutionPhase::Seed;
+                        if matches!(kind, SeedKind::Secret) {
+                            let names: Vec<String> = req
+                                .metadata
+                                .captures
+                                .iter()
+                                .map(|c| c.name.clone())
+                                .collect();
+                            r.warnings.push(format!(
+                                "@seed secret：{} 个捕获产物纳入脱敏集",
+                                names.len()
+                            ));
+                            r.sensitive_keys.extend(names);
+                        }
+                        if !r.success {
+                            seed_failed = true;
+                        }
+                        r
+                    };
+                    seed_results.insert((path.clone(), n), result);
+                    if seed_failed {
+                        break 'seed_barrier;
+                    }
+                }
+            }
+        }
 
-                        // 每个文件落盘一次：崩溃丢失窗口 = 单个文件
-                        self.executor.persist_cookies();
+        // ───── 主阶段派发（seed 失败 / --seed-only / --dry-run 时挂起合成）─────
+        let suspend_main = seed_only || seed_failed || request.dry_run;
+        if suspend_main {
+            // 合成完整报告形状的占位结果（0 业务外发）
+            for path in &request.execution_order {
+                let Some(parsed_file) = request.files_map.get(path) else {
+                    continue;
+                };
+                let mut list = Vec::new();
+                for (pos, req) in parsed_file.requests.iter().enumerate() {
+                    let n = pos + 1;
+                    if let Some(sr) = seed_results.get(&(path.clone(), n)) {
+                        list.push(sr.clone());
+                        continue;
+                    }
+                    let name = req.name().map(|s| s.to_string());
+                    let method = req.method_or_default().to_string();
+                    let mut r = TestResult::skipped(n, name, method, req.url.clone());
+                    r.phase = if req.metadata.seed.is_some() {
+                        ExecutionPhase::Seed
+                    } else if req.metadata.is_teardown {
+                        ExecutionPhase::Teardown
+                    } else {
+                        ExecutionPhase::Main
+                    };
+                    if request.dry_run {
+                        r.warnings.push("[dry-run] 预演（0 外发）".to_string());
+                    } else if seed_only {
+                        r.warnings.push("--seed-only：本请求未执行".to_string());
+                    } else if seed_failed && r.phase == ExecutionPhase::Main {
+                        r.warnings.push("前置 @seed 失败，主测试熔断".to_string());
+                    }
+                    list.push(r);
+                }
+                results.push((path.clone(), list));
+            }
+        } else {
+            match request.mode {
+                BatchMode::Parallel => {
+                    let scheduler = ParallelScheduler::new(
+                        &self.executor,
+                        request.execution_order.clone(),
+                        request.dependencies,
+                        request.files_map,
+                        request.context,
+                        request.concurrency,
+                        request.fail_fast,
+                    );
+                    let out = scheduler.run().await?;
+                    results = out.results;
+                    parallel_started_files = Some(out.started_files);
+                    parallel_cookie_state = out.final_cookie_state;
+                }
+                BatchMode::Serial => {
+                    'outer: for file_path in &request.execution_order {
+                        if let Some(parsed_file) = request.files_map.remove(file_path) {
+                            let res = match self
+                                .executor
+                                .execute_all(parsed_file, request.context)
+                                .await
+                            {
+                                Ok(res_list) => res_list,
+                                Err(e) => vec![TestResult::error(
+                                    1,
+                                    None,
+                                    "BATCH".to_string(),
+                                    display_path(file_path),
+                                    e.to_string(),
+                                    Duration::from_secs(0),
+                                )],
+                            };
+                            let has_failure = res.iter().any(|r| !r.success);
+                            results.push((file_path.clone(), res));
 
-                        if has_failure && request.fail_fast {
-                            break 'outer;
+                            // 每个文件落盘一次：崩溃丢失窗口 = 单个文件
+                            self.executor.persist_cookies();
+
+                            if has_failure && request.fail_fast {
+                                break 'outer;
+                            }
                         }
                     }
                 }
             }
         }
 
+        // Stage 1 结果原位替换占位（编号契约零破坏；teardown 同技法 P0-2）
+        for ((path, n), result) in seed_results {
+            if let Some((_, file_results)) = results.iter_mut().find(|(p, _)| *p == path) {
+                match file_results.iter_mut().find(|r| r.request_number == n) {
+                    Some(slot) => *slot = result,
+                    None => file_results.push(result),
+                }
+            } else {
+                results.push((path, vec![result]));
+            }
+        }
+
         // ───── M3 Finally：@teardown 确定性清理 ─────
+        // M1 C2-3 门控：--seed-only / --dry-run 不做清理（seed_only 测试锁
+        // 「只发 seed PUT」；dry-run 全程 0 外发）；seed 失败熔断时保留清理权。
         // 已实际执行（或已启动，包括 parallel+fail_fast 被取消的在途文件）的文件，
         // 按执行序的**逆序**执行其 teardown；
         // serial 的 fail_fast break 已由 'outer 标签记录中断点。
-        let started: Vec<PathBuf> = parallel_started_files
-            .unwrap_or_else(|| results.iter().map(|(p, _)| p.clone()).collect());
+        let skip_teardowns = seed_only || request.dry_run;
+        let started: Vec<PathBuf> = if skip_teardowns {
+            Vec::new()
+        } else {
+            parallel_started_files
+                .unwrap_or_else(|| results.iter().map(|(p, _)| p.clone()).collect())
+        };
         // 并行分支若带有捕获的会话 Cookie，只装配临时 teardown 执行器消费，
         // 避免污染主执行器的持久化仓库（守护 cookie_persistence_test 契约 2a/2b）。
         let ephemeral_teardown_executor = if !teardowns_map.is_empty()
@@ -178,9 +389,11 @@ impl BatchExecutor {
                             )
                             .await;
                         r.is_teardown = true;
+                        r.phase = ExecutionPhase::Teardown;
                         r
                     };
                     result.is_teardown = true;
+                    result.phase = ExecutionPhase::Teardown;
 
                     // 替换常规阶段占位结果（保持原序号定位；若被 fail_fast 中断未产出常规结果，仍登记 teardown 结果）
                     if let Some((_, file_results)) =

@@ -78,6 +78,8 @@ fn adapt_entry_to_json_report(e: &ExecutionSnapshotEntry) -> JsonTestReport {
 
     JsonTestReport {
         request_number: e.request_number,
+        // M1 C2-3（F-08）：快照条目来自真实执行，按 source 派生（缺省 main）
+        phase: "main".to_string(),
         // 快照 Schema v1.0 不携带行号，triage 链路恒 None
         source_line: None,
         name: e.name.clone(),
@@ -146,6 +148,7 @@ mod tests {
                 name: Some("pay".to_string()),
                 file_path: "pay.http".to_string(),
                 success: false,
+                phase: "main".to_string(),
                 outcome: ExecutionOutcome::Fail,
                 status: Some(401),
                 duration_us: 2_000,
@@ -211,6 +214,7 @@ mod tests {
                 name: Some("gateway".to_string()),
                 file_path: "gw.http".to_string(),
                 success: false,
+                phase: "main".to_string(),
                 outcome: ExecutionOutcome::Fail,
                 status: Some(504),
                 duration_us: 620_000,

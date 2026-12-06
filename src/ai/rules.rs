@@ -484,6 +484,7 @@ mod tests {
     fn make_fail(num: usize, url: &str) -> JsonTestReport {
         JsonTestReport {
             request_number: num,
+            phase: "main".to_string(),
             source_line: None,
             name: None,
             method: "GET".to_string(),

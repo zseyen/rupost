@@ -118,6 +118,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 max_log_fetches,
                 allow_project_log_sources,
                 preflight: _,
+                seed_only,
+                skip_seed,
+                seed_filter,
+                dry_run,
             } = args;
 
             // N-1/W18：套件相邻配置发现基点（paths 首项父目录；在 options 移动前取）
@@ -198,6 +202,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 plugin_timeout_secs: plugin_timeout,
                 plugin_env,
                 allow_project_plugins,
+                seed_only,
+                skip_seed,
+                seed_filter,
+                dry_run,
             };
             let mut outcome = rupost::runner::execute_test_suite(&options).await?;
 

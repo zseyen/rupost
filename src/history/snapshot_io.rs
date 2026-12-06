@@ -190,6 +190,7 @@ pub fn save_batch_snapshot<P: AsRef<Path>>(
                 name: r.name.clone(),
                 file_path: file_path_str,
                 success: r.success,
+                phase: r.phase.as_str().to_string(),
                 outcome,
                 status: r.status,
                 duration_us,

@@ -254,6 +254,11 @@ pub struct ExecutionSnapshotFile {
     pub entries: Vec<ExecutionSnapshotEntry>,
 }
 
+/// M1 C2-3：旧快照 phase 缺省归主测试（向后兼容）
+fn default_snapshot_phase() -> String {
+    "main".to_string()
+}
+
 /// 黑匣子单条目：请求/响应/错误/时序/Socket/断言/告警的全量现场
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionSnapshotEntry {
@@ -261,6 +266,9 @@ pub struct ExecutionSnapshotEntry {
     pub name: Option<String>,
     pub file_path: String,
     pub success: bool,
+    /// M1 C2-3（F-08）：执行阶段三态 seed/main/teardown（旧快照缺省 main）
+    #[serde(default = "default_snapshot_phase")]
+    pub phase: String,
     pub outcome: ExecutionOutcome,
     pub status: Option<u16>,
     /// 用例级总耗时（微秒）。口径 = 纯网络总耗时 + 插件耗时（不含断言耗时）；

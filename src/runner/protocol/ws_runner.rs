@@ -353,6 +353,7 @@ impl WsRunner {
                 capture_warnings
             },
             is_teardown: false,
+            phase: crate::runner::types::ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

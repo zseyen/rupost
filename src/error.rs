@@ -63,6 +63,12 @@ pub enum RupostError {
     #[error("部署预检失败: {0}")]
     PreflightFailed(String),
 
+    /// @seed 输入不满足（M1 C2-3 / F-07：Site 种子执行前预渲染严检未解析变量）。
+    /// 先于首个请求发出拦截（0 脏请求、0 外发），exit 2 与用法/配置错误同流
+    /// （04 §Stage 3 串联语义；不经 TestResult::error 吞成 exit 1）
+    #[error("@seed 输入不满足: {0}")]
+    SeedInputError(String),
+
     /// 日志源配置期错误（M0 C1-1：命名源未找到 / 项目仓库源未放行 / slack 越界 /
     /// 明文凭据拒收 / URI 形态非法——均为「用法与配置」类，main.rs 注册为 exit 2；
     /// 抓取运行期来源故障不走此变体（三态 SourceError 上浮，不打断批次）

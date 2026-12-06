@@ -445,6 +445,7 @@ mod tests {
             warnings: vec!["token=leaky_token_123 appeared in warning".to_string()],
             source_line: Some(3),
             is_teardown: false,
+            phase: crate::runner::types::ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

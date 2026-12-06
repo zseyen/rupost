@@ -95,6 +95,34 @@ pub struct TestResult {
     /// M0 C1-4：日志取证摘要（`--log-source` + 失败条目时由表现层回填；
     /// 已过安全出口管线，随 FailureContext 进 AI 面）
     pub log_excerpt: Option<String>,
+
+    /// M1 C2-3（F-08）：执行阶段标识——seed/main/teardown 三态（JSON 报告恒
+    /// 序列化；`is_teardown` 保留为派生缓存向后兼容，`phase != Main` 的条目
+    /// 不进契约基线）
+    pub phase: ExecutionPhase,
+}
+
+/// M1 C2-3（F-08）：执行阶段（Seed Barrier / 主测试 / Finally 清理）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExecutionPhase {
+    /// 主测试阶段（缺省——向后兼容：旧快照/报告缺省归主测试）
+    #[default]
+    Main,
+    /// `# @seed` 前置准备阶段（Stage 1 串行屏障）
+    Seed,
+    /// `# @teardown` 清理阶段（Finally）
+    Teardown,
+}
+
+impl ExecutionPhase {
+    /// JSON 报告/快照序列化形态（W23 契约：小写字符串三态）
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Seed => "seed",
+            Self::Main => "main",
+            Self::Teardown => "teardown",
+        }
+    }
 }
 
 impl TestResult {
@@ -148,6 +176,7 @@ impl TestResult {
             warnings: Vec::new(),
             source_line: None,
             is_teardown: false,
+            phase: ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,
@@ -185,6 +214,7 @@ impl TestResult {
             warnings: Vec::new(),
             source_line: None,
             is_teardown: false,
+            phase: ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,
@@ -220,6 +250,7 @@ impl TestResult {
             warnings: Vec::new(),
             source_line: None,
             is_teardown: false,
+            phase: ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

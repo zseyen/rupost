@@ -290,6 +290,14 @@ impl HttpFileParser {
         // WP-P2a：方法行号已在此算出（req_line_num），存入稳定定位字段
         request.metadata.source_line = Some(req_line_num);
         Self::parse_request_line(request_line.trim(), req_line_num, &mut request)?;
+        // M1 C2-3（F-02/F-06）：装配点一致性校验——@seed 与 @teardown 互斥、
+        // ensure 的 POST 必须显式 probe-url（需方法行上下文；解析期报错 →
+        // 套件载入即 exit 2，AF-5 校验先行同流）
+        metadata::validate_seed_consistency(
+            request.method.as_deref(),
+            &request.metadata,
+            req_line_num,
+        )?;
         line_index += 1;
 
         // 解析 Headers

@@ -158,6 +158,7 @@ mod tests {
             warnings: Vec::new(),
             source_line: line,
             is_teardown: false,
+            phase: crate::runner::types::ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

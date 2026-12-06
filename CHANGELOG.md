@@ -8,6 +8,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Fixed
 
+- **脱敏完整性专项（外部审计 N14/N4/N16/特征化 A，AF-3 批次）**：
+  - **N14**：`mask_inline_secrets` 原先只认键名锚定——裸厂商 token（`sk_live_*`/`sk-*`/`ghp_*`/`github_pat_*`/`AKIA*`，确定性前缀保留）、裸三段 JWT、带引号敏感键值（`secret="…"`）全部原样泄漏；现值形态规则进默认掩码链（守卫类排除 `-`/`_` 防标识符内嵌误伤），logs query 输出即修。
+  - **N4**：服务端回显 `Authorization` 的场景下，短 token（<10 字符）躲过一切形态规则直通全部失败出口——新增**按自身凭据值掩码**通道（`TestResult::own_credential_values`，敏感请求头原值），应用于断言 raw/message/expected/actual、失败 body 片段、error 与终端失败详情；`@no-redact` 放行、`@sensitive` 纳入；junit/html/incident 经单一管线继承。
+  - **N16（行为变更）**：脱敏快照中无回填线索（`redacted_var_hints` 为空）的 `[REDACTED]` 头，重放原先**字面发送**给服务端（exit 0 + 误导性「遗留快照」警告）；现 fail-closed——发送前拦截 exit 2、0 外发，错误按「有无 hints」分流（有 → `--var KEY=VALUE` 回填；无 → `--var-state` 重录，`--var` 对无模板快照不可行）。
+  - **特征化 A**：`open_incident_bundle` 完整性校验原先只验 `snapshot.json`——现扩展到 manifest 登记的**全部**产物（`report.json` 篡改同样指名拦截）。
+  - patch 语义判据：本批全部是「修错误行为（泄漏/字面外发/校验缺口）」，patch 合法（v0.5.2 F0 先例：挂死/错误退出码修复同批）。
+- **logs 证据保真（外部审计 04/N13，AF-4）**：
+  - **N13（行为变更）**：`file://` 日志源主路径缺件/不可读从「未命中 exit 1」改「来源错误 exit 2 并指名路径」——Agent 不再混淆「路径写错」与「没有事件」；轮转候选缺失保持静默补读。
+  - **04（行为变更）**：`logs query --path` 缺省由 `/` 改为空——空值或 `/` 均不再当全匹配通配（旧默认使级 2 几乎全命中、200 行预算按时间正序耗尽，尾部 ERROR 必被截断）；超预算窗口**错误事件优先保留**（选中子集按时间序回排）；截断时新增丢弃计数提示（含错误标记条数），`LogFetchResult` 增 additive 字段 `dropped_error_events`。
+- **校验先行（外部审计 N2，AF-5）**：全部 `@assert` 运算符语法在套件载入期严检——语法错误 exit 2、0 请求（此前请求已发出后才在求值期失败）；`rupost ast` 同步输出诊断并对非法断言 exit 2（原静默 exit 0）；错误信息指名断言所在真实行号（原误报 line 0）。
+
+
 - **`cmd://` 日志源 stdout 超过 64KiB 管道缓冲死锁（外部审计 N15）**：`StdCommandRunner` 的 stdout/stderr 改为读线程与 `try_wait` 轮询**并发**——修复前「先 wait 后读」会让写满 64KiB 缓冲的子进程阻塞在 `write()` 永不退出，只能等 10s 超时组杀（`kubectl logs`/`docker logs` 等大输出场景必现）；读侧超 2MiB 上限后继续 drain 丢弃（子进程可自然退出、退出码真实，截断语义不变）；超时错误信息附带已读取字节数（区分「没输出」与「读不动」）；预设源（docker/k8s/journalctl…）超时（`code: None`）不再静默按空结果处理，统一按退出码 -1 报来源错误。
 
 ## [0.6.0] - 2026-12-04

@@ -1,6 +1,13 @@
 # 外部实测审计（v0.6.0）Bug 修复计划（2026-12-05）
 
-> **状态**：`Proposed`
+> **状态**：`Executed`（AF-1…AF-6 全部落地；外部复测移交项见 §五）
+> **执行进度**（2026-12-06 更新）：
+> - ✅ **AF-1** 走查包定位裁决（`wzppsvvr` 文档记录，无建设）
+> - ✅ **AF-2 N15 管道死锁**（`vnykqpqr`，并发读 + 增量捕获；code review 二轮自纠 2 P1；progress 台账已登记）
+> - ✅ **AF-3 脱敏完整性专项 N14/N4/N16/特征化A**（`uzkoryzx`/`pzoulmpk`/`wrylloml`+`myxyuosm`/`prkkzpuz` 四笔 + 方案红队 8 攻击线 4 重塑 + 事后 code review R1/R2/R6 收口 `utwlznyq`；台账已登记）
+> - ✅ **AF-4 logs 证据保真（04/N13）**（`puykypnw`：path 证据语义/错误优先排序+时序回排/截断计数/file 缺件 SourceError；反假守护变异三连验证）
+> - ✅ **AF-5 N2 校验先行**（`wqtyttmw`：parse_assertion 推广全运算符，载入期 exit 2/0 请求，ast 同面）
+> - ✅ **AF-6 harness 01/02**（`vouwrynn`：data 入库隔离+23 引用+启动自检 / 日志独占+tail-50+`--order-check` 轮次命名空间+W18 计数差值；连带修出并修复潜伏缺陷 `uvtxqkkr`——replay 日志源 fetch async 上下文直调 reqwest::blocking → tokio shutdown panic rc=101，`vnykqpqr` 基准复现证伪本批回归；全部 AF 波次落地，批内验证 walkthrough repo 内 m0/baseline/order-check 三 GREEN + run_all 19/19）
 > **输入**：外部测试资料 v0.6.0 报告与 6 份 issue 草稿（被测 commit `668e7fe`；237 条 e2e 全绿、0 回归；新发现 N13–N16 + 走查包 01–05 + 未修遗留 N2/N4/N6）。
 > **边界约定**：不修改已 `Accepted` 的 `2026-12-03-lifecycle-repro-logs-preflight/`；不修改 `2026-12-05-unified-roadmap-coldstart-m1-m2.md`（仍 `Proposed`，另有 4 项待裁决）；不向 GitHub 推送 issue/PR；测试资料目录（本机副本）只读。
 > **事实核对**：本计划引用的全部源码位置已于当前 `main`（`cb95dfef`）逐一复核。`668e7fe` 之后合入的两个提交（死代码清理、根目录杂物清理）均不触及下列修复目标。
@@ -62,13 +69,14 @@
 ### AF-3 · 脱敏完整性专项（N4 + N14 + N16 + 特征化 A，1–1.5 天）
 
 四项同根：**键名触发的脱敏对值形态全盲；快照掩码无回填线索时静默外发**。合并为一个 SSOT 工作流，避免三处各修一半。
+> **红队修订（四轮审查后）**：①`mask_inline_secrets` 实为 `RedactionPolicy` 内层（`policy.rs:399,424,463`）——规则变更自动波及全部 policy 消费面，值形态规则**分档**（高特异形态进默认层；泛化形态受 `@no-redact` 尊重），「命中率优先」原则限日志域；②AF-3b 接线对象是 **policy 链**而非裸函数（自动继承 `@no-redact`/`[export.redaction]`）；③AF-3c 双文案（legacy 无 hints 时 `--var` 回填不可行）；④patch 语义判据：修错误行为合法（v0.5.2 F0 先例），改变绿套件语义才需 minor。
 
 | 项 | 内容 | 验收 |
 | :--- | :--- | :--- |
-| **AF-3a（N14）** | `src/security/redact/primitives.rs:138` `mask_inline_secrets` 增加**值形态规则**：`sk_live_[A-Za-z0-9_]{8,}`、`sk-[A-Za-z0-9]{16,}`、`ghp_`/`github_pat_`、`AKIA[0-9A-Z]{16}`、JWT `eyJ…\..+\..+`（现有 JWT 规则仅在键名锚定下生效，改为裸值亦命中）、引号值 `(password\|secret\|token\|api[_-]?key)\s*=\s*["'][^"']+["']` | e2e-v060 的 3 条 xfail 翻绿；原 5 种键名形态脱敏回归不破 |
-| **AF-3b（N4）** | 断言**失败路径**的响应体渲染（terminal / json / junit / html / `--incident-out`）统一过同一掩码函数。执行时用 grep **枚举全部 body 渲染点**生成分类清单再逐一接线（不靠记忆，防 A6 式漏点）；默认开启，`--mask-secrets` 保持兼容 | 5 条 xfail 翻绿；`--mask-secret-value` 既有 mitigation 不回退；报告 schema 不变（只改内容） |
-| **AF-3c（N16）** | `src/runner/engine/replayer.rs`：快照头含 `[REDACTED]` 且**无 hints / 回填变量缺失**时 → **fail-closed**：exit 2、0 外发、报错指名头与回填方法（`--var KEY=VALUE` 或带 `--var-state` 重制快照）；同时改写误导性「遗留脱敏快照」警告文案（v0.6.0 新制快照同样触发，不是「遗留」）。**范围收敛**：本轮只做 header 面（`:102-146` 回填机制已存在）；body 内嵌 `[REDACTED]` 字面量登记 backlog | 1 条 xfail 翻绿 + 新增「有 hints 正常回填」正向对照；反转回「字面外发 + exit 0」必须变红。**行为变更**：原 exit 0 场景变 exit 2，CHANGELOG 显著注明 |
-| **AF-3d（特征化 A）** | replay 完整性校验补上 `report.json` sha256（`src/history/incident.rs` 校验链只验 snapshot） | 篡改 report 后 replay exit 2 指名文件；已有 `test_replay_does_not_verify_report_json_digest` 翻转为守护。特征化 B（真实性/签名）明确不做，登记设计边界 |
+| **AF-3a（N14）** | `src/security/redact/primitives.rs:138` `mask_inline_secrets` 增值形态规则，**分两档**：<br>· **默认层（高特异，误伤≈0）**：`sk_live_[A-Za-z0-9_]{8,}`、`\bsk-[A-Za-z0-9]{16,}`（词边界防 `task-sk-…`）、`ghp_`/`github_pat_`、`AKIA[0-9A-Z]{16}`、裸 JWT `eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`（有界类，禁 `.+`）；<br>· **policy 层（泛化，尊重 `@no-redact`）**：引号值 `(password\|secret\|token\|api[_-]?key)\s*=\s*["'][^"']{4,}["']`；<br>决策表含相邻引号/词边界/普通 ID 不误伤样例；「如何新增一条形态规则」写入模块文档（规则清单是永久维护点） | e2e-v060 的 3 条 xfail 翻绿；原 5 种键名形态回归不破；决策表含不误伤对照 |
+| **AF-3b（N4）** | 断言**失败路径**的响应体渲染统一接 **policy 链**（`RedactionPolicy`，自动继承 `@no-redact` 与项目 `[export.redaction]`——严禁裸调 primitives 造成平行管线）。执行时 grep **枚举全部 body 渲染点**生成分类清单再逐一接线，清单必须显式覆盖 7 类出口：terminal / json / junit / html / incident-out / TUI 响应面板 / history show（**裁决：报告类掩、TUI 交互查看不掩、history 走既有 redacted 模式**）；核对 `ai/rules.rs` 无对被掩字面（如 `eyJ`）的失效匹配；值形态规则**不得**触碰断言求值路径（只掩显示层，永不掩参与比较的 actual 值） | 5 条 xfail 翻绿；`@no-redact` 放行正向对照不破；`--mask-secrets`/`--mask-secret-value` 既有 mitigation 不回退；报告 schema 不变（只改内容） |
+| **AF-3c（N16）** | `src/runner/engine/replayer.rs`：**裁掉 `!strict` 透传臂**（`:125-129`）——legacy 快照走 strict 同轨：空 hints → 模板 None → missing 清单 → 发送前整批拦截 exit 2（0 外发）。**双文案**：strict 失败（有 hints 缺变量）→「用 `--var KEY=VALUE` 回填」；legacy 失败（无 hints）→「快照无回填线索，无法安全重放：请用当前版本带 `--var-state` 重录」——**不得**给 legacy 指一条 `--var` 回填的死路（回填解析依赖模板，legacy 没有模板）。改写误导性「遗留脱敏快照」警告。范围收敛：本轮只做 header 面；body 内嵌 `[REDACTED]` 字面量登记 backlog | 1 条 xfail 翻绿 + 「有 hints 正常回填」正向对照；反转回「字面外发 + exit 0」必须变红。**行为变更**：exit 0→2，CHANGELOG 注明判据（修泄漏=patch 合法，v0.5.2 F0 先例） |
+| **AF-3d（特征化 A）** | `src/history/incident.rs:191` `open_incident_bundle` 校验循环扩展到 `manifest.artifact_digests` **全部**产物（现只验 snapshot.json）。复现包格式为 v0.6.0（W21）才有——现存包全带全量 digests，**无兼容豁免负担** | 篡改 report 后 replay exit 2 指名文件；`test_replay_does_not_verify_report_json_digest` 翻转为守护。特征化 B（真实性/签名）明确不做，登记设计边界 |
 
 ### AF-4 · logs query 证据保真（04 + N13，0.5–1 天）
 

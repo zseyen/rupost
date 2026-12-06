@@ -1269,7 +1269,7 @@ def main():
     parser.add_argument(
         "--order-check",
         action="store_true",
-        help="02/AF-6b：--phase m0/all 运行后，随机打乱已选场景顺序复跑 2 轮，"
+        help="02/AF-6b：--phase m0 运行后，随机打乱已选场景顺序复跑 2 轮，"
              "校验各场景结果与首轮一致（顺序无关自检）",
     )
     args = parser.parse_args()
@@ -1291,6 +1291,17 @@ def main():
             )
             raise SystemExit(2)
         _node = _parent
+    # P2-1（2026-12-06 review）：--order-check 仅支持 --phase m0——baseline/m0-pre
+    # 等场景向 workdir 根写固定路径文件（export.http / m0pre_report.json），
+    # 乱序复跑轮必撞 KI-12 覆盖保护而确定性假红；显式拒绝而非静默跳过
+    if args.order_check and args.phase != "m0":
+        print(
+            "[ABORT] --order-check 仅支持 --phase m0：baseline/m0-pre 等场景向 workdir 根"
+            "写固定路径文件（export.http / m0pre_report.json），乱序复跑轮必撞 KI-12"
+            "覆盖保护而确定性假红（2026-12-06 review P2-1）",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
     real_ids = set()
     if args.phase:
         phases = PHASE_ORDER if args.phase == "all" else [args.phase]
@@ -1332,7 +1343,7 @@ def main():
         # 02（AF-6b）⑤：顺序无关自检（opt-in）——独立轮次命名空间内打乱场景
         # 顺序复跑 2 轮，各场景 PASS/FAIL 集合必须与首轮一致（场景互不依赖的
         # 结构性证明；复用目录会让 KI-12 覆盖保护把重放场景误判 exit 2）
-        if args.order_check and args.phase in ("m0", "all"):
+        if args.order_check:
             base_status = {r["id"]: r["status"] for r in results}
             for seed in (1, 2):
                 shuffled = selected[:]

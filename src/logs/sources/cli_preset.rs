@@ -155,9 +155,9 @@ impl<R: CommandRunner> CliPresetSource<R> {
     fn fetch_once(&self, _query: &LogQuery, since_secs: u64) -> Result<Vec<String>, RupostError> {
         let argv = build_preset_argv(&self.scheme, &self.target, since_secs)?;
         let out = self.runner.run(&argv, &[], 10_000)?;
-        if let Some(code) = out.code
-            && code != 0
-        {
+        // code None = 超时被组杀（与 collect.rs 同语义：-1）——不得静默当数据消费
+        let code = out.code.unwrap_or(-1);
+        if code != 0 {
             let stderr = crate::security::redact::mask_pii(&String::from_utf8_lossy(&out.stderr));
             return Err(RupostError::LogSourceError(format!(
                 "{} 退出码 {code}: {}",
@@ -199,25 +199,28 @@ impl<R: CommandRunner> LogSource for CliPresetSource<R> {
                     warning: Some(crate::security::redact::mask_pii(
                         &crate::security::redact::mask_inline_secrets(&e.to_string()),
                     )),
+                    dropped_error_events: None,
                 };
             }
         };
         let events = crate::logs::correlate::group_multiline(&lines);
         let policy = RedactionPolicy::builtin();
-        let (match_mode, filtered, truncated) =
-            correlate_and_filter(&events, query, slack, &policy, 0);
+        let outcome = correlate_and_filter(&events, query, slack, &policy, 0);
         LogFetchResult {
             source_name: self.spec.name.clone(),
-            status: if match_mode.is_some() {
+            status: if outcome.match_mode.is_some() {
                 LogFetchStatus::Matched
             } else {
                 LogFetchStatus::NoMatch
             },
-            match_mode,
-            events: filtered,
-            truncated,
+            match_mode: outcome.match_mode,
+            events: outcome.events,
+            truncated: outcome.truncated,
             elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             concurrent_requests_in_window: None,
+            dropped_error_events: crate::logs::types::dropped_error_count(
+                outcome.dropped_error_events,
+            ),
             warning: None,
         }
     }
@@ -351,6 +354,49 @@ mod tests {
             out.warning
                 .as_deref()
                 .is_some_and(|w| w.contains("退出码 1"))
+        );
+    }
+
+    /// code None（超时被组杀）→ SourceError（-1），不得静默按空结果当数据处理
+    /// （对齐 collect.rs 同语义；修复前 `if let Some(code)` 会跳过错误分支）
+    #[test]
+    fn timeout_none_exit_is_source_error() {
+        struct TimeoutRunner;
+        impl CommandRunner for TimeoutRunner {
+            fn run(
+                &self,
+                _argv: &[String],
+                _env: &[(String, String)],
+                _timeout_ms: u64,
+            ) -> std::io::Result<crate::logs::sources::ProcessOutput> {
+                Ok(crate::logs::sources::ProcessOutput {
+                    stdout: b"partial output while timing out".to_vec(),
+                    stderr: Vec::new(),
+                    code: None,
+                })
+            }
+        }
+        let mut spec = LogSourceSpec::named("cli");
+        spec.uri = Some("docker://slow".to_string());
+        let src = CliPresetSource::with_runner(spec, TimeoutRunner).unwrap();
+        let now = Utc::now();
+        let q = LogQuery {
+            request_id: None,
+            trace_id: None,
+            start_ts: now,
+            end_ts: now,
+            method: "GET".to_string(),
+            path: "/x".to_string(),
+            status: None,
+            max_lines: 200,
+            max_bytes: 65_536,
+        };
+        let out = src.fetch(&q);
+        assert_eq!(out.status, LogFetchStatus::SourceError);
+        assert!(
+            out.warning
+                .as_deref()
+                .is_some_and(|w| w.contains("退出码 -1"))
         );
     }
 }

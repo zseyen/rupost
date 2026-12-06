@@ -16,16 +16,6 @@ pub enum CaptureSource {
     /// 示例: header.X-Token, header.Content-Type
     Header(String),
 
-    // === P3 预留（现在添加，但返回未实现错误）===
-    /// 自动识别 Trace ID（P3）
-    /// 会从常见的 Trace header 中提取
-    #[allow(dead_code)]
-    TraceHeader,
-
-    /// 从 Cookie 提取（P3）
-    #[allow(dead_code)]
-    Cookie(String),
-
     /// 使用正则表达式提取
     Regex(String),
 }
@@ -96,15 +86,6 @@ impl VariableCapture {
         Self {
             name: var_name.to_string(),
             source,
-        }
-    }
-
-    // P3 预留
-    #[allow(dead_code)]
-    pub fn from_trace_header(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            source: CaptureSource::TraceHeader,
         }
     }
 
@@ -297,13 +278,6 @@ pub fn capture_from_response(
                     ));
                     continue;
                 }
-            }
-            _ => {
-                outcome.failures.push(format!(
-                    "@capture {}: unsupported capture source",
-                    capture.name
-                ));
-                continue;
             }
         };
 

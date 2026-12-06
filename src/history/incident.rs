@@ -226,13 +226,39 @@ pub fn open_incident_bundle(dir: &std::path::Path) -> crate::Result<std::path::P
         .find(|d| d.file == IncidentArtifactNames::SNAPSHOT)
         .map(|d| d.sha256.as_str());
     match recorded {
-        Some(expected) if expected == actual => Ok(snapshot_path),
-        Some(expected) => Err(RupostError::IncidentBundleError(format!(
-            "复现包工件被篡改: {}（sha256 期望 {expected}，实际 {actual}）",
-            snapshot_path.display()
-        ))),
-        None => Ok(snapshot_path), // 旧 schema 无 digests——不做完整性裁决
+        Some(expected) if expected == actual => {}
+        Some(expected) => {
+            return Err(RupostError::IncidentBundleError(format!(
+                "复现包工件被篡改: {}（sha256 期望 {expected}，实际 {actual}）",
+                snapshot_path.display()
+            )));
+        }
+        None => return Ok(snapshot_path), // 旧 schema 无 digests——不做完整性裁决
     }
+    // 特征化 A（AF-3d）：manifest 登记的**全部**产物逐一校验——旧实现只验
+    // snapshot.json，被篡改的 report.json 静默放行（外部审计特征化 A 实证）
+    for digest in &manifest.artifact_digests {
+        if digest.file == IncidentArtifactNames::SNAPSHOT {
+            continue; // 已验
+        }
+        let path = dir.join(&digest.file);
+        // 审查 R1：登记产物缺件/不可读 = 证据灭失，与篡改同级指名拦截——绝不静默跳过
+        let bytes = std::fs::read(&path).map_err(|e| {
+            RupostError::IncidentBundleError(format!(
+                "复现包缺件或不可读: {}（manifest 已登记，{e}）",
+                path.display()
+            ))
+        })?;
+        let actual = sha256_hex(&bytes);
+        if actual != digest.sha256 {
+            return Err(RupostError::IncidentBundleError(format!(
+                "复现包工件被篡改: {}（sha256 期望 {}，实际 {actual}）",
+                path.display(),
+                digest.sha256
+            )));
+        }
+    }
+    Ok(snapshot_path)
 }
 
 #[cfg(test)]
@@ -289,6 +315,53 @@ mod tests {
         assert!(
             err.to_string().contains("sha256"),
             "篡改错误须载明证据: {err}"
+        );
+
+        // 特征化 A（AF-3d）：篡改 report.json → 同样指名拦截（manifest 已记录其
+        // sha256，旧实现只验 snapshot 导致 report 静默放行）
+        let d4 = dir.path().join("inc_tampered_report");
+        std::fs::create_dir_all(&d4).unwrap();
+        for f in ["manifest.json", "report.json", "snapshot.json"] {
+            std::fs::copy(bundle.join(f), d4.join(f)).unwrap();
+        }
+        let mut raw = std::fs::read(d4.join("report.json")).unwrap();
+        let last = raw.len() - 1;
+        raw[last] = raw[last].wrapping_add(1);
+        std::fs::write(d4.join("report.json"), &raw).unwrap();
+        let err = open_incident_bundle(&d4).unwrap_err();
+        assert!(err.to_string().contains("report.json"), "{err}");
+        assert!(
+            err.to_string().contains("sha256"),
+            "篡改错误须载明证据: {err}"
+        );
+
+        // 审查 R1（fail-closed 收口）：manifest 登记的产物缺件 → 指名拦截，
+        // 绝不静默跳过（schema 演进加新工件时，缺件=证据灭失，按篡改同级处理）
+        let d5 = dir.path().join("inc_missing_listed");
+        std::fs::create_dir_all(&d5).unwrap();
+        for f in ["manifest.json", "report.json", "snapshot.json"] {
+            std::fs::copy(bundle.join(f), d5.join(f)).unwrap();
+        }
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(d5.join("manifest.json")).unwrap())
+                .unwrap();
+        manifest["artifact_digests"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "file": "repro.http",
+                "sha256": "0".repeat(64),
+                "bytes": 1,
+            }));
+        std::fs::write(
+            d5.join("manifest.json"),
+            serde_json::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        let err = open_incident_bundle(&d5).unwrap_err();
+        assert!(
+            err.to_string().contains("repro.http"),
+            "登记产物缺件必须指名: {err}"
         );
     }
 

@@ -20,6 +20,7 @@
 *   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
 *   📐 **[2026-12-03-lifecycle-repro-logs-preflight/](2026-12-03-lifecycle-repro-logs-preflight/README.md)**：**全生命周期闭环需求与执行文档包**（`Accepted`；编码入口 [`07` 统一流水线手册](2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md)：`F0→Phase0→M0-Pre→F1→M0`）——产品 PRD + A–H 契约、全日志源、L1–L4、Q1–Q14；**下一步 F0/C-F0-1**。
 *   🧾 **[2026-12-03-external-audit-synthesis-and-fix-plan.md](2026-12-03-external-audit-synthesis-and-fix-plan.md)**：**外部实测六文档账本**（KI/N/F/R0）；Wave 顺序已并入 07，本文件不另开执行步骤。
+*   🛠 **[2026-12-05-external-test-audit-bugfix-plan.md](2026-12-05-external-test-audit-bugfix-plan.md)**：**v0.6.0 外部实测审计修复计划**（`Proposed`）——N15 管道死锁 / N4+N14+N16 脱敏完整性 / 04+N13 logs 证据保真 / N2 校验先行 / harness 防腐（AF-2…AF-6；AF-1 为走查包定位裁决：不进 CI）；作为 Wave 1.5 插入统一路线图，随 v0.6.1 发布。
 
 ---
 

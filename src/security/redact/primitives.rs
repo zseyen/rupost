@@ -133,23 +133,82 @@ pub fn redact_free_text(text: &str) -> String {
     RedactionPolicy::builtin().redact_free_text(text)
 }
 
-/// 非 JSON 文本的内联键值凭据兜底掩码：`token=xxx` / `api_key: xxx` / `x-sign: xxx` / `cookie: xxx` / 孤立 `Bearer <token>` / `Basic <base64>` 形态
-/// （键名保留、值替换为 [REDACTED]；值长度 ≥4 才掩，避免误伤短 token 字样）
+/// 内联凭据锚定键集——裸值 / 引号值两类规则共用的单一定义点（DRY）
+const SECRET_KEYS_ALT: &str =
+    "(?:token|api[_-]?key|secret|password|passwd|authorization|x-sign|sign|set-cookie|cookie)";
+
+/// 非 JSON 文本的内联键值凭据兜底掩码：`token=xxx` / `api_key: xxx` / `x-sign: xxx` / `cookie: xxx` /
+/// `secret="xxx"`（引号值）/ 孤立 `Bearer <token>` / `Basic <base64>` /
+/// 裸厂商 token 值形态（`sk_live_*` / `sk-*` / `ghp_*` / `github_pat_*` / `AKIA*` / 裸 JWT，N14）
+/// （键名/确定性前缀保留、值替换为 [REDACTED]；值长度 ≥4 才掩，避免误伤短 token 字样；
+/// 裸形态守卫类排除 `-`/`_`，防止 `task-sk-…`、`node_sk_live_…` 等标识符内嵌误伤）
+///
+/// 新增形态规则的入口：在下方 `mask_inline_secrets` 追加规则正则 + 决策表行
+/// （命中样例 + 不误伤样例 + 幂等样例三件套），并同步 `doc/dev/development_standards.md`。
 pub fn mask_inline_secrets(text: &str) -> String {
     static INLINE_SECRET: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static INLINE_SECRET_DQ: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static INLINE_SECRET_SQ: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static VALUE_SHAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BARE_JWT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static BARE_AUTH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+
     let re = INLINE_SECRET.get_or_init(|| {
-        regex::Regex::new(
-            r#"(?i)(^|[^a-zA-Z0-9])(token|api[_-]?key|secret|password|passwd|authorization|x-sign|sign|set-cookie|cookie)\s*[=:]\s*(?:(?:bearer|basic|digest|token)\s+)?[^\s"'<>&,;}{]{4,}"#,
-        )
+        // format! 的 {{ }} 为字面花括号（正则字符类 `{}` 与量词 `{4,}`）
+        regex::Regex::new(&format!(
+            r#"(?i)(^|[^a-zA-Z0-9])({SECRET_KEYS_ALT})\s*[=:]\s*(?:(?:bearer|basic|digest|token)\s+)?[^\s"'<>&,;}}{{]{{4,}}"#
+        ))
         .expect("inline secret regex")
+    });
+    // 引号值形态：值字符类排除引号导致裸值规则永不命中（N14 实测泄漏形态三）
+    let re_dq = INLINE_SECRET_DQ.get_or_init(|| {
+        regex::Regex::new(&format!(
+            r#"(?i)(^|[^a-zA-Z0-9])({SECRET_KEYS_ALT}\s*[=:]\s*)"[^"]{{4,}}""#
+        ))
+        .expect("inline secret dq regex")
+    });
+    let re_sq = INLINE_SECRET_SQ.get_or_init(|| {
+        regex::Regex::new(&format!(
+            r#"(?i)(^|[^a-zA-Z0-9])({SECRET_KEYS_ALT}\s*[=:]\s*)'[^']{{4,}}'"#
+        ))
+        .expect("inline secret sq regex")
+    });
+    // 裸厂商 token（无键名无 scheme）：确定性前缀保留便于取证
+    let re_shape = VALUE_SHAPE.get_or_init(|| {
+        regex::Regex::new(
+            r#"(^|[^A-Za-z0-9_-])(sk_live_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})"#,
+        )
+        .expect("value shape regex")
+    });
+    // 裸 JWT（三段 base64url，有界类——regex 线性引擎无回溯风险）
+    let re_jwt = BARE_JWT.get_or_init(|| {
+        regex::Regex::new(
+            r#"(^|[^A-Za-z0-9_-])(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})"#,
+        )
+        .expect("bare jwt regex")
     });
     let re_auth = BARE_AUTH.get_or_init(|| {
         regex::Regex::new(r#"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/-]{10,}={0,2}"#)
             .expect("bare auth regex")
     });
+
     let step1 = re.replace_all(text, "${1}${2}=[REDACTED]");
-    re_auth.replace_all(&step1, "${1} [REDACTED]").into_owned()
+    let step2 = re_dq.replace_all(&step1, "${1}${2}\"[REDACTED]\"");
+    let step3 = re_sq.replace_all(&step2, "${1}${2}'[REDACTED]'");
+    let step4 = re_shape.replace_all(&step3, |caps: &regex::Captures| {
+        let token = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+        let prefix = ["sk_live_", "sk-", "ghp_", "github_pat_", "AKIA"]
+            .into_iter()
+            .find(|p| token.starts_with(p))
+            .unwrap_or("");
+        format!(
+            "{}{}[REDACTED]",
+            caps.get(1).map(|m| m.as_str()).unwrap_or(""),
+            prefix
+        )
+    });
+    let step5 = re_jwt.replace_all(&step4, "${1}[REDACTED]");
+    re_auth.replace_all(&step5, "${1} [REDACTED]").into_owned()
 }
 
 /// 默认响应体片段字节上限（512 Bytes）
@@ -634,5 +693,78 @@ mod body_masking_tests {
         assert!(!text_out.contains("xyz123"), "{text_out}");
         assert!(!text_out.contains("13812345678"), "{text_out}");
         assert!(!text_out.contains("11010119900101123X"), "{text_out}");
+    }
+
+    /// N14 决策表：裸厂商 token 值形态（无键名、无 scheme 前缀）必须掩码，
+    /// 确定性前缀保留（sk_live_[REDACTED] 等）便于取证；标识符内嵌形态不误伤。
+    /// 外部实测三类泄漏样本（e2e-v060 xfail）为锚点。
+    #[test]
+    fn mask_value_shape_bare_tokens_decision_table() {
+        let masked = |s: &str| super::mask_inline_secrets(s).to_string();
+        // 命中层
+        for (raw, fragment) in [
+            (
+                "ERROR charge failed for sk_live_SECRET_4242",
+                "sk_live_SECRET",
+            ),
+            ("ERROR upstream rejected sk-abc123DEF456ghi789", "sk-abc123"),
+            (
+                "token ghp_AbCdEf1234567890AbCdEf1234567890AbCd leaked",
+                "ghp_AbCdEf",
+            ),
+            ("aws key AKIAIOSFODNN7EXAMPLE in log", "AKIAIOSFODNN7"),
+            (
+                "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c expired",
+                "eyJhbGciOiJIUzI1NiJ9",
+            ),
+        ] {
+            let out = masked(raw);
+            assert!(!out.contains(fragment), "裸形态必须掩码: {raw} -> {out}");
+        }
+        // 前缀取证保留
+        let out = masked("ERROR charge failed for sk_live_SECRET_4242");
+        assert!(out.contains("sk_live_[REDACTED]"), "前缀保留: {out}");
+        // 不误伤层：标识符内嵌（前接 -/_ 字符）、非 JWT 的 eyJ 单段
+        assert_eq!(
+            masked("task-sk-abcdef0123456789abcdef 完成"),
+            "task-sk-abcdef0123456789abcdef 完成",
+            "标识符内嵌 sk- 不误伤"
+        );
+        assert_eq!(
+            masked("node_sk_live_longenoughid_99 ok"),
+            "node_sk_live_longenoughid_99 ok",
+            "下划线内嵌不误伤"
+        );
+        assert_eq!(
+            masked("eyJonlyone-segment-no-dots-here ok"),
+            "eyJonlyone-segment-no-dots-here ok",
+            "单段 eyJ 非 JWT 不误伤"
+        );
+        // 幂等：掩码产物再过一遍不变
+        let once = masked("ERROR upstream rejected sk-abc123DEF456ghi789");
+        assert_eq!(masked(&once), once, "幂等");
+    }
+
+    /// N14 决策表：带引号的敏感键值（secret="…" / password='…'）必须掩码且保留引号
+    #[test]
+    fn mask_quoted_secret_values_decision_table() {
+        let masked = |s: &str| super::mask_inline_secrets(s).to_string();
+        let out = masked(r#"config dump secret="zzzTopSecretValue""#);
+        assert_eq!(
+            out, r#"config dump secret="[REDACTED]""#,
+            "双引号值掩码且保留引号: {out}"
+        );
+        let out = masked("secret = 'value-123456' end");
+        assert_eq!(out, "secret = '[REDACTED]' end", "单引号值: {out}");
+        // 相邻引号值：只掩锚定键，普通键不动
+        let out = masked(r#"password="hunter2safe", note="plain""#);
+        assert!(
+            out.contains(r#"password="[REDACTED]""#) && out.contains(r#"note="plain""#),
+            "相邻值只掩锚定键: {out}"
+        );
+        // 短值（<4）不掩（与既有 ≥4 取舍一致）；幂等
+        assert_eq!(masked(r#"secret="ab""#), r#"secret="ab""#);
+        let once = masked(r#"config dump secret="zzzTopSecretValue""#);
+        assert_eq!(masked(&once), once, "幂等");
     }
 }

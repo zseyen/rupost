@@ -327,21 +327,23 @@ impl<F: HttpFetcher> LogSource for HttpLogSource<F> {
             let events: Vec<crate::logs::types::LogEvent> =
                 crate::logs::correlate::group_multiline(&std::mem::take(&mut events_out));
             let policy = RedactionPolicy::builtin();
-            let (match_mode, filtered, truncated) =
-                correlate_and_filter(&events, query, slack, &policy, 0);
+            let outcome = correlate_and_filter(&events, query, slack, &policy, 0);
             return LogFetchResult {
                 source_name: self.spec.name.clone(),
-                status: if match_mode.is_some() {
+                status: if outcome.match_mode.is_some() {
                     LogFetchStatus::Matched
                 } else {
                     LogFetchStatus::NoMatch
                 },
-                match_mode,
-                events: filtered,
-                truncated,
+                match_mode: outcome.match_mode,
+                events: outcome.events,
+                truncated: outcome.truncated,
                 elapsed_ms,
                 concurrent_requests_in_window: None,
                 warning,
+                dropped_error_events: crate::logs::types::dropped_error_count(
+                    outcome.dropped_error_events,
+                ),
             };
         }
 
@@ -354,6 +356,7 @@ impl<F: HttpFetcher> LogSource for HttpLogSource<F> {
             elapsed_ms,
             concurrent_requests_in_window: None,
             warning,
+            dropped_error_events: None,
         }
     }
 }

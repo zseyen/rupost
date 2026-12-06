@@ -80,6 +80,11 @@ impl TestReporter {
             plugin_part
         );
 
+        // N4（AF-3b）：终端失败详情按本次请求自身凭据值掩码——服务端回显场景
+        // （Authorization 原样回写 body）下，原始响应体不走报告管线的掩码链。
+        // 每 result 计算一次（response/错误/断言消息三处复用，审查 R2）
+        let own_values = result.own_credential_values();
+        let own_ordered = crate::security::redact::order_secret_values(&own_values);
         // 如果是 verbose 模式，或者失败了，显示详细信息
         if (self.verbose || !result.success)
             && let Some(response) = &result.response
@@ -87,8 +92,12 @@ impl TestReporter {
             // 复用 ResponseFormatter 格式化响应
             match self.formatter.format(response) {
                 Ok(formatted) => {
+                    let masked = crate::security::redact::redact_explicit_secrets_ordered(
+                        &formatted,
+                        &own_ordered,
+                    );
                     // 缩进显示
-                    for line in formatted.lines() {
+                    for line in masked.lines() {
                         println!("   {}", line);
                     }
                 }
@@ -105,7 +114,9 @@ impl TestReporter {
 
         // 如果有错误消息（转换或网络错误），显示错误
         if let Some(error) = &result.error {
-            println!("   {}: {}", "Error".red().bold(), error);
+            let masked =
+                crate::security::redact::redact_explicit_secrets_ordered(error, &own_ordered);
+            println!("   {}: {}", "Error".red().bold(), masked);
             println!();
         }
 
@@ -118,7 +129,11 @@ impl TestReporter {
                 } else {
                     println!("     {} {}", "✗".red(), assertion.raw);
                     if let Some(msg) = &assertion.message {
-                        println!("       {}", msg.red());
+                        let masked = crate::security::redact::redact_explicit_secrets_ordered(
+                            msg,
+                            &own_ordered,
+                        );
+                        println!("       {}", masked.red());
                     }
                 }
             }

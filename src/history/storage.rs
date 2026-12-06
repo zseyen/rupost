@@ -352,12 +352,9 @@ impl HistoryStorage {
     }
 }
 
-// 兼容重导出：黑匣子/重放快照 I/O 与脱敏已按职责拆至 snapshot_io / snapshot_legacy / snapshot_mask
+// 兼容重导出：黑匣子/重放快照 I/O 与脱敏已按职责拆至 snapshot_io / snapshot_mask
 pub use super::snapshot_io::{
     read_execution_snapshot, save_batch_snapshot, write_execution_snapshot,
-};
-pub use super::snapshot_legacy::{
-    export_history_snapshot, read_snapshot_suite, read_snapshot_suite_compat, write_snapshot_suite,
 };
 pub use super::snapshot_mask::{mask_execution_snapshot_entry, mask_snapshot_entry};
 

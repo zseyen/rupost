@@ -26,7 +26,7 @@ pub fn save_current_snapshot(state: &mut AppState) {
         }),
         error: None,
     };
-    crate::history::storage::mask_snapshot_entry(&mut entry);
+    crate::history::mask_snapshot_entry(&mut entry);
 
     let suite = SnapshotSuite {
         version: 2,
@@ -44,7 +44,7 @@ pub fn save_current_snapshot(state: &mut AppState) {
     }
     let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
     let path = dir.join(format!("snapshot_{ts}.json"));
-    match crate::history::storage::write_snapshot_suite(&suite, &path) {
+    match crate::history::write_snapshot_suite(&suite, &path) {
         Ok(()) => {
             state.last_error = None;
         }

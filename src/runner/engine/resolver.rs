@@ -1,7 +1,7 @@
 use crate::Result;
 use crate::error::RupostError;
-use crate::parser::{HttpFileParser, MarkdownFileParser, ParsedFile};
-use crate::runner::path::{display_path, is_supported_file, resolve_dep_path};
+use crate::parser::{HttpFileParser, MarkdownFileParser, ParsedFile, is_supported_doc};
+use crate::runner::path::{display_path, resolve_dep_path};
 use crate::utils::path_guard::is_within_roots;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -103,7 +103,7 @@ impl DependencyResolver {
 
     /// 校验受支持的后缀名
     fn validate_extension(path: &Path) -> Result<()> {
-        if !is_supported_file(path) {
+        if !is_supported_doc(path) {
             return Err(RupostError::Other(format!(
                 "不受支持的测试文件类型，拒绝加载！文件: {}",
                 display_path(path)
@@ -112,7 +112,7 @@ impl DependencyResolver {
         Ok(())
     }
 
-    /// 根据扩展名选择解析器解析文件（大小写不敏感，与 `is_supported_file` 的准入判断一致）
+    /// 根据扩展名选择解析器解析文件（大小写不敏感，与 `is_supported_doc` 的准入判断一致）
     fn parse_file(path: &Path) -> Result<ParsedFile> {
         let is_markdown = path
             .extension()

@@ -162,6 +162,27 @@ impl LogSource for FileLogSource {
             }
         }
 
+        // N13（AF-4b）：主路径缺件/不可读 = 来源错误（exit 2 面），不是「未命中」
+        // （exit 1）——Agent 必须能区分「路径写错」与「没有事件」；轮转候选缺失
+        // 仍静默跳过（补读语义）
+        if let Err(e) = std::fs::metadata(&self.path) {
+            let t0e = t0.elapsed().as_millis() as u64;
+            return crate::logs::types::LogFetchResult {
+                source_name: self.spec.name.clone(),
+                status: crate::logs::types::LogFetchStatus::SourceError,
+                match_mode: None,
+                events: Vec::new(),
+                truncated: false,
+                elapsed_ms: t0e,
+                concurrent_requests_in_window: None,
+                warning: Some(format!(
+                    "file:// {} 不可读（{e}）——请核对路径或权限",
+                    self.path.display()
+                )),
+                dropped_error_events: None,
+            };
+        }
+
         for (i, p) in paths.iter().enumerate() {
             let Ok(lines) =
                 Self::read_tail_lines(p, (query.max_bytes as u64).max(MAX_TAIL_BYTES / 2))
@@ -188,8 +209,11 @@ impl LogSource for FileLogSource {
 
         let raw_events = crate::logs::correlate::group_multiline(&collected);
         let policy = RedactionPolicy::builtin();
+        let outcome = correlate_and_filter(&raw_events, query, resolve_slack(), &policy, 0);
         let (match_mode, events, truncated) =
-            correlate_and_filter(&raw_events, query, resolve_slack(), &policy, 0);
+            (outcome.match_mode, outcome.events, outcome.truncated);
+        let dropped_error_events =
+            crate::logs::types::dropped_error_count(outcome.dropped_error_events);
         let status = if match_mode.is_some() {
             crate::logs::types::LogFetchStatus::Matched
         } else {
@@ -204,6 +228,7 @@ impl LogSource for FileLogSource {
             elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             concurrent_requests_in_window: None,
             warning: None,
+            dropped_error_events,
         }
     }
 }

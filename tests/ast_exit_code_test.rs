@@ -52,3 +52,75 @@ fn test_execution_failure_still_exits_1() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// N2（AF-5）：非法断言语法（`??`）必须在套件载入期 exit 2——坏正则解析期
+/// 拒绝（F1）推广到所有运算符。此前请求已发出后才在求值期报
+/// 「Invalid assertion syntax」exit 1（外部 repro：命中计数靶场实证请求已外发）。
+/// 0 外发由退出码结构性保证：载入期拒绝时执行阶段根本不会启动。
+#[test]
+fn test_invalid_assertion_syntax_exits_2_before_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad-assert.http");
+    std::fs::write(
+        &bad,
+        "GET http://127.0.0.1:1/x\n\n# @assert status ?? 200\n",
+    )
+    .unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_rupost"))
+        .args(["test", bad.to_str().unwrap(), "--no-history"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "非法断言必须载入期 exit 2（而非请求后 exit 1）: stderr {stderr}"
+    );
+    assert!(
+        stderr.contains("Invalid assertion syntax"),
+        "错误消息须为断言语法问题: {stderr}"
+    );
+    // P3-1（2026-12-06 review）：必须指名 @assert 所在真实行号（fixture 第 3 行），
+    // 不得误报 line 0（parse_assert 未线程化 line_no 时的旧缺口）
+    assert!(
+        stderr.contains("line 3"),
+        "错误必须指名 @assert 所在真实行号（3）: {stderr}"
+    );
+}
+
+/// N2（AF-5）：`rupost ast` 对同一文件同样 exit 2 并输出诊断
+/// （ast 是载入期校验的只读面，不得对非法断言静默 exit 0）
+#[test]
+fn test_ast_reports_invalid_assertion_syntax() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad-assert.http");
+    std::fs::write(
+        &bad,
+        "GET http://127.0.0.1:1/x\n\n# @assert status ?? 200\n",
+    )
+    .unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_rupost"))
+        .args(["ast", bad.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "ast 必须对非法断言 exit 2: stdout {stdout} stderr {stderr}"
+    );
+    assert!(
+        (stdout.contains("Invalid assertion syntax")
+            || stderr.contains("Invalid assertion syntax")),
+        "诊断须指明断言语法问题: stdout {stdout} stderr {stderr}"
+    );
+    // P3-1：同上——ast 只读面同样必须指名真实行号
+    let diag = format!("{stdout}{stderr}");
+    assert!(
+        diag.contains("line 3"),
+        "诊断必须指名 @assert 所在真实行号（3）: {diag}"
+    );
+}

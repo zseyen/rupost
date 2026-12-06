@@ -108,6 +108,7 @@ impl<I: PluginInvoker> LogSource for PluginLogSource<I> {
             Err(e) => {
                 return LogFetchResult {
                     source_name: self.spec_name.clone(),
+                    dropped_error_events: None,
                     status: LogFetchStatus::SourceError,
                     match_mode: None,
                     events: Vec::new(),
@@ -125,8 +126,11 @@ impl<I: PluginInvoker> LogSource for PluginLogSource<I> {
         let slack = crate::logs::resolve_logs_config()
             .map(|c| c.time_window_slack_secs)
             .unwrap_or(crate::logs::types::DEFAULT_TIME_WINDOW_SLACK_SECS);
+        let outcome = correlate_and_filter(&raw_events, query, slack, &policy, 0);
         let (match_mode, filtered, truncated) =
-            correlate_and_filter(&raw_events, query, slack, &policy, 0);
+            (outcome.match_mode, outcome.events, outcome.truncated);
+        let dropped_error_events =
+            crate::logs::types::dropped_error_count(outcome.dropped_error_events);
         LogFetchResult {
             source_name: self.spec_name.clone(),
             status: if match_mode.is_some() {
@@ -140,6 +144,7 @@ impl<I: PluginInvoker> LogSource for PluginLogSource<I> {
             elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             concurrent_requests_in_window: None,
             warning: None,
+            dropped_error_events,
         }
     }
 }

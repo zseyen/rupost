@@ -115,3 +115,41 @@ fn log_source_trait_contract_with_fake() {
     assert_eq!(out.status, LogFetchStatus::NoMatch);
     assert_eq!(src.name(), "fake");
 }
+
+/// N13（AF-4b）：file 源主路径缺件/不可读 → SourceError（exit 2 面），不是
+/// 「未命中」（exit 1）——Agent 必须能区分「路径写错」与「没有事件」；
+/// warning 携带路径（写入前另有脱敏链）
+#[test]
+fn file_source_missing_path_is_source_error() {
+    use rupost::logs::sources::{LogSource, file::FileLogSource};
+    use rupost::logs::types::LogFetchStatus;
+
+    let mut spec = LogSourceSpec::named("missing");
+    spec.source_type = "file".to_string();
+    spec.path = Some("/definitely/not/here-af4b.log".to_string());
+    let src = FileLogSource::from_spec(spec).unwrap();
+    let q = LogQuery {
+        request_id: None,
+        trace_id: None,
+        start_ts: Utc::now() - chrono::Duration::minutes(5),
+        end_ts: Utc::now(),
+        method: "GET".to_string(),
+        path: String::new(),
+        status: None,
+        max_lines: 200,
+        max_bytes: 65_536,
+    };
+    let out = src.fetch(&q);
+    assert_eq!(
+        out.status,
+        LogFetchStatus::SourceError,
+        "缺件必须报来源错误而非未命中（旧实现 read 失败静默 continue → NoMatch）"
+    );
+    assert!(
+        out.warning
+            .as_deref()
+            .is_some_and(|w| w.contains("here-af4b.log")),
+        "错误须指名路径: {:?}",
+        out.warning
+    );
+}

@@ -22,7 +22,7 @@ pub struct RunParams {
     pub no_history: bool,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 impl Default for RunParams {
     fn default() -> Self {
         Self {
@@ -38,27 +38,13 @@ impl Default for RunParams {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 impl RunParams {
     /// Create a new `RunParams` with the specified arguments and default configuration
     pub fn new(args: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             args: args.into_iter().map(Into::into).collect(),
             ..Self::default()
-        }
-    }
-
-    /// Construct RunParams directly from parsed CLI arguments
-    pub fn from_cli(cli: &Cli) -> Self {
-        Self {
-            args: cli.args.clone(),
-            no_cookies: cli.no_cookies,
-            cookie_file: cli.cookie_file.clone(),
-            env: cli.env.clone(),
-            default_scheme: cli.default_scheme.clone(),
-            debug: cli.debug,
-            debug_on_failure: cli.debug_on_failure,
-            no_history: cli.no_history,
         }
     }
 
@@ -96,6 +82,22 @@ impl RunParams {
     pub fn with_debug_on_failure(mut self, debug_on_failure: bool) -> Self {
         self.debug_on_failure = debug_on_failure;
         self
+    }
+}
+
+impl RunParams {
+    /// Construct RunParams directly from parsed CLI arguments
+    pub fn from_cli(cli: &Cli) -> Self {
+        Self {
+            args: cli.args.clone(),
+            no_cookies: cli.no_cookies,
+            cookie_file: cli.cookie_file.clone(),
+            env: cli.env.clone(),
+            default_scheme: cli.default_scheme.clone(),
+            debug: cli.debug,
+            debug_on_failure: cli.debug_on_failure,
+            no_history: cli.no_history,
+        }
     }
 }
 

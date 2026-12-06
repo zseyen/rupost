@@ -120,6 +120,8 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     ("logs", "platform"),
     // reporter（表现层）
     ("reporter", "http"),
+    // AF-3b/N4：终端失败详情按本次请求自身凭据值掩码（redact_explicit_secrets）
+    ("reporter", "security"),
     ("reporter", "report"),
     ("reporter", "runner"),
     ("reporter", "utils"),

@@ -25,7 +25,7 @@ mock        -> history    parser  runner ✗  utils  variable
 history     -> http       parser  runner ✗
 generator   -> history
 tui         -> assertion  history  http  parser  runner  variable   （表现层，方向正确）
-reporter    -> http       runner  utils                       （表现层，方向正确）
+reporter    -> http       runner  security  utils                （表现层，方向正确；security 为 AF-3b/N4：终端失败详情按本次请求自身凭据值掩码——`redact_explicit_secrets`，与报告管线同语义；fitness ALLOWED_EDGES 同源登记）
 report      -> security   variable（M0-Pre C1-0a：报告出口加载项目 RedactionPolicy，fitness ALLOWED_EDGES 同源登记）
 utils       -> http ✗
 runner      -> assertion  history  http  middleware  parser  reporter ✗  variable  ws
@@ -131,11 +131,11 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | 8 | assertion → http 边治理（`impl AssertTarget for Response` 移到 http 侧） | 🟣 **触发门控 G4**（对抗复审）：同 crate 内 impl 位置无编译期效应，纯组织学。触发条件：crate 拆分（Core 需独立编译时） | — |
 | 9 | rupost-ai 孤儿 | ✅ 销案 | — |
 | 10 | TUI state.rs 拆分 | ✅ 销案 | — |
-| 11 | is_supported_file 归位 / SSOT | ✅ 销案 | — |
+| 11 | is_supported_file 归位 / SSOT | ✅ 销案（2026-12-05：仅余的纯委托包装 `runner/utils/path.rs:is_supported_file` 已删除，唯一调用点 `resolver.rs` 改直调 `parser::is_supported_doc`） | — |
 | 12 | 中间件闭枚举 OCP | ✅ 销案 | — |
 | 13 | warning 四通道收敛（`TestResult.warnings` 唯一事实 / WarningSink 仅实时渲染 / 业务路径 66 处裸 `eprintln!` 清零——与 warning_sink.rs 自我声明矛盾） | 🟡 **收口（批E，2026-11-19）**：批A/B 主体（batch→SuiteNotice、ai/* 20 处→tracing）+ 批E 尾巴（on_failure 2 处→warnings 实证修复、app var-state→SuiteNotice、generator/mod+report/contract→tracing）；棘轮 34→7。剩余 7 处为**裁决豁免**（理由写入 ci.yml）：warning_sink 本体 2、exporter 3（唯一调用方 CLI，Web 接入时随加 sink）、generator/http 1（随签名扩展再迁）、web --dev 横幅 1（刻意直出）——豁免项触发条件出现时再迁，本项不再跟踪 | —（销案） |
-| 14 | report 双管线合并（`from_file_results` 在线直渲与 `from_json_file_reports` 离线逐字段平行——JUnit 已走 JsonFileReport 单路径，照抄即可） | ❌ 待办（第二审查新增，证据：report/types.rs:191 vs 316-428） | ~半天 |
-| 16 | 新代码函数族收敛：`parse_plugin_env_spec/_specs/_with_warnings` 三函数族（batch 内联复制未委托、Option 版生产已死）；诊断域 6 入口 + strict/lenient 双体（`connect_tcp_with_timeout` 仅剩 1 生产调用者） | ❌ 待办（2026-11-18 第三审查·新鲜眼盲扫新增，证据：plugin/pipeline.rs:42-101、http/diagnose.rs:371/438） | ~半天 |
+| 14 | report 双管线合并（`from_file_results` 在线直渲与 `from_json_file_reports` 离线逐字段平行——JUnit 已走 JsonFileReport 单路径，照抄即可） | ✅ **销案（2026-12-05 考古核实）**：`report/types.rs:198` 的 `from_file_results` 已统一转为 `JsonFileReport` 后委托 `from_json_file_reports` 单点维护 | — |
+| 16 | 新代码函数族收敛：`parse_plugin_env_spec/_specs/_with_warnings` 三函数族（batch 内联复制未委托、Option 版生产已死）；诊断域 6 入口 + strict/lenient 双体（`connect_tcp_with_timeout` 仅剩 1 生产调用者） | 🟡 **部分收敛（2026-12-05 考古核实）**：`plugin/pipeline.rs` 函数族已收敛为 `parse_plugin_env_spec_outcome` + `_with_warnings` + 纯委托 `parse_plugin_env_specs`；`http/diagnose.rs` 仍待收敛 | ~半天 |
 | 17 | ConfigLoader 16 pub fn：同一 rupost.toml 三条加载路径三种损坏策略（redaction→builtin / plugins→default / variables→None+warning），新人无从选择 | ❌ 待办（同上，证据：variable/config.rs:88/140/165） | 收口 ~1 天 |
 | 18 | mock 插件测试 DSL 协议零文档：未知指令静默跳过（`_ => {}`）、stdin 单次消耗、分段数不一（split_once/splitn(4)/splitn(3)）——8 个测试文件共用，新测试已三踩 | ❌ 待办（同上，证据：tests/common/mock_plugin.rs:172 起；三踩记录见 plugin_pipeline/plugin_dod 测试注释） | fail-loud + 指令表 ~2h |
 | 15 | mock 生命周期三写归口（web/mock_manager.rs 576 行 × tui/integrations.rs 325 行各自实现启停/端口/流量环 → 抽宿主无关 `mock/session.rs`） | ❌ 待办（第二审查新增） | ~1 天 |

@@ -180,3 +180,11 @@
 *   **JSON 报告 `contract_drift` 摘要字段**（契约门禁闭环 PRD P2 延后项 / 走查 F2b）：JSON 报告顶层当前为数组形态且 `report_schema_test` 锁精确键集合，需独立小批做 schema 演进；触发条件 = 出现真实 CI 消费者需求（当前 strict exit 1 + stderr 已提供程序化信号）。
 *   **文档示例契约化进 CI + `install.sh` 发布自证**（KI-1~KI-18 批修防复发方向）：针对 8 项 `[doc]` 文档-实现漂移问题，将 README / quickstart 核心示例与配置片段纳入自动化回归；在 release job 增加 `RUPOST_INSTALL_LOCAL` 与远程 URL 组装双路径自证，根治发布前仅测本地分支的盲区。
 *   **`plugin_pipeline_test` 并发 SIG9 假红观察**（2026-12-02 批修登记观察项）：全量并发下偶发 2 例插件子进程 265µs 即被 SIG9 击杀（用例显式 30s 超时排除超时击杀，干净树与修改树复跑 15/15 均绿；假设：进程组击杀与结果判定竞态）。暂不改代码，CI 侧观察；若复现频率上升，按「击杀前确认结果未产出」修竞态本体，禁止加容忍性假守护。
+    **2026-12-06 频率观测（AF-3 批验证期间，触发「频率上升」条款）**：单机高负载（并行 cargo 构建同机运行）下全量套件约半数轮次触发，且**跨用例漂移**——先后轮及 `pipeline/blocking_preserves_patch_warnings`、`driver/exit_non_zero_and_failure_envelope`、`driver/timeout_kills_process_group`、`pipeline/dependency_missing_prescription` 四个不同用例（互不重叠、轮流转绿）；`plugin_driver_test` 单套件连跑 4 次挂 1；`--test-threads=1` 串行 3/3 全绿；`src/plugin/` 与两个测试文件自 AF-3 前基准逐字节一致（`jj diff` 证伪本批回归）。建议按已登记处方立项：击杀前确认结果未产出（进程组 SIGKILL 与输出/reap 的时序裁决）。
+
+## 📌 2026-12-06 code review 跟进登记（来源：AF 批次尾部四笔提交 review + walkthrough KISS 走查，修复主体见 [2026-12-06-review-followup-fix-plan.md](2026-12-06-review-followup-fix-plan.md)，已执行 T1/T2/T3a/T3b）
+
+### J. 低频/纯风格项（登记不修，触发再立项）
+*   **`file://` 目录/TOCTOU 边缘**（P3）：`src/logs/sources/file.rs` 读循环 `let Ok(lines) = … else { continue; }`——主路径是**目录**时 `metadata()` 通过、读取静默 continue → exit 1（未命中），与 N13「路径写错 → exit 2」意图边缘不一致；metadata 与读取之间的竞态同理。低频（主流错误是路径不存在，已被 N13 覆盖）；触发条件 = 出现「指向目录却报未命中」的真实误用反馈。
+*   **walkthrough W17 cmd 臂全量 readlines**（P4）：`run_walkthrough.py` W17 的 cmd 臂 `readlines()` 全量加载后取尾 50，宜改 `collections.deque(f, maxlen=50)` 内存有界；harness 规模日志（MB 级）下现状可接受，触发条件 = 走查日志体积进入百 MB 量级。
+*   **walkthrough 启动自检 while 祖先链**（P4）：手写 `while` 上溯可换 `Path(workdir).resolve().parents` 省约 5 行；纯风格，零行为差，随下次触碰该文件时顺带。

@@ -6,6 +6,23 @@ use super::commands::{AiCommands, Commands, HistoryCommands, ImportCommands};
 use super::runner::{self, RunParams};
 use rupost::Result;
 
+/// http.rs:55 处方的单一接线点：reqwest::blocking 严禁 async 上下文直调——
+/// 日志源抓取统一经 spawn_blocking；join 失败映射 LogSourceError
+/// （外部审计验证期实证：loki wait_ms 重试窗内 runtime drop → shutdown.rs:51
+/// panic，rc=101。2026-12-06 review P3-3 收敛为单一包装）
+async fn collect_result_blocking(
+    opts: rupost::logs::collect::LogCollectOptions,
+    query: rupost::logs::types::LogQuery,
+) -> Result<rupost::logs::types::LogFetchResult> {
+    tokio::task::spawn_blocking(move || rupost::logs::collect::collect_result(&opts, &query))
+        .await
+        .unwrap_or_else(|e| {
+            Err(rupost::RupostError::LogSourceError(format!(
+                "日志抓取任务 join 失败: {e}"
+            )))
+        })
+}
+
 /// 命令派发总入口
 pub async fn dispatch(cli: Cli) -> Result<()> {
     use colored::Colorize;
@@ -213,7 +230,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                                 log_source: Some(src.clone()),
                                 ..collect_opts.clone()
                             };
-                            match rupost::logs::collect::collect_result(&entry_opts, &query) {
+                            let fetch_res =
+                                collect_result_blocking(entry_opts.clone(), query.clone()).await;
+                            match fetch_res {
                                 Ok(lr) => {
                                     let excerpt = rupost::logs::collect::render_excerpt(&lr);
                                     println!("{}", excerpt.trim_end());
@@ -355,7 +374,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                         entry.actual_status,
                         entry.duration_ms,
                     );
-                    match rupost::logs::collect::collect_result(&collect_opts, &query) {
+                    let fetch_res =
+                        collect_result_blocking(collect_opts.clone(), query.clone()).await;
+                    match fetch_res {
                         Ok(lr) => {
                             let excerpt = rupost::logs::collect::render_excerpt(&lr);
                             println!("{}", excerpt.trim_end());

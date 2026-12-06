@@ -1028,10 +1028,14 @@ async fn test_save_snapshot_mask_secrets_flag() {
     assert!(!content.contains("13812345678"), "pii masked: {content}");
     assert!(content.contains("***"), "pii placeholder present");
 
-    // 掩码快照 schema 未变——replay 仍可加载（本测试只验证 loadable，不验证 pass/fail）
+    // 掩码快照 schema 未变——replay 可正常加载并进入发送前裁决；但 N16/AF-3c 起
+    // 无回填线索的掩码头必须发送前拦截（字面 [REDACTED] 绝不外发），Err 即新契约
     let replayer = ReplayExecutor::new(None, false).unwrap();
-    let report = replayer.replay_file(&snap).await.unwrap();
-    assert_eq!(report.total, 1);
+    let err = replayer.replay_file(&snap).await.unwrap_err();
+    assert!(
+        err.to_string().contains("快照无回填线索"),
+        "无 hints 掩码快照必须发送前拦截（0 外发）: {err}"
+    );
     let _ = mock_server;
 }
 

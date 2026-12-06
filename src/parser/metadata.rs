@@ -312,6 +312,16 @@ fn parse_assert(content: &str) -> ParseResult<Metadata> {
             message: e.to_string(),
         });
     }
+    // N2（AF-5）：全部断言语法解析期严检——运行期求值器走同一 `parse_assertion`
+    // （`{{var}}` 占位在 parse 层同为不透明文本），故「载入期拒绝」与「运行期会
+    // 失败」完全同集：语法错的断言在 suite 加载即 exit 2、0 请求，不等请求
+    // 发出后才红（外部审计 N2：`status ?? 200` 实证请求先外发后报错）。
+    if let Err(e) = crate::assertion::parse_assertion(content) {
+        return Err(ParseError::InvalidMetadata {
+            line: 0,
+            message: e.to_string(),
+        });
+    }
     Ok(Metadata::Assert(content.to_string()))
 }
 

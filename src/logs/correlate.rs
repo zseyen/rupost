@@ -152,20 +152,32 @@ pub fn classify_event(
     if level1_hit_exists {
         return None;
     }
-    // 级 2：时间窗 +（path 或错误标记）
+    // 级 2：时间窗 +（path 或错误标记）。04/AF-4a：path 证据缺省（"" 或旧默认
+    // "/"）不再当全匹配通配——级 2 退化为「时间窗 + 错误标记」，访问日志行
+    // 不得因 contains("/") 全量命中挤占预算
     if let Some(ts) = event.timestamp {
         let slack = chrono::Duration::seconds(i64::from(slack_secs));
         let in_window = ts >= query.start_ts - slack && ts <= query.end_ts + slack;
-        if in_window && (event.text.contains(&query.path) || has_error_marker(&event.text)) {
+        if in_window
+            && (path_is_evidence(&query.path) && event.text.contains(&query.path)
+                || has_error_marker(&event.text))
+        {
             return Some(LogMatchMode::TimeWindowPath);
         }
         return None;
     }
     // 无时间戳：级 2 候选但需内容证据（path / 错误标记）
-    if event.text.contains(&query.path) || has_error_marker(&event.text) {
+    if path_is_evidence(&query.path) && event.text.contains(&query.path)
+        || has_error_marker(&event.text)
+    {
         return Some(LogMatchMode::RawWindow);
     }
     None
+}
+
+/// 04（AF-4a）：path 是否构成级 2 内容证据——空串或旧默认 "/" 均不构成
+fn path_is_evidence(path: &str) -> bool {
+    !path.is_empty() && path != "/"
 }
 
 /// 后处理总入口（02-architecture-and-tech-choices.md §2.4 两级过滤 + 安全出口流水线）。
@@ -178,7 +190,7 @@ pub fn correlate_and_filter(
     slack_secs: u32,
     policy: &RedactionPolicy,
     concurrent_requests: usize,
-) -> (Option<LogMatchMode>, Vec<LogEvent>, bool) {
+) -> CorrelateOutcome {
     let level1_hit_exists = raw_events.iter().any(|e| {
         query
             .request_id
@@ -201,12 +213,26 @@ pub fn correlate_and_filter(
         }
     }
 
+    // 04（AF-4a）：预算消费前估算——超预算时错误标记事件优先保留（归并的堆栈
+    // 行随事件整体），稳定分区保持时序；未超预算不重排（时序即证据）
+    let total_lines: usize = selected.iter().map(|e| e.text.lines().count()).sum();
+    let total_bytes: usize = selected.iter().map(|e| e.text.len()).sum();
+    let need_rank = total_lines > query.max_lines.max(1) || total_bytes > query.max_bytes.max(1);
+    let mut ordered = selected;
+    if need_rank {
+        let (errs, rest): (Vec<_>, Vec<_>) =
+            ordered.into_iter().partition(|e| has_error_marker(&e.text));
+        ordered = errs;
+        ordered.extend(rest);
+    }
+
     // 安全出口流水线：ANSI 剥离 → 策略脱敏 → PII 掩码 → 截断
     let mut truncated = false;
     let mut lines_budget = query.max_lines.max(1);
     let mut bytes_budget = query.max_bytes.max(1);
     let mut out: Vec<LogEvent> = Vec::new();
-    for event in selected {
+    let mut kept = 0usize;
+    for event in &ordered {
         let clean = strip_ansi(&event.text);
         let masked = policy.mask_free_text_and_secrets(&clean);
         let masked = crate::security::redact::mask_pii(&masked);
@@ -241,9 +267,39 @@ pub fn correlate_and_filter(
             timestamp: event.timestamp,
             text,
         });
+        kept += 1;
+    }
+    let dropped_events = ordered.len() - kept;
+    let dropped_error_events = ordered[kept..]
+        .iter()
+        .filter(|e| has_error_marker(&e.text))
+        .count();
+    // 04（AF-4a）：排序选中的子集按时间序回排——错误优先解决「保留谁」，
+    // 时序回排解决「证据以何种顺序呈现」；无时间戳事件（RawWindow）本无
+    // 时序可循，保持分区相对序
+    if need_rank && out.iter().all(|e| e.timestamp.is_some()) {
+        out.sort_by_key(|e| e.timestamp);
     }
     let _ = concurrent_requests; // F-28 计数由 C1-4 接线层附加到 LogFetchResult
-    (matched_mode, out, truncated)
+    CorrelateOutcome {
+        match_mode: matched_mode,
+        events: out,
+        truncated,
+        dropped_events,
+        dropped_error_events,
+    }
+}
+
+/// 相关裁决结果（04/AF-4a：附预算截断的丢弃计数——出口据此提示「丢弃 N 条
+/// 其中 M 条含错误标记」，Agent 得知证据灭失应加窄条件）
+pub struct CorrelateOutcome {
+    pub match_mode: Option<LogMatchMode>,
+    pub events: Vec<LogEvent>,
+    pub truncated: bool,
+    /// 预算耗尽后整体丢弃的事件数
+    pub dropped_events: usize,
+    /// 丢弃事件中含错误标记（ERROR/FATAL/PANIC/Exception/Traceback/500）的条数
+    pub dropped_error_events: usize,
 }
 
 /// 剥离 ANSI 转义序列（CSI `ESC [ ... 终止符` 与双字符序列 `ESC X`）
@@ -286,6 +342,7 @@ pub fn no_match(source_name: impl Into<String>, elapsed_ms: u64) -> super::types
         elapsed_ms,
         concurrent_requests_in_window: None,
         warning: None,
+        dropped_error_events: None,
     }
 }
 
@@ -487,10 +544,10 @@ mod tests {
             text: "\u{1b}[31mGET /api/users/7\u{1b}[0m api_key=sk-pipe-secret-1 phone=13812345678"
                 .to_string(),
         }];
-        let (mode, events, truncated) = correlate_and_filter(&raw_events, &q, 2, &policy, 0);
-        assert_eq!(mode, Some(LogMatchMode::TimeWindowPath));
-        assert!(!truncated);
-        let text = &events[0].text;
+        let out = correlate_and_filter(&raw_events, &q, 2, &policy, 0);
+        assert_eq!(out.match_mode, Some(LogMatchMode::TimeWindowPath));
+        assert!(!out.truncated);
+        let text = &out.events[0].text;
         assert!(!text.contains('\u{1b}'), "ANSI 必须剥离: {text:?}");
         assert!(
             !text.contains("sk-pipe-secret-1"),
@@ -506,8 +563,8 @@ mod tests {
                 text: format!("2026 GET /api/users/7 ERROR line-{i}\nextra-a\nextra-b\nextra-c"),
             })
             .collect();
-        let (_, _, truncated) = correlate_and_filter(&many, &q, 2, &policy, 0);
-        assert!(truncated, "超行必须标 truncated");
+        let out = correlate_and_filter(&many, &q, 2, &policy, 0);
+        assert!(out.truncated, "超行必须标 truncated");
     }
 
     /// 级 1 全局 0 命中才启用级 2（关联语义锁定：有精确证据就不收窗口噪声）
@@ -525,10 +582,10 @@ mod tests {
             },
         ];
         let policy = RedactionPolicy::builtin();
-        let (mode, selected, _) = correlate_and_filter(&events, &q, 2, &policy, 0);
-        assert_eq!(mode, Some(LogMatchMode::ExactCorrelationId));
-        assert_eq!(selected.len(), 1, "级 1 命中时级 2 事件不得混入");
-        assert!(selected[0].text.contains("rid-42"));
+        let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+        assert_eq!(out.match_mode, Some(LogMatchMode::ExactCorrelationId));
+        assert_eq!(out.events.len(), 1, "级 1 命中时级 2 事件不得混入");
+        assert!(out.events[0].text.contains("rid-42"));
     }
 
     // ---- strip_ansi ----

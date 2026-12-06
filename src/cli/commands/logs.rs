@@ -40,8 +40,10 @@ pub struct LogsQueryArgs {
     #[arg(long, default_value = "GET")]
     pub method: String,
 
-    /// 关联请求 URL path（级 2 证据之一；严禁携带 query 参数）
-    #[arg(long, default_value = "/")]
+    /// 关联请求 URL path（级 2 证据之一；严禁携带 query 参数）。
+    /// 缺省为空——空值或旧默认 "/" 均不构成内容证据（04/AF-4a：防全匹配
+    /// 通配挤占预算丢弃尾部 ERROR），级 2 退化为「时间窗 + 错误标记」
+    #[arg(long, default_value = "")]
     pub path: String,
 
     /// 关联请求状态码
@@ -219,6 +221,11 @@ fn run_window(
     }
     if result.truncated {
         eprintln!("[i] 输出已截断（max_lines/max_bytes 预算）");
+        if let Some(n) = result.dropped_error_events.filter(|&c| c > 0) {
+            eprintln!(
+                "[!] 丢弃的事件中有 {n} 条含错误标记——证据可能被预算挤掉，建议加窄条件（--path/--request-id）后重查"
+            );
+        }
     }
     Ok(0)
 }

@@ -51,10 +51,10 @@ fn exact_correlation_id_wins_over_time_window() {
         },
     ];
     let policy = RedactionPolicy::builtin();
-    let (mode, selected, _) = correlate_and_filter(&events, &q, 2, &policy, 0);
-    assert_eq!(mode, Some(LogMatchMode::ExactCorrelationId));
-    assert_eq!(selected.len(), 1, "级 1 命中时窗口噪声不混入");
-    assert!(selected[0].text.contains("rid-e2e-7"));
+    let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+    assert_eq!(out.match_mode, Some(LogMatchMode::ExactCorrelationId));
+    assert_eq!(out.events.len(), 1, "级 1 命中时窗口噪声不混入");
+    assert!(out.events[0].text.contains("rid-e2e-7"));
 }
 
 #[test]
@@ -74,20 +74,23 @@ fn level2_time_window_uses_slack_and_marks_truncation() {
         },
     ];
     let policy = RedactionPolicy::builtin();
-    let (mode, selected, truncated) = correlate_and_filter(&events, &q, 2, &policy, 0);
-    assert_eq!(mode, Some(LogMatchMode::TimeWindowPath));
-    assert_eq!(selected.len(), 2);
-    assert!(truncated, "max_lines=2 必须标 truncated");
+    let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+    assert_eq!(out.match_mode, Some(LogMatchMode::TimeWindowPath));
+    // 04/AF-4a 新契约：超预算时错误事件优先于 path-only 事件（旧锁「输入正序
+    // 消费」正是尾部 ERROR 被丢的根因）
+    assert_eq!(out.events.len(), 1);
+    assert!(out.events[0].text.contains("ERROR db locked"));
+    assert!(out.truncated, "max_lines=2 必须标 truncated");
     // PII 在安全出口被掩码
     let pii_events = vec![LogEvent {
         timestamp: Some(now - Duration::seconds(96)),
         text: "contact 13912345678 about /api/orders/9".to_string(),
     }];
-    let (_, selected, _) = correlate_and_filter(&pii_events, &q, 2, &policy, 0);
+    let pii_out = correlate_and_filter(&pii_events, &q, 2, &policy, 0);
     assert!(
-        !selected[0].text.contains("13912345678"),
+        !pii_out.events[0].text.contains("13912345678"),
         "PII 必须被掩码: {:?}",
-        selected[0].text
+        pii_out.events[0].text
     );
 }
 
@@ -98,4 +101,95 @@ fn no_match_helper_builds_frozen_shape() {
     assert_eq!(r.status, LogFetchStatus::NoMatch);
     assert!(r.events.is_empty());
     assert_eq!(r.elapsed_ms, 12);
+}
+
+/// 04（AF-4a）回归锁（外部 repro logs_query_default_path_truncation 场景原样）：
+/// 1500 条 INFO + 末尾 ERROR、旧默认 path="/"、预算 200 行——旧实现按输入正序
+/// 耗尽预算丢弃尾部 ERROR；修复后错误事件优先保留
+#[test]
+fn trailing_error_survives_line_budget_with_default_path() {
+    let now = Utc::now();
+    let mut q = query_with_ids(now - Duration::seconds(100), now - Duration::seconds(95));
+    q.request_id = None;
+    // 真实 path：INFO 行入选且与 ERROR 竞争预算（path="/" 缺省场景见 empty_path 测试）
+    q.path = "/api/large".to_string();
+    let mut events = Vec::new();
+    for i in 0..1500 {
+        events.push(LogEvent {
+            timestamp: Some(now - Duration::seconds(99)),
+            text: format!("INFO GET /api/large -> 200 seq={i}"),
+        });
+    }
+    events.push(LogEvent {
+        timestamp: Some(now - Duration::seconds(96)),
+        text: "ERROR panic: db connection lost\nstack frame 1\nstack frame 2".to_string(),
+    });
+    let policy = RedactionPolicy::builtin();
+    let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+    assert_eq!(out.match_mode, Some(LogMatchMode::TimeWindowPath));
+    assert!(
+        out.events.iter().any(|e| e.text.contains("ERROR panic")),
+        "尾部 ERROR 必须优先于预算保留（旧实现按正序耗尽 200 行）: events={}",
+        out.events.len()
+    );
+    assert!(out.truncated);
+    assert_eq!(out.dropped_error_events, 0, "ERROR 已保留");
+    assert!(out.dropped_events > 0);
+    // 输出仍按时间序（稳定分区不打乱时序证据）
+    let ts = |i: usize| out.events[i].timestamp;
+    assert!(
+        (1..out.events.len()).all(|i| ts(i - 1) <= ts(i)),
+        "稳定分区必须保持时间序"
+    );
+}
+
+/// 04（AF-4a）：path 缺省（"" 或旧值 "/"）→ 级 2 退化为「时间窗 + 错误标记」，
+/// 访问日志行不再因 contains("/") 全量命中
+#[test]
+fn empty_path_is_no_evidence_only_error_markers_match() {
+    let now = Utc::now();
+    let mut q = query_with_ids(now - Duration::seconds(100), now - Duration::seconds(95));
+    q.request_id = None;
+    q.path = String::new();
+    let events = vec![
+        LogEvent {
+            timestamp: Some(now - Duration::seconds(99)),
+            text: "INFO GET /api/large -> 200".to_string(),
+        },
+        LogEvent {
+            timestamp: Some(now - Duration::seconds(98)),
+            text: "ERROR boom happened".to_string(),
+        },
+    ];
+    let policy = RedactionPolicy::builtin();
+    let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+    assert_eq!(out.match_mode, Some(LogMatchMode::TimeWindowPath));
+    assert_eq!(out.events.len(), 1, "仅错误事件入选: {:?}", out.events);
+    assert!(out.events[0].text.contains("ERROR boom"));
+    assert_eq!(out.dropped_error_events, 0);
+}
+
+/// 04（AF-4a）：错误事件因预算被丢时必须如实计数（证据灭失提示面的数据源）
+#[test]
+fn dropped_error_count_reported_when_budget_excludes_errors() {
+    let now = Utc::now();
+    let mut q = query_with_ids(now - Duration::seconds(100), now - Duration::seconds(95));
+    q.request_id = None;
+    q.max_lines = 1;
+    let events = vec![
+        LogEvent {
+            timestamp: Some(now - Duration::seconds(99)),
+            text: "ERROR first boom".to_string(),
+        },
+        LogEvent {
+            timestamp: Some(now - Duration::seconds(98)),
+            text: "ERROR second boom".to_string(),
+        },
+    ];
+    let policy = RedactionPolicy::builtin();
+    let out = correlate_and_filter(&events, &q, 2, &policy, 0);
+    assert_eq!(out.events.len(), 1, "预算 1 行只保留首条");
+    assert!(out.truncated);
+    assert_eq!(out.dropped_events, 1);
+    assert_eq!(out.dropped_error_events, 1, "被丢事件中的错误必须计数");
 }

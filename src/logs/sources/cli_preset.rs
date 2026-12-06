@@ -199,25 +199,26 @@ impl<R: CommandRunner> LogSource for CliPresetSource<R> {
                     warning: Some(crate::security::redact::mask_pii(
                         &crate::security::redact::mask_inline_secrets(&e.to_string()),
                     )),
+                    dropped_error_events: None,
                 };
             }
         };
         let events = crate::logs::correlate::group_multiline(&lines);
         let policy = RedactionPolicy::builtin();
-        let (match_mode, filtered, truncated) =
-            correlate_and_filter(&events, query, slack, &policy, 0);
+        let outcome = correlate_and_filter(&events, query, slack, &policy, 0);
         LogFetchResult {
             source_name: self.spec.name.clone(),
-            status: if match_mode.is_some() {
+            status: if outcome.match_mode.is_some() {
                 LogFetchStatus::Matched
             } else {
                 LogFetchStatus::NoMatch
             },
-            match_mode,
-            events: filtered,
-            truncated,
+            match_mode: outcome.match_mode,
+            events: outcome.events,
+            truncated: outcome.truncated,
             elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             concurrent_requests_in_window: None,
+            dropped_error_events: Some(outcome.dropped_error_events).filter(|&n| n > 0),
             warning: None,
         }
     }

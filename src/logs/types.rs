@@ -94,6 +94,10 @@ pub struct LogFetchResult {
     /// 来源错误详情 / 降级说明（不携带凭据——写入前经脱敏链）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// 04（AF-4a）：预算截断丢弃的事件中含错误标记的条数（证据灭失提示面；
+    /// additive 字段——旧消费方按未知键忽略即可）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_error_events: Option<usize>,
 }
 
 /// 命名日志源配置（`rupost.toml` / `~/.rupost/logs.toml` 的

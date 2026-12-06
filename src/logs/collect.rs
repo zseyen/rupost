@@ -273,20 +273,21 @@ fn finish_pipeline(source_name: &str, lines: &[String], query: &LogQuery) -> Log
     let slack = crate::logs::resolve_logs_config()
         .map(|c| c.time_window_slack_secs)
         .unwrap_or(crate::logs::types::DEFAULT_TIME_WINDOW_SLACK_SECS);
-    let (match_mode, filtered, truncated) = correlate_and_filter(&events, query, slack, &policy, 0);
+    let outcome = correlate_and_filter(&events, query, slack, &policy, 0);
     LogFetchResult {
         source_name: source_name.to_string(),
-        status: if match_mode.is_some() {
+        status: if outcome.match_mode.is_some() {
             LogFetchStatus::Matched
         } else {
             LogFetchStatus::NoMatch
         },
-        match_mode,
-        events: filtered,
-        truncated,
+        match_mode: outcome.match_mode,
+        events: outcome.events,
+        truncated: outcome.truncated,
         elapsed_ms: 0,
         concurrent_requests_in_window: None,
         warning: None,
+        dropped_error_events: Some(outcome.dropped_error_events).filter(|&n| n > 0),
     }
 }
 
@@ -342,6 +343,11 @@ pub fn render_excerpt(result: &LogFetchResult) -> String {
     }
     if result.truncated {
         out.push_str("…[source truncated]\n");
+    }
+    if let Some(n) = result.dropped_error_events.filter(|&c| c > 0) {
+        out.push_str(&format!(
+            "…[dropped {n} error-marked events by budget -- narrow the query]\n"
+        ));
     }
     out
 }

@@ -127,7 +127,7 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | 4 | feature flags（tui/mock/ws/web） | 🟣 **触发门控 G3**（对抗复审推翻初评）：CLI 二进制 14.8MB 无分发压力、default-off 构建产生组合测试盲区、构建耗时大头在 reqwest/tokio 而非 axum/ratatui——对二进制 crate 开 library 的药。触发条件：最小 CI 镜像需求或库消费者出现 | — |
 | 5 | CI 加 `clippy::await_holding_lock` | ✅ 销案（对抗复审实测推翻初评）：/tmp 探针证实该 lint **默认告警**（`on by default`），当前 clippy 全绿即"锁不跨 await"约定已被编译期守护——初评"无编译期保障"说法有误，更正 | — |
 | 6 | `__default_scheme` 改显式 ExecutionContext 参数 | 🟣 **触发门控 G2**（对抗复审）：单独手术 = 在 9 参数 Runner::run 上做两遍。触发条件：下一次修改 Runner::run 签名时并入 RunParams 一次性收敛（当前 13 处引用） | — |
-| 7 | `RupostError::Other` 结构化 + 新模块错误体系把关 | ❌ 待办（59 处，随业务演进逐步） | 持续 |
+| 7 | `RupostError::Other` 结构化 + 新模块错误体系把关 | 🟣 **触发门控（N1 棘轮守护）**：`architecture_fitness_test` 锁死只减不增；新模块一律定义结构化变体，触碰旧代码时按童子军规则顺手替换（见 §10.1） | 持续 |
 | 8 | assertion → http 边治理（`impl AssertTarget for Response` 移到 http 侧） | 🟣 **触发门控 G4**（对抗复审）：同 crate 内 impl 位置无编译期效应，纯组织学。触发条件：crate 拆分（Core 需独立编译时） | — |
 | 9 | rupost-ai 孤儿 | ✅ 销案 | — |
 | 10 | TUI state.rs 拆分 | ✅ 销案 | — |
@@ -136,15 +136,25 @@ runner      -> assertion  history  http  middleware  parser  reporter ✗  varia
 | 13 | warning 四通道收敛（`TestResult.warnings` 唯一事实 / WarningSink 仅实时渲染 / 业务路径 66 处裸 `eprintln!` 清零——与 warning_sink.rs 自我声明矛盾） | 🟡 **收口（批E，2026-11-19）**：批A/B 主体（batch→SuiteNotice、ai/* 20 处→tracing）+ 批E 尾巴（on_failure 2 处→warnings 实证修复、app var-state→SuiteNotice、generator/mod+report/contract→tracing）；棘轮 34→7。剩余 7 处为**裁决豁免**（理由写入 ci.yml）：warning_sink 本体 2、exporter 3（唯一调用方 CLI，Web 接入时随加 sink）、generator/http 1（随签名扩展再迁）、web --dev 横幅 1（刻意直出）——豁免项触发条件出现时再迁，本项不再跟踪 | —（销案） |
 | 14 | report 双管线合并（`from_file_results` 在线直渲与 `from_json_file_reports` 离线逐字段平行——JUnit 已走 JsonFileReport 单路径，照抄即可） | ✅ **销案（2026-12-05 考古核实）**：`report/types.rs:198` 的 `from_file_results` 已统一转为 `JsonFileReport` 后委托 `from_json_file_reports` 单点维护 | — |
 | 16 | 新代码函数族收敛：`parse_plugin_env_spec/_specs/_with_warnings` 三函数族（batch 内联复制未委托、Option 版生产已死）；诊断域 6 入口 + strict/lenient 双体（`connect_tcp_with_timeout` 仅剩 1 生产调用者） | 🟡 **部分收敛（2026-12-05 考古核实）**：`plugin/pipeline.rs` 函数族已收敛为 `parse_plugin_env_spec_outcome` + `_with_warnings` + 纯委托 `parse_plugin_env_specs`；`http/diagnose.rs` 仍待收敛 | ~半天 |
-| 17 | ConfigLoader 16 pub fn：同一 rupost.toml 三条加载路径三种损坏策略（redaction→builtin / plugins→default / variables→None+warning），新人无从选择 | ❌ 待办（同上，证据：variable/config.rs:88/140/165） | 收口 ~1 天 |
-| 18 | mock 插件测试 DSL 协议零文档：未知指令静默跳过（`_ => {}`）、stdin 单次消耗、分段数不一（split_once/splitn(4)/splitn(3)）——8 个测试文件共用，新测试已三踩 | ❌ 待办（同上，证据：tests/common/mock_plugin.rs:172 起；三踩记录见 plugin_pipeline/plugin_dod 测试注释） | fail-loud + 指令表 ~2h |
-| 15 | mock 生命周期三写归口（web/mock_manager.rs 576 行 × tui/integrations.rs 325 行各自实现启停/端口/流量环 → 抽宿主无关 `mock/session.rs`） | ❌ 待办（第二审查新增） | ~1 天 |
+| 17 | ConfigLoader 膨胀（现 20 `pub fn`）：同一 rupost.toml 多条加载路径损坏策略不统一（redaction→builtin / plugins→default / variables→None+warning），新人无从选择 | 🟣 **触发门控（嵌入 M1）**：新增 `[preflight]` / `@seed` 配置读取时禁止再加独立入口，顺路统一 `load_toml_document` 缺失/损坏/非法三态骨架（证据：`src/variable/config.rs`） | 顺路收口 |
+| 18 | mock 插件测试 DSL 协议零文档：未知指令静默跳过（`_ => {}`）、stdin 单次消耗、分段数不一（split_once/splitn(4)/splitn(3)）——8 个测试文件共用，新测试已三踩 | 🟣 **触发门控**：下次新增/修改 `mock_plugin.rs` 指令时一并补 fail-loud 与指令表（证据：`tests/common/mock_plugin.rs:172` 起） | ~2h |
+| 15 | mock 生命周期三写归口（`web/mock_manager.rs` 548 行 × `tui/integrations.rs` 336 行各自实现启停/端口/流量环 → 抽宿主无关 `mock/session.rs`） | 🟣 **触发门控（C3 维持区）**：Web 与 TUI 现处于零新特性维持区，不单独拆；触发条件 = 后续需求需同时改动 Web 与 TUI 的 Mock 启停或流量记录时先抽 `mock/session.rs` | ~1 天 |
 | 19 | §11 审计·插件面：S1c interpreter 裸名限定（修复带测试）；S2 manifest 语义行为锁（name=路由键/未知字段忽略/exe 文件名契约）；S3 exe swap 指纹缺位 → **RR-1**；S4 stdin 脱敏不做 + 首用告警落地 → **RR-2** | ✅ 销案 + 🟣 RR-1/RR-2（复核条件：共享插件目录 / 多用户需求出现） | `0aea1476`/`d3a64c64`/`d9f9d5a3`/`241a3c60` |
 | 20 | §11 审计·Web 面：S5 Host 守卫覆盖全部 26 路由无缺口（含 upgrade/静态资产）；S6 Host 白名单联动 + CORS 双模态；S7 沙箱 21 探针（旁路变异实证红条件）；S8 CRLF 构建期零发出 / 绝对 URL 反向锁 / PluginOverrides 前提不成立 | ✅ 销案（全部带测试 + 变异实证） | `cc24d9da`/`4f5ae787`/`f7602c10`/`e96f8b4e` |
 | 21 | §11 审计·资源面：S9 mock 实例上限(8)与 runner Semaphore **已存在**（取证修正手册预判，免建）；ws bridge 无上限 → 64 上限修复（429 + 升级前闸门 + 回调内计数零泄漏）；RR-3 真实 64 连接洪泛无集成测试 | ✅ 销案（修复带测试）+ RR-3（复核条件：CI 资源允许） | `850a509e` |
 
 > **维护约定（v2，对抗复审后）**：本登记簿只允许三种状态流转——✅ 销案（带证据）/ 🔵 立即决策（证据充分、直接执行）/ 🟣 触发门控（写明触发条件，无触发不动）。**"待办"不是合法的停留状态**：新发现要么直接归入三类之一，要么先补齐证据再入表。细粒度处方的半衰期在快速演进的代码库上不足两天（本表实证：初评 12 项中 4 项 48 小时内被代码库自身演化解决），因此长期项目一律门控而非排队。
 > **交叉引用**：2026-11-17 第二次接手成本审查（命名/上手路径/性能三路）的完整报告在会话交付中；其架构级发现已按本约定并入 §10（#13–#15），性能类（TUI 合帧/插件 spawn 串行/CI 平台期望表）与文档治理类不在本表范围，见各自台账。
+
+### 10.1 中长期技术债嵌入功能迭代排期（2026-12-07 补录）
+
+不单独停线做纯重构大工程，所有已登记门控债务一律绑定到触碰同一模块的功能迭代窗口，**每功能 PR 最多顺手捎带 1 项**，并由 `architecture_fitness_test` 与 CI 棘轮防止回潮：
+
+| 嵌入迭代窗口 | 绑定消债项 | 触发条件与顺路做法 |
+| :--- | :--- | :--- |
+| **M1（C2-3 `@seed`）& `v0.6.x` / `v0.7.0` 窗口** | • #17 `ConfigLoader` 策略统一<br>• 过时兼容清理（`logs/types.rs` `source_type` 别名、`ai triage-snapshot` 隐藏子命令）<br>• `logs/sources/cmd.rs` 环境白名单评估 | M1 若新增配置段直接复用统一三态骨架、禁止再加独立 `pub fn`；`source_type` 随下一版本窗口尽早摘除；修改 `cmd.rs` 时评估对齐 `apply_plugin_env`。 |
+| **M2（C3-2 复现包 / `Runner` 阶段演进）** | • **G2**：`__default_scheme` 魔法键消除（#6）<br>• **N1**：`RupostError::Other(String)` 渐进收敛（#7） | 当 M1/M2 因引入 `ExecutionPhase` / 上下文参数必须调整 `Runner::run` 签名时，同步引入 `ExecutionContext`/`RunParams` 并将 `DEFAULT_SCHEME_KEY` 转为显式字段（只改一次签名）；新增错误一律用结构化变体，触碰旧代码时按童子军规则顺手替换 1–2 处 `Other(String)`。 |
+| **条件触发（当前不动）** | • **#15**：`mock/session.rs` 生命周期归口<br>• **#18**：`mock_plugin.rs` DSL 文档与 fail-loud | 遵循 `wedge-first` C3 维持区约束：仅当后续需求需**同时**改动 Web 与 TUI 的 Mock 能力时再抽 `mock/session.rs`；仅当新增 Mock 插件测试指令时再收口 #18。 |
 
 ### 对抗复审误判复盘（保留供方法论迭代）
 

@@ -3,7 +3,7 @@ name = "rupost"
 version = "0.6.0"
 edition = "2024"
 rust-version = "1.89"
-description = "A API test tool based on documents"
+description = "Local-first, document-driven API testing CLI: living .http/.md docs as regression tests, redacted replayable incident bundles, TUI and web workbenches"
 authors = ["RuPost Contributors"]
 license = "MIT"
 repository = "https://github.com/zseyen/rupost"
@@ -11,7 +11,28 @@ keywords = ["api", "testing", "http", "websocket", "cli"]
 categories = ["development-tools", "command-line-utilities"]
 readme = "README.md"
 default-run = "rupost"
+# crates.io 打包范围：仅保留运行与使用所需（源码 / README / CHANGELOG / guides /
+# examples）；开发过程文档（plans / architecture / competition / dev）、走查
+# harness 与 CI 配置不入包
+exclude = [
+    ".github/**",
+    ".agent/**",
+    ".agents/**",
+    ".jj/**",
+    "doc/plans/**",
+    "doc/architecture/**",
+    "doc/competition/**",
+    "doc/dev/**",
+    "doc/tui/**",
+    "tests_e2e/**",
+]
 
+# cargo binstall：Release 产物为 taiki-e 实测命名（无版本中缀），默认模板
+# 不匹配，显式覆盖（发布面补全 2026-12-07）
+[package.metadata.binstall]
+pkg-fmt = "ta.gz"
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }.tar.gz"
+bin-dir = "{ bin }{ binary-ext }"
 
 [workspace]
 members = [
@@ -24,7 +45,7 @@ members = [
 # rustls 提供；原 load-bearing 注释保留以示风险记忆：TLS 后端变更必须跑
 # examples/run_all.sh 的外网用例（本地 http wiremock 无法捕获静默失效）。
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "stream", "rustls", "blocking"] }
-rupost-ai = { path = "crates/rupost-ai" }
+rupost-ai = { path = "crates/rupost-ai", version = "0.6.0" }
 tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "time", "fs", "io-util", "process", "sync"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"

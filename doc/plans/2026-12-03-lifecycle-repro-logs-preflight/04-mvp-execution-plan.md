@@ -71,7 +71,8 @@
 | **C2-2** | 实现 `src/preflight/` + `rupost preflight` 子命令（合并变量严格区分大小写 + 近似大小写诊断提示、`[preflight.env.*]`、正则、文件 SHA-256、证书有效期、HTTP/TCP 探活、`--site-file`、`--format json` `PreflightReport` → 失败 exit 2）+ `RupostError::PreflightFailed` | R6 | `cargo test --lib preflight::` + 集成预检测试绿；`rupost t --preflight` 失败短路 exit 2 |
 | **C2-3** | 解析器支持 `# @seed [ensure [<probe-url>] \| env \| site \| secret]`（禁与 `@teardown` 共用、禁引用非 seed `@capture`）；`ExecutionPhase` 阶段区分；`BatchExecutor` 落地 Stage 1 串行屏障、产物冻结广播、`Site` 预渲染缺变量 `SeedInputError` exit 2、`Secret` `@capture` 入脱敏集、`--seed-only`/`--skip-seed`/`--seed-filter` + `--dry-run` | R7, R14 | `cargo test --test preflight_and_seed_test` 全绿；`contract_drift_test` 验证按 `phase != Main` 排除；云电脑走查 **W09–W12, W20, W23 全绿** |
 
-**M1 DoD**：A–G 数据全矩阵测试绿 + 反假守护变异实证（删 `site` `SeedInputError` 必红、删并行广播必红）+ 云电脑走查 **W01–W12 & W15–W23** 全绿。
+**M1 DoD**：A–G 数据全矩阵测试绿 + 反假守护变异实证（删 `site` `SeedInputError` 必红、删并行广播必红）+ 云电脑走查 **W01–W12 & W15–W23** 全绿。  
+**顺路消债锚点**（详见 [`architecture_review_2026-11.md` §10.1](../../architecture/architecture_review_2026-11.md#101-中长期技术债嵌入功能迭代排期2026-12-07-补录)）：M1 新增配置加载禁止再扩 `ConfigLoader` 独立入口（#17），新增错误一律用结构化变体（N1）；若本阶段修改 `Runner::run` 签名，同步触发 G2（`__default_scheme` 显式化）。
 
 ---
 
@@ -82,6 +83,8 @@
 | **C3-1** | 先行编写 `tests/e2e_debug_deploy_release_loop_test.rs`（含 H 类三步状态机闭环 + `Set-Cookie`/`XSRF-TOKEN` 隔天刷新单测）与 `tests_e2e/` Python 异构 digest/零明文/PII 扫描用例 | R8, R9 | 确认红灯覆盖全部工件与安全红线 |
 | **C3-2** | ① 升级 `--incident-out`（经 `suite_presenter` 内存原值适配生成脱敏 `repro.http` 含文件前缀闭包 + 既有 `# Variables:` 头，连同 `logs/<file_seq>-<req_seq>-<src>.log` 与 `LogArtifact` 封装进 `IncidentExtras` 注入 `create_incident_bundle`，零新增循环依赖边；全量写入 `artifact_digests`）；② 增强 `generator/trace.rs`（上游 `Set-Cookie` 自动剥离下游写死旧 Cookie 改走 Cookie Jar + `XSRF-TOKEN` → `X-CSRF-Token` 捕获联动，落地 Q12 消费层与 G15） | R8, G15 | `cargo test --test incident_bundle_test --test e2e_debug_deploy_release_loop_test` 全绿；Python 异构复算所有 SHA-256 与 0 明文/PII 扫描通过 |
 | **C3-3** | 同步文档（`README.md`、`doc/guides/`、`CHANGELOG.md`、`checkpoint.md`、`progress_summary.md`）+ `examples/run_all.sh` 接入新场景 + 全量门禁 | R9 | 全套收尾门禁（见第三节）+ **云电脑走查 W01–W23 100% 全绿** |
+
+**M2 顺路消债锚点**（详见 [`architecture_review_2026-11.md` §10.1](../../architecture/architecture_review_2026-11.md#101-中长期技术债嵌入功能迭代排期2026-12-07-补录)）：若 M1 未触碰 `Runner::run` 签名，则在本阶段引入执行上下文时顺路完成 G2（`__default_scheme` 显式化），并按童子军规则顺手收敛触及文件内的 `RupostError::Other(String)`（N1）。
 
 ---
 

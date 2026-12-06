@@ -1,5 +1,10 @@
 # RuPost
 
+[![CI](https://github.com/zseyen/rupost/actions/workflows/ci.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/ci.yml)
+[![nightly 自证](https://github.com/zseyen/rupost/actions/workflows/nightly.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/nightly.yml)
+[![Crates.io](https://img.shields.io/crates/v/rupost.svg)](https://crates.io/crates/rupost)
+[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **面向代码库的、本地优先的 API 活文档验证与失败复现工具**——交付物是**文档**与**失败工件**，不是客户端。
 
 RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时是给人读的 API 说明与可执行的回归；失败不只是一行红字，而是脱敏、可重放、可归因的**复现包**。单二进制、本地优先、核心链零 AI 依赖（AI 仅是受脱敏与确定性基线约束的创作辅助）。
@@ -66,6 +71,8 @@ rupost init
 rupost import curl 'curl -X POST https://api.example.com/login -d "{\"user\":\"alice\"}"' -o login.http
 ```
 
+**已有 `.http` 文件零迁移**：核心语法（`###` 请求分隔、请求行 / Header / Body、`{{var}}` 变量、`# @name` 命名）与 VS Code REST Client / JetBrains HTTP Client 同源——存量文件直接 `rupost t` 即可运行。RuPost 专属能力（`@assert` / `@capture` / `@websocket` 等）以独立行承载，不影响两类工具打开同一文件；REST Client 的响应引用（`{{response...}}`）不在兼容范围，等价能力见 `@capture` + `--var-state`。
+
 你也可以手写一个 `.http` 或 `.md` 文件（`demo.http`）：
 
 ```http
@@ -117,7 +124,27 @@ rupost web --port 8080
 
 ---
 
-## 三、核心能力（wedge 两件）
+## 三、为什么是 RuPost（定位对比）
+
+差异化不在「又一个 HTTP 客户端」，而在**回归引擎**：文档即测试、失败即工件。与主流工具的定位对照（标注以 2026-12 各家公开文档为基线，欢迎 Issue 勘误；功能级 20 域 × 11 工具完整矩阵见 [doc/competition/](doc/competition/)）：
+
+| 能力域 | curl / HTTPie | REST Client / JetBrains | Hurl | Bruno | TUI 客户端（Posting 等） | RuPost |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: |
+| `.http` 格式 | ❌ | ✅ 原生 | ❌（`.hurl`） | ❌（`.bru`） | ⚠️ 部分导入 | ✅ 原生 |
+| Markdown 即测试 | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ **独有** |
+| 声明式断言（免 JS） | ❌ | ⚠️ 需写 JS | ✅ 谓词最全 | ⚠️ 需写 JS | ❌ | ✅ `@assert` |
+| 跨文件依赖 DAG 编排 | ❌ | ❌ | ❌ 线性 | ❌ 顺序 | ❌ | ✅ **独有** |
+| SSE / WebSocket / LLM 流式断言 | ⚠️ 裸流 | ❌ | ❌ | ⚠️ 仅连接 | ❌ | ✅ 剧本级 |
+| Mock 与用例同源（`@mock-when`） | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ **独有** |
+| 失败复现包（脱敏重放 + 归因） | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ **独有** |
+| CI 门禁（三值退出码 + JUnit/JSON 报告） | ⚠️ 仅退出码 | ✅ | ✅ | ✅ | ❌ TUI-only | ✅ |
+| 脚本扩展逃生舱（JS / Python） | — | ✅ | ❌ | ✅ | ✅（Posting 插件） | ❌ |
+
+**诚实承认的三笔账**：① 脚本扩展逃生舱——复杂场景暂无编程扩展点，声明式 DSL 覆盖不到的长尾欢迎提 Issue 反推；② 协议广度——GraphQL / gRPC / HTTP/3 显式不做（「通用客户端」不是目标，验证引擎才是）；③ TUI 打磨精细度——Posting 公认第一，RuPost 以「可回归」（TUI-only 对手没有 CI 模式）与快照还原重发的闭环对打。
+
+---
+
+## 四、核心能力（wedge 两件）
 
 ### 1. W1 · 活文档验收
 
@@ -155,7 +182,7 @@ rupost ai triage report.json
 
 ---
 
-## 四、支撑能力速查
+## 五、支撑能力速查
 
 以下能力处于维持区（只修正确性缺陷，不再扩面），完整语义见[用户手册](doc/guides/user_guide.md)与各专题指南：
 
@@ -170,7 +197,7 @@ rupost ai triage report.json
 
 ---
 
-## 五、工作区配置与凭据安全
+## 六、工作区配置与凭据安全
 
 RuPost 通过项目根目录 `rupost.toml` 管理环境、路径沙箱、插件默认门禁与 AI Profile，并通过 `$HOME/.rupost/credentials.toml`（强制 `0600` 权限与防符号链接保护）安全存放个人密钥：
 
@@ -202,7 +229,7 @@ api_key_env = "OPENAI_API_KEY"
 
 ---
 
-## 六、文档导航
+## 七、文档导航
 
 | 主题 | 文档 |
 | :--- | :--- |
@@ -216,7 +243,7 @@ api_key_env = "OPENAI_API_KEY"
 
 ---
 
-## 七、技术栈与设计原则
+## 八、技术栈与设计原则
 
 - **技术选型**：Rust · Tokio · Clap · Reqwest (`rustls`) · Axum · Ratatui · Serde · Tracing
 - **设计原则**：

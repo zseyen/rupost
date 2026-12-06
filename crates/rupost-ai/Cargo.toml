@@ -2,6 +2,9 @@
 name = "rupost-ai"
 version = "0.6.0"
 edition = "2024"
+description = "AI-assisted authoring and failure triage for rupost (deterministic helpers; zero AI dependency at execution time)"
+license = "MIT"
+repository = "https://github.com/zseyen/rupost"
 
 [dependencies]
 reqwest = { workspace = true }

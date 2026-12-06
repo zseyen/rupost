@@ -134,6 +134,9 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     // M0 C1-4/W15：replay 失败条目经 logs::collect::extract_anchors 从响应头取
     // request/trace 锚点，注入取证摘要（log_excerpt）
     ("runner", "logs"),
+    // M1 C2-2/C2-3：preflight 变量合并复用 ConfigLoader（load_context_with_var_specs_base /
+    // find_config_path_with_base，M1-0 config_base 贯穿）；@seed Site 严检同源
+    ("preflight", "variable"),
     ("runner", "middleware"),
     ("runner", "parser"),
     ("runner", "platform"),

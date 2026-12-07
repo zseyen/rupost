@@ -52,6 +52,8 @@
 
 ## 3. N6 执行卡：响应体无上限（中工作量，动手前先问用户两个裁决点）
 
+> **✅ 已执行（2026-12-07，提交 `90868022`）**：用户裁决 = 默认 1MB + 截断警告；实现与验收见该提交与 `tests/response_body_cap_test.rs`。以下卡片保留为设计记录。
+
 ### 3.1 现象与量化
 64MB 响应 → 峰值 RSS 134–153MB（release/debug 同形态），全程无上限。外部套件 xfail `test_n6_large_response_body_is_capped` 维持红。
 
@@ -93,6 +95,8 @@
 
 ## 4. N8 执行卡：无子命令的退出码与输出形态（小工作量）
 
+> **✅ 已执行（2026-12-07，提交 `32d372ac`）**：exit 2 + 干净 stderr；外部 e2e `test_no_args_is_error_exit1` 待重基线。以下卡片保留为设计记录。
+
 ### 4.1 现状（已特征化）
 `src/cli/dispatch.rs` 的 `Commands::None` 臂：
 ```rust
@@ -126,12 +130,19 @@ None => {
 ### 5.2 原始 complaint 未对齐
 N10 的原始 issue 草稿在远端测试盒 `docs/issue-drafts/`， complaint 具体指向未知（可能是：被 SIGTERM 杀掉时无清理/无提示/工件半截）。**第一步**：向用户索取草稿原文或授权从远端取回；拿不到再做本地特征化。
 
-### 5.3 特征化产出（只调研，不改码）
-写一份小节追加到本文档：① `kill -TERM` 下退出码/exit 信号语义（shell `$?` = 143）；② 运行中途 SIGTERM 是否留下半截快照/incident 目录（fail-closed 语义是否被破坏）；③ 对照 SIGINT。然后交用户裁决：立项做优雅退出（打印中断提示 + 已有原子写保证工件完整性）还是登记 Won't-do。
+### 5.3 ✅ 特征化结论（2026-12-07 实测，macOS arm64 · debug 构建 · mock 3s 延迟中途 kill）
+| 观察项 | 结果 |
+| :--- | :--- |
+| SIGTERM 中途杀 | **exit 143**（128+15，OS 默认直杀），无任何中断提示/清理输出，无 Batch Summary |
+| 工件残留 | **无半截工件**——history/快照/incident/report 全部在运行完成后经 `AtomicFileWriter` 原子写入，中断时未开始写（结构性无损坏风险） |
+| SIGINT 对照 | 非交互 shell 后台作业继承 `SIG_IGN`（shell 语义），**该环境不可测**；交互终端 Ctrl-C 行为待人工验证 |
+| 判读 | 数据完整性无风险（原子写）；缺口仅在 UX 面——中断无提示、无干净退出码语义。**是否立项优雅退出（如 `interrupted` 提示 + 约定退出码）交用户裁决；在裁决前禁止加 signal handler** |
 
 ---
 
 ## 6. N11 执行卡：diagnose JSON 耗时格式（小工作量）
+
+> **✅ 已执行（2026-12-07，提交 `e2e84fd9`）**：五字段毫秒整数化 + 语义锁翻转；消费面清点结论同提交说明。以下卡片保留为设计记录。
 
 ### 6.1 根因（已特征化）
 `src/http/diagnose.rs` 的 `DiagnosticsReport` 四个字段是 `std::time::Duration`：

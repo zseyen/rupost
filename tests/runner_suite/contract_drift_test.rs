@@ -1,7 +1,5 @@
 //! WP-P2b 守护：--contract-baseline 首跑建基线、复跑报漂移并更新基线；
 //! 基线文件 schema 精确（无 actual 值）。
-mod common;
-
 use std::process::Command;
 use tempfile::tempdir;
 use wiremock::matchers::{method, path};

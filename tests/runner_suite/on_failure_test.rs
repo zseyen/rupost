@@ -7,8 +7,6 @@
 //! B4（M0-Pre C1-0b）：非 TTY 进程默认不执行钩子，本文件全部用例显式
 //! `--allow-exec` 显式放行（测试进程 stdout 被捕获恒为非 TTY）。
 
-#![cfg(unix)]
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;

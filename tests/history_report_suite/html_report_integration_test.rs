@@ -1,6 +1,4 @@
 // 进程级静音历史落盘
-mod common;
-
 use rupost::mock::compiler::MockCompiler;
 use rupost::mock::matcher::TrieRouteMatcher;
 use rupost::mock::server::axum_adapter::serve_matcher;

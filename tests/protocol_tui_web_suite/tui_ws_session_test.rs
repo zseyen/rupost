@@ -6,7 +6,6 @@
 //! 3. 授权 header（含快速授权注入）进入 WS 握手；
 //! 4. 非 @websocket 请求 / 死端口 / 连接失败 → 可读错误；
 //! 5. drop 会话后服务端收到 Close（连接关闭语义）。
-#![allow(clippy::collapsible_if, clippy::result_large_err)]
 use futures_util::{SinkExt, StreamExt};
 use rupost::parser::{HttpFileParser, ParsedRequest};
 use rupost::tui::event::TuiEvent;

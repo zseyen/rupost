@@ -1,6 +1,4 @@
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
-mod common;
-
 use rupost::mock::matcher::{MockMatcher, TrieRouteMatcher};
 use rupost::mock::server::axum_adapter::serve_matcher;
 use rupost::mock::variant::{CompareOp, ConditionSource, MockVariant, VariantCondition};

@@ -3,8 +3,6 @@
 //! 唯一精确拦截手段是「按本次请求自身凭据值掩码」（我们知道发了什么）。
 //! 锚点：e2e-v060 xfail ×5（terminal/json/junit/html/incident-out）。
 
-mod common;
-
 use rupost::runner::{TestSuiteOptions, run_test_suite};
 use tempfile::TempDir;
 

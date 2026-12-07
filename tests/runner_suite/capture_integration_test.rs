@@ -13,8 +13,6 @@
 //!    克隆机制（`variables()`）不携带 global.* 键，后继文件仍可见。
 
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
-mod common;
-
 use rupost::parser::HttpFileParser;
 use rupost::runner::{BatchExecutor, BatchMode, BatchRunRequest, TestExecutor};
 use rupost::variable::VariableContext;

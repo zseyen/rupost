@@ -10,8 +10,6 @@
 //!    - 无快照文件时在状态栏直接浮出 "no snapshot files" 提示；
 //!    - 快照文件损坏时通过事件通道回流 `TuiEvent::ReplayFailed`。
 //! 3. 所有状态均通过 `TestBackend` 离屏渲染验证无 panic 且状态栏包含对应错误字样。
-#![allow(clippy::collapsible_if, clippy::result_large_err)]
-
 use futures_util::{SinkExt, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;

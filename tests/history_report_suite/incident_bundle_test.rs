@@ -8,8 +8,6 @@
 //! 反假守护说明：实现落地后，删除"目标必须不存在"检查会使守护 3/4 变红
 //! （目录被工件覆盖）；删除强制脱敏会使守护 1 的无泄漏断言变红。
 
-mod common;
-
 use std::process::{Command, Output};
 use tempfile::tempdir;
 use wiremock::matchers::{header, method, path};

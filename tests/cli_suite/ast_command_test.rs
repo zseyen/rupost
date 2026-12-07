@@ -1,7 +1,5 @@
 //! WP-AST 守护：`rupost ast` 输出稳定 JSON 契约（AstDocument v1.0）；
 //! 错误路径诚实失败。插件经 `RUPOST_BIN` 自调消费（见评估报告 §7/§8）。
-mod common;
-
 use std::process::Command;
 use tempfile::tempdir;
 

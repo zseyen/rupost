@@ -5,8 +5,6 @@
 //! 采用**精确键集合**断言：新增字段也必须显式更新契约（schema 语义）。
 
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
-mod common;
-
 use rupost::http::diagnose_url;
 use rupost::parser::HttpFileParser;
 

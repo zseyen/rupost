@@ -9,7 +9,6 @@
 //! - R8: X 导出（脱敏/原样决策表 + 弹窗状态）
 //! - R9: Ctrl+S 快照落盘（脱敏） + History `G` 生成
 //! - R11: M 键 mock 开关（真实 HTTP 往返 + 停止）
-#![allow(clippy::collapsible_if, clippy::result_large_err)]
 use rupost::history::model::SnapshotSuite;
 use rupost::parser::HttpFileParser;
 use rupost::tui::event::TuiEvent;

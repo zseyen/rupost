@@ -1,7 +1,6 @@
 //! Step 3 TDD 守护测试：CLI 插件管理子命令、动态双模路由参数剥离、环境放行与内置命令保护。
 
-mod common;
-
+use crate::common;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};

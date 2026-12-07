@@ -1,5 +1,3 @@
-mod common;
-
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderValue, Request, StatusCode};
 use rupost::web::server::{WebServerConfig, create_web_router};

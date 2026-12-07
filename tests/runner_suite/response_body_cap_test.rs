@@ -5,8 +5,6 @@
 //! （读满后继续读到 EOF 边读边丢弃，连接正常收尾），请求本身不因此失败——
 //! 状态码断言照常求值，body 引用面以警告显式暴露（禁止静默截断）。
 
-mod common;
-
 use rupost::runner::{TestSuiteOptions, run_test_suite};
 use tempfile::TempDir;
 use wiremock::matchers::method;

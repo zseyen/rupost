@@ -6,7 +6,7 @@
 # 非目标（PRD 裁决）：不引 just/nextest；不做 jj hook 强制；CI 三 job 结构不动——
 # 本文件仅服务本地 DX，Windows CI 路径不依赖它。
 
-.PHONY: help gate gate-fast gate-all examples features prd build coverage test-web
+.PHONY: help gate gate-nextest gate-fast gate-all examples features prd build coverage test-web
 
 help: ## 目标清单（注释即文档）
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-12s\033[0m %s\n", $$1, $$2}'
@@ -15,6 +15,11 @@ gate: ## 完整门禁：fmt --check → clippy -D warnings → cargo test（fail
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
 	cargo test --workspace
+
+gate-nextest: ## 并行全量门禁（比 cargo test 快 3-5 倍，需安装 cargo-nextest）
+	cargo fmt --all -- --check
+	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	cargo nextest run --profile default
 
 gate-fast: ## 编辑中间态快速自检：仅 fmt + clippy
 	cargo fmt --all -- --check

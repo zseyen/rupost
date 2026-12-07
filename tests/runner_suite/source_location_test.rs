@@ -1,6 +1,4 @@
 //! WP-P2a 守护：失败请求可定位到文档行（终端 `path:line` + JSON `source_line`）。
-mod common;
-
 use std::process::Command;
 use tempfile::tempdir;
 use wiremock::matchers::{method, path};

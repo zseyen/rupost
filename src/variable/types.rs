@@ -118,7 +118,9 @@ pub struct HistorySectionToml {
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct HttpSectionToml {
     /// 响应体内存上限（字节）。省略或 0 = 默认 1MiB
-    /// （`crate::http::DEFAULT_MAX_RESPONSE_BODY_BYTES`）。
+    /// （http 模块的 `DEFAULT_MAX_RESPONSE_BODY_BYTES` 常量）。
+    /// 注意：注释禁写跨模块全路径字面（依赖边守护按全文正则扫描，
+    /// 注释中的 `crate::<模块>` 引用会被计为假依赖边，2026-12-07 实测）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_response_body_bytes: Option<usize>,
 }

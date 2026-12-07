@@ -72,7 +72,7 @@ impl BatchExecutor {
     /// M1 C2-3 Stage 1（Seed Barrier）：按文件拓扑序 + 文件内序**串行**执行全部
     /// 非 skip 的 `@seed`。返回 (seed 结果表, 是否有 seed 失败)。
     ///
-    /// 语义（02 §3.2）：Site 执行前预渲染严检未解析变量（命中 `SeedInputError`
+    /// 语义（02-architecture-and-tech-choices.md §3.2）：Site 执行前预渲染严检未解析变量（命中 `SeedInputError`
     /// → exit 2、0 外发，F-07）；Secret 的 @capture 产物名经 sensitive_keys 进
     /// 既有脱敏机器（F-22 挂点：值面由 own_credential_values / 形态规则 / 键
     /// 覆盖通道掩码）；ensure 先探测（2xx 跳写 / 404 写入 / 其余判失败，F-06）；
@@ -238,7 +238,7 @@ impl BatchExecutor {
         let mut parallel_started_files: Option<Vec<PathBuf>> = None;
 
         // ───── M1 C2-3 Stage 1：Seed Barrier（串行）─────
-        // 语义（02 §3.2）：按文件拓扑序 + 文件内序串行执行全部非 skip 的 @seed；
+        // 语义（02-architecture-and-tech-choices.md §3.2）：按文件拓扑序 + 文件内序串行执行全部非 skip 的 @seed；
         // Site 执行前预渲染严检未解析变量（命中 SeedInputError → exit 2，0 外发，
         // F-07）；Secret 的 @capture 产物名经 sensitive_keys 进既有脱敏机器（F-22
         // 挂点：值面由 own_credential_values / 形态规则 / 键覆盖通道掩码）；ensure

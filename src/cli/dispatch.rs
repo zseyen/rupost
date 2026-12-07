@@ -67,7 +67,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 .first()
                 .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()));
             // M1 C2-2（R6）：--preflight 短路——失败即 PreflightFailed（exit 2），
-            // 不进入套件、不产出业务报告/复现包（02 §3.1 串联语义）
+            // 不进入套件、不产出业务报告/复现包（02-architecture-and-tech-choices.md §3.1 串联语义）
             if args.preflight {
                 let preflight_opts = rupost::preflight::PreflightOptions {
                     env: args.env.clone(),

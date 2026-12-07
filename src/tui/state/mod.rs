@@ -97,6 +97,8 @@ pub enum FileExecState {
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub active_panel: Panel,
+    pub zoomed: bool,
+    pub wrap_lines: bool,
     pub is_loading: bool,
     pub show_help: bool,
     pub layout_mode: LayoutMode,
@@ -203,6 +205,8 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             active_panel: Panel::Files,
+            zoomed: false,
+            wrap_lines: true,
             is_loading: false,
             show_help: false,
             layout_mode: LayoutMode::Wide,

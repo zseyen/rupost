@@ -4,7 +4,7 @@ use ratatui::{
     Frame,
     layout::Rect,
     style::Style,
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, Paragraph, Wrap},
 };
 
 pub fn render(frame: &mut Frame, area: Rect, state: &AppState) {
@@ -40,14 +40,25 @@ pub fn render(frame: &mut Frame, area: Rect, state: &AppState) {
         " Request Preview [Line 0/0] (Read-Only) | Run [Ctrl+Enter] ".to_string()
     };
 
+    let flags = match (state.zoomed, state.wrap_lines) {
+        (true, true) => " [ZOOM][WRAP]",
+        (true, false) => " [ZOOM]",
+        (false, true) => " [WRAP]",
+        (false, false) => "",
+    };
+    let title = format!("{title}{flags} ");
+
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
 
-    let paragraph = Paragraph::new(state.editor_text.as_str())
+    let mut paragraph = Paragraph::new(state.editor_text.as_str())
         .block(block)
         .scroll((state.editor_scroll as u16, 0));
+    if state.wrap_lines {
+        paragraph = paragraph.wrap(Wrap { trim: false });
+    }
 
     frame.render_widget(paragraph, area);
 }
@@ -93,5 +104,37 @@ mod tests {
                 render(frame, Rect::new(0, 0, 60, 6), &state);
             })
             .unwrap();
+    }
+
+    #[test]
+    fn render_wraps_long_assert_when_enabled_and_truncates_when_disabled() {
+        let mut state = AppState::new();
+        state.editor_text =
+            "@assert body.headers.X-Origin-Url.0 contains \"https://httpbingo.org/get\""
+                .to_string();
+
+        // 1. wrap_lines = true 时，窄窗格（40 列）必须完整折行显示末尾 "httpbingo.org/get"
+        state.wrap_lines = true;
+        let mut term_wrap = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        term_wrap
+            .draw(|f| render(f, Rect::new(0, 0, 40, 8), &state))
+            .unwrap();
+        let buf_wrap = format!("{:?}", term_wrap.backend().buffer());
+        assert!(
+            buf_wrap.contains("httpbingo.org/get"),
+            "wrap_lines=true 应完整折行展示长断言: {buf_wrap}"
+        );
+
+        // 2. wrap_lines = false 时，超出右边框的部分被裁剪
+        state.wrap_lines = false;
+        let mut term_nowrap = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        term_nowrap
+            .draw(|f| render(f, Rect::new(0, 0, 40, 8), &state))
+            .unwrap();
+        let buf_nowrap = format!("{:?}", term_nowrap.backend().buffer());
+        assert!(
+            !buf_nowrap.contains("httpbingo.org/get"),
+            "wrap_lines=false 应保持单行裁剪: {buf_nowrap}"
+        );
     }
 }

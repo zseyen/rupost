@@ -81,6 +81,10 @@ pub async fn handle_key(state: &mut AppState, key: KeyEvent, event_tx: &mpsc::Se
             state.show_export = None;
             return;
         }
+        if state.zoomed {
+            state.zoomed = false;
+            return;
+        }
         if state.active_panel != Panel::Files {
             state.active_panel = Panel::Files;
             return;
@@ -94,6 +98,14 @@ pub async fn handle_key(state: &mut AppState, key: KeyEvent, event_tx: &mpsc::Se
     }
     if key.code == KeyCode::Char('?') {
         state.update(Action::ToggleHelp);
+        return;
+    }
+    if key.code == KeyCode::Char('z') {
+        state.zoomed = !state.zoomed;
+        return;
+    }
+    if key.code == KeyCode::Char('w') {
+        state.wrap_lines = !state.wrap_lines;
         return;
     }
     if key.code == KeyCode::Tab {

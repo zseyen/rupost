@@ -34,67 +34,75 @@ pub fn render(frame: &mut Frame, state: &mut AppState) {
     let main_area = screen_chunks[0];
     let help_bar_area = screen_chunks[1];
 
-    // 2. 根据自适应模式划分主显示区，分派子组件渲染
-    match state.layout_mode {
-        LayoutMode::Wide => {
-            // 三栏并排 (25% sidebar, 40% editor, 35% response)
-            let chunks = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([
-                    Constraint::Percentage(25), // 📂 Files & History (Sidebar)
-                    Constraint::Percentage(40), // 📝 Request Editor
-                    Constraint::Percentage(35), // 📊 Response Viewer
-                ])
-                .split(main_area);
-
-            sidebar::render(frame, chunks[0], state);
-            editor::render(frame, chunks[1], state);
-            response::render(frame, chunks[2], state);
+    // 2. 根据自适应模式划分主显示区，分派子组件渲染（zoomed=true 时焦点面板占满全区）
+    if state.zoomed {
+        match state.active_panel {
+            Panel::Files => sidebar::render(frame, main_area, state),
+            Panel::Editor => editor::render(frame, main_area, state),
+            Panel::Response => response::render(frame, main_area, state),
         }
-        LayoutMode::Narrow => {
-            // 三栏并排 (20% sidebar, 40% editor, 40% response)
-            let chunks = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([
-                    Constraint::Percentage(20), // 📂 Files & History (Sidebar)
-                    Constraint::Percentage(40), // 📝 Request Editor
-                    Constraint::Percentage(40), // 📊 Response Viewer
-                ])
-                .split(main_area);
+    } else {
+        match state.layout_mode {
+            LayoutMode::Wide => {
+                // 三栏并排 (25% sidebar, 40% editor, 35% response)
+                let chunks = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([
+                        Constraint::Percentage(25), // 📂 Files & History (Sidebar)
+                        Constraint::Percentage(40), // 📝 Request Editor
+                        Constraint::Percentage(35), // 📊 Response Viewer
+                    ])
+                    .split(main_area);
 
-            sidebar::render(frame, chunks[0], state);
-            editor::render(frame, chunks[1], state);
-            response::render(frame, chunks[2], state);
-        }
-        LayoutMode::Stacked => {
-            // 单栏堆叠 (通过 Tab 切换显示)
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(3), // 顶部 Tab 栏
-                    Constraint::Min(0),    // 主要显示区域
-                ])
-                .split(main_area);
+                sidebar::render(frame, chunks[0], state);
+                editor::render(frame, chunks[1], state);
+                response::render(frame, chunks[2], state);
+            }
+            LayoutMode::Narrow => {
+                // 三栏并排 (20% sidebar, 40% editor, 40% response)
+                let chunks = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([
+                        Constraint::Percentage(20), // 📂 Files & History (Sidebar)
+                        Constraint::Percentage(40), // 📝 Request Editor
+                        Constraint::Percentage(40), // 📊 Response Viewer
+                    ])
+                    .split(main_area);
 
-            let titles = vec!["[1] Files", "[2] Editor", "[3] Response"];
-            let active_idx = match state.active_panel {
-                Panel::Files => 0,
-                Panel::Editor => 1,
-                Panel::Response => 2,
-            };
+                sidebar::render(frame, chunks[0], state);
+                editor::render(frame, chunks[1], state);
+                response::render(frame, chunks[2], state);
+            }
+            LayoutMode::Stacked => {
+                // 单栏堆叠 (通过 Tab 切换显示)
+                let chunks = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Length(3), // 顶部 Tab 栏
+                        Constraint::Min(0),    // 主要显示区域
+                    ])
+                    .split(main_area);
 
-            let tabs = Tabs::new(titles)
-                .block(Block::default().borders(Borders::BOTTOM))
-                .select(active_idx)
-                .style(Style::default().fg(t.dim))
-                .highlight_style(Style::default().fg(t.info).add_modifier(Modifier::BOLD));
+                let titles = vec!["[1] Files", "[2] Editor", "[3] Response"];
+                let active_idx = match state.active_panel {
+                    Panel::Files => 0,
+                    Panel::Editor => 1,
+                    Panel::Response => 2,
+                };
 
-            frame.render_widget(tabs, chunks[0]);
+                let tabs = Tabs::new(titles)
+                    .block(Block::default().borders(Borders::BOTTOM))
+                    .select(active_idx)
+                    .style(Style::default().fg(t.dim))
+                    .highlight_style(Style::default().fg(t.info).add_modifier(Modifier::BOLD));
 
-            match state.active_panel {
-                Panel::Files => sidebar::render(frame, chunks[1], state),
-                Panel::Editor => editor::render(frame, chunks[1], state),
-                Panel::Response => response::render(frame, chunks[1], state),
+                frame.render_widget(tabs, chunks[0]);
+
+                match state.active_panel {
+                    Panel::Files => sidebar::render(frame, chunks[1], state),
+                    Panel::Editor => editor::render(frame, chunks[1], state),
+                    Panel::Response => response::render(frame, chunks[1], state),
+                }
             }
         }
     }
@@ -208,5 +216,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn zoom_mode_expands_active_panel_to_full_width() {
+        let mut state = AppState::new();
+        state.layout_mode = LayoutMode::Wide;
+        state.active_panel = Panel::Editor;
+        state.zoomed = true;
+        state.editor_text =
+            "@assert body.headers.X-Origin-Url.0 contains \"https://httpbingo.org/get\""
+                .to_string();
+        state.wrap_lines = false;
+
+        let mut terminal = Terminal::new(TestBackend::new(90, 12)).unwrap();
+        terminal.draw(|f| render(f, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(
+            rendered.contains("httpbingo.org/get"),
+            "Zoom 模式下 Editor 应占满全宽展示长行"
+        );
+        assert!(
+            !rendered.contains("Response Viewer"),
+            "Zoom 模式下非焦点面板不应渲染"
+        );
     }
 }

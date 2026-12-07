@@ -537,10 +537,16 @@ fn header_value_to_str_silent_loss_patterns_ratchet() {
 #[test]
 fn reqwest_blocking_confined_to_wrapped_log_source() {
     let counts = per_file_pattern_counts(r"reqwest::blocking");
-    let allowed: BTreeMap<String, usize> = [(
-        "src/logs/sources/http.rs".to_string(),
-        1, // reqwest::blocking::Client::builder()——唯一合法点，调用方 spawn_blocking 接线
-    )]
+    let allowed: BTreeMap<String, usize> = [
+        (
+            "src/logs/sources/http.rs".to_string(),
+            1, // reqwest::blocking::Client::builder()——合法点，调用方 spawn_blocking 接线
+        ),
+        (
+            "src/preflight/mod.rs".to_string(),
+            1, // reqwest::blocking::Client::builder()——独立 OS 线程 std::thread::spawn 隔离执行
+        ),
+    ]
     .into_iter()
     .collect();
     assert_eq!(

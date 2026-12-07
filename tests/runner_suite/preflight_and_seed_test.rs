@@ -724,3 +724,48 @@ async fn test_command_accepts_site_file_and_rejects_missing() {
         .unwrap();
     assert_eq!(missing.status.code(), Some(2), "缺失 --site-file 应 exit 2");
 }
+
+/// `--seed-filter` 仅运行匹配 @name 子串的 seed，其余 seed 跳过且不影响主测试。
+#[tokio::test]
+async fn seed_filter_runs_matching_seed_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/seed-alpha"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/seed-beta"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/main"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    write(
+        &dir.path().join("deploy.http"),
+        &format!(
+            "@name:seed-alpha\n# @seed env\nPUT {u}/seed-alpha\n\n###\n\n@name:seed-beta\n# @seed env\nPUT {u}/seed-beta\n\n###\n\n@name:main-check\nGET {u}/main\n",
+            u = server.uri()
+        ),
+    );
+
+    let out = bin()
+        .current_dir(dir.path())
+        .args(["t", "deploy.http", "--seed-filter", "alpha"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "--seed-filter 应仅执行匹配 seed 并运行主测试: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

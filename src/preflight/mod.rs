@@ -216,19 +216,23 @@ fn check_file(item_path: &str, expected: &str) -> PreflightItem {
 fn render_endpoint_with_context(
     ep: &PreflightEndpointToml,
     ctx: &VariableContext,
-) -> Result<PreflightEndpointToml, String> {
+) -> crate::Result<PreflightEndpointToml> {
     let mut out = ep.clone();
     if let Some(raw_url) = &ep.url {
         let rendered = crate::variable::VariableResolver::substitute(raw_url, ctx);
         if rendered.contains("{{") && rendered.contains("}}") {
-            return Err(format!("探活 URL 含未解析变量: {rendered}"));
+            return Err(RupostError::PreflightFailed(format!(
+                "探活 URL 含未解析变量: {rendered}"
+            )));
         }
         out.url = Some(rendered);
     }
     if let Some(raw_host) = &ep.host {
         let rendered = crate::variable::VariableResolver::substitute(raw_host, ctx);
         if rendered.contains("{{") && rendered.contains("}}") {
-            return Err(format!("探活主机名含未解析变量: {rendered}"));
+            return Err(RupostError::PreflightFailed(format!(
+                "探活主机名含未解析变量: {rendered}"
+            )));
         }
         out.host = Some(rendered);
     }
@@ -403,7 +407,7 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
     for ep in &section.endpoints {
         let (ok, detail) = match render_endpoint_with_context(ep, &ctx) {
             Ok(rendered) => probe_endpoint(&rendered),
-            Err(err) => (false, err),
+            Err(err) => (false, err.to_string()),
         };
         items.push(PreflightItem {
             kind: "endpoint",
@@ -633,6 +637,6 @@ a = "^2$"
 
         let empty_ctx = VariableContext::new();
         let err = render_endpoint_with_context(&ep, &empty_ctx).unwrap_err();
-        assert!(err.contains("未解析变量"), "{err}");
+        assert!(err.to_string().contains("未解析变量"), "{err}");
     }
 }

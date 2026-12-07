@@ -28,7 +28,7 @@ pub(crate) fn load_suite_context_with_sink(
     // 优先级低 → 高：environments/.env 基座 → site-file → CLI --var
     let (mut var_context, warnings) = ConfigLoader::load_context_with_var_specs_base(
         options.env.as_deref(),
-        &[],
+        &options.var,
         options.env_file.as_deref(),
         options.config_base.as_deref(),
     );
@@ -38,21 +38,12 @@ pub(crate) fn load_suite_context_with_sink(
     if let Some(site_path) = options.site_file.as_deref() {
         let pairs = EnvFileParser::parse_file(site_path)
             .map_err(|e| RupostError::ParseError(format!("--site-file 读取失败: {e}")))?;
+        let cli_vars = parse_var_specs(&options.var);
         for (k, v) in pairs {
-            var_context.insert(&k, &v);
+            if !cli_vars.contains_key(&k) {
+                var_context.insert(&k, &v);
+            }
         }
-    }
-    for spec in &options.var {
-        if !spec.contains('=') {
-            sink.emit(
-                WarningSeverity::Alert,
-                "suite_setup",
-                &format!("忽略无效的 --var 参数 '{spec}'，期望格式为 KEY=VALUE"),
-            );
-        }
-    }
-    for (k, v) in parse_var_specs(&options.var) {
-        var_context.insert(&k, &v);
     }
     var_context.set_default_scheme(&options.default_scheme);
     // R-2 免重填：--var-state 回灌为最低优先级层（只补缺；缺失静默、损坏指名告警）

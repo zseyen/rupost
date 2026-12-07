@@ -41,6 +41,7 @@ GET http://example.com/api/test
         env: Some("production".to_string()),
         var: vec![],
         env_file: None,
+        site_file: None,
         verbose: false,
         no_cookies: true,
         cookie_file: None,
@@ -67,6 +68,10 @@ GET http://example.com/api/test
         var_state_include_cli: false,
         allow_exec: false,
         strict_vars: false,
+        seed_only: false,
+        skip_seed: false,
+        seed_filter: None,
+        dry_run: false,
     };
 
     // 执行套件并显式写出报告（报告落盘已上移至表现层门面）
@@ -170,6 +175,7 @@ Accept: text/event-stream
         env: Some("staging".to_string()),
         var: vec![],
         env_file: None,
+        site_file: None,
         verbose: false,
         no_cookies: true,
         cookie_file: None,
@@ -196,6 +202,10 @@ Accept: text/event-stream
         var_state_include_cli: false,
         allow_exec: false,
         strict_vars: false,
+        seed_only: false,
+        skip_seed: false,
+        seed_filter: None,
+        dry_run: false,
     };
 
     let outcome = run_test_suite(options).await.unwrap();
@@ -253,6 +263,7 @@ fn test_offline_json_report_to_html_generation() {
         response_body_snippet: None,
         masking: None,
         absent_satisfied_count: None,
+        phase: "main".to_string(),
     };
 
     let file_report = JsonFileReport {

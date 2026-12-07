@@ -45,8 +45,16 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         Some(Commands::Preflight(args)) => {
             // M1 C2-2：预检裁决全部下沉库内（run_cli 内 0/2 裁决 + 配置错上浮）；
-            // exit 2 即进程退出码（与 logs 命令同流，非 dispatch 返回值）
-            let code = crate::cli::commands::preflight::run_preflight_command(&args)?;
+            // 经 spawn_blocking 隔离阻塞 I/O（固件 SHA-256 / TCP / reqwest::blocking）
+            let code = tokio::task::spawn_blocking(move || {
+                crate::cli::commands::preflight::run_preflight_command(&args)
+            })
+            .await
+            .unwrap_or_else(|e| {
+                Err(rupost::RupostError::PreflightFailed(format!(
+                    "预检任务 join 失败: {e}"
+                )))
+            })?;
             if code != 0 {
                 std::process::exit(code);
             }
@@ -61,15 +69,23 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             // M1 C2-2（R6）：--preflight 短路——失败即 PreflightFailed（exit 2），
             // 不进入套件、不产出业务报告/复现包（02 §3.1 串联语义）
             if args.preflight {
-                let report =
-                    rupost::preflight::run_preflight(&rupost::preflight::PreflightOptions {
-                        env: args.env.clone(),
-                        site_file: args.site_file.clone(),
-                        var_specs: args.var.clone(),
-                        env_file: args.env_file.clone(),
-                        format: "terminal".to_string(),
-                        config_base: suite_base.clone(),
-                    })?;
+                let preflight_opts = rupost::preflight::PreflightOptions {
+                    env: args.env.clone(),
+                    site_file: args.site_file.clone(),
+                    var_specs: args.var.clone(),
+                    env_file: args.env_file.clone(),
+                    format: "terminal".to_string(),
+                    config_base: suite_base.clone(),
+                };
+                let report = tokio::task::spawn_blocking(move || {
+                    rupost::preflight::run_preflight(&preflight_opts)
+                })
+                .await
+                .unwrap_or_else(|e| {
+                    Err(rupost::RupostError::PreflightFailed(format!(
+                        "预检任务 join 失败: {e}"
+                    )))
+                })?;
                 if !report.ok {
                     let failed: Vec<String> = report
                         .items

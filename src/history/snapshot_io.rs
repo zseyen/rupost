@@ -205,7 +205,12 @@ pub fn save_batch_snapshot<P: AsRef<Path>>(
                 warnings: r.warnings.clone(),
             };
             if mask_secrets || !secret_values.is_empty() {
-                mask_execution_snapshot_entry(&mut entry, secret_values);
+                // N4-partial（外部走查 2026-12-07 回流）：自身凭据值并入按值掩码清单——
+                // 服务端回显 Authorization 的响应体（短 token 躲过全部形态规则）与
+                // 报告面（AF-3b `own_credential_values`）同源同通道，快照/复现包同样按值精确拦截
+                let mut values = secret_values.to_vec();
+                values.extend(r.own_credential_values());
+                mask_execution_snapshot_entry(&mut entry, &values);
             }
             entries.push(entry);
         }

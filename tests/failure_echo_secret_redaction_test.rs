@@ -98,3 +98,63 @@ async fn failure_artifacts_never_leak_echoed_authorization() {
     assert!(json.contains("[REDACTED]"), "按值掩码必须实际发生");
     assert!(artifacts[2].1.contains("auth echo:"), "非秘密内容保留");
 }
+
+/// N4-partial（外部走查 2026-12-07 回流）：incident 复现包 `snapshot.json` 的
+/// 响应体镜像同样不得泄漏回显凭据——AF-3b 只修了报告面，快照链路
+/// （`save_batch_snapshot` → `mask_execution_snapshot_entry`）未接
+/// `own_credential_values` 按值通道，短 token 穿透键名启发式落盘明文。
+/// 反假守护：快照掩码处删掉 own-values 合并 → 本测试确定性变红。
+#[tokio::test]
+async fn incident_bundle_snapshot_never_leaks_echoed_authorization() {
+    let temp_dir = TempDir::new().unwrap();
+    const TOKEN: &str = "tok-9z8y";
+    let (base, _server) = spawn_echo_server().await;
+
+    let http_file = temp_dir.path().join("echo.http");
+    let content = format!(
+        "###\n# @assert status == 418\nGET {}/echo-auth\nAuthorization: Bearer {TOKEN}\n",
+        base
+    );
+    std::fs::write(&http_file, content).unwrap();
+
+    let options = TestSuiteOptions {
+        paths: vec![http_file.to_string_lossy().to_string()],
+        report: "terminal".to_string(),
+        no_cookies: true,
+        ..TestSuiteOptions::default()
+    };
+    let outcome = run_test_suite(options).await.unwrap();
+    assert!(outcome.has_failure, "失败场景是前提");
+
+    // 镜像 CLI suite_presenter 的调用形态：secret_values 仅显式 --mask-secret-value
+    // 清单（此处为空）——回显凭据只可能靠自身凭据值通道拦截
+    let incident_dir = temp_dir.path().join("incident");
+    rupost::history::create_incident_bundle(
+        &outcome.batch_results,
+        &outcome.resolved_paths,
+        None,
+        &[],
+        rupost::history::model::DEFAULT_MAX_SNAPSHOT_BODY_BYTES,
+        &incident_dir,
+    )
+    .unwrap();
+
+    let snapshot = std::fs::read_to_string(incident_dir.join("snapshot.json")).unwrap();
+    let report = std::fs::read_to_string(incident_dir.join("report.json")).unwrap();
+    for (name, content) in [
+        ("snapshot.json", snapshot.as_str()),
+        ("report.json", report.as_str()),
+    ] {
+        assert!(
+            !content.contains(TOKEN),
+            "{name} 不得泄漏回显凭据（N4-partial）:\n{}",
+            &content[..content.len().min(600)]
+        );
+    }
+    assert!(
+        snapshot.contains("[REDACTED]"),
+        "快照按值掩码必须实际发生:\n{}",
+        &snapshot[..snapshot.len().min(600)]
+    );
+    assert!(snapshot.contains("auth echo:"), "非秘密内容保留");
+}

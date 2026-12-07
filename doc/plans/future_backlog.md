@@ -195,7 +195,7 @@
 
 ### K. 待处理 Bug（按优先级；均不阻塞 v0.6.1 发版，N4-partial 建议随发版批修）
 
-*   **N4-partial：incident 快照响应体回显凭据（中，安全，唯一安全类残留）**：AF-3b 后报告四格式已掩，但 incident bundle 的响应体快照仍含服务端回显的自身凭据（外部套件 xfail 维持红）。注意：`CHANGELOG.md` `[Unreleased]` AF-3b 行「incident 经单一管线继承」与该实测不符，修复时一并勘误。修复方向：快照 body 落盘前过同一 `RedactionPolicy` 管线（SSOT，严禁平行实现）；红灯 = 外部 xfail 反转或仓内回显靶场扩 incident 工件断言。
+*   ~~**N4-partial：incident 快照响应体回显凭据（中，安全，唯一安全类残留）**~~ **已修复（2026-12-07，本节登记当批）**：`own_credential_values` 通道并入快照按值掩码清单（`save_batch_snapshot` 一点修复，incident 复现包与常规快照两链路同源覆盖）；红灯 `incident_bundle_snapshot_never_leaks_echoed_authorization`（`tests/failure_echo_secret_redaction_test.rs`）锁守护；CHANGELOG AF-3b 行「incident 经单一管线继承」的失实表述已随批勘误。
 *   **N6：响应体整体缓冲无上限（低-中，资源）**：64MB 响应峰值 RSS 134–153MB（debug/release 同形态）。§四 裁决「转 future_backlog P2」于此正式落位：流式上限属设计变更（影响 capture/断言/快照三面），独立设计批次，不塞 patch 批。
 *   **N8/N10/N11（低，契约/UX）**：2026-12-07 复测结论——N8 无子命令仍 exit 1 + 带时间戳 tracing ERROR（debug/release 一致，未证实修复）；N10/N11 未系统重测。按 §四「复测结论回来再决定」条款登记在案，若立项走低优 AF 批。
 

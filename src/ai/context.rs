@@ -4,7 +4,8 @@
 use crate::history::model::HistoryEntry;
 use crate::history::storage::HistoryStorage;
 use crate::security::redact::{
-    redact_and_truncate_body, redact_free_text, redact_header_value, truncate_utf8_safe,
+    collect_sensitive_header_values, redact_and_truncate_body, redact_explicit_secrets,
+    redact_free_text, redact_header_value, truncate_utf8_safe,
 };
 use crate::{Result, RupostError};
 
@@ -25,8 +26,24 @@ pub fn collect_last(n: usize) -> Result<Vec<HistoryEntry>> {
 
 /// 单条历史 → 脱敏文本段（Gap Review P1 通道全覆盖：URL/Header/Body/错误文本）
 fn entry_to_context(idx: usize, e: &HistoryEntry, mask: bool) -> String {
+    // N4 出口闭环（2026-12-07 审计 A1）：mask 时先从请求头提取自身凭据原值
+    // （SSOT，键名掩码前只读不动），对 url/请求体/响应体按值叠加掩码——
+    // 服务端回显的短凭据躲过键名/形态启发式
+    let own: Vec<String> = if mask {
+        collect_sensitive_header_values(
+            e.request
+                .headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_bytes())),
+            &[],
+            &[],
+        )
+    } else {
+        Vec::new()
+    };
+    let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
     let url = if mask {
-        crate::security::redact::redact_url(&e.request.url)
+        mask_own(&crate::security::redact::redact_url(&e.request.url))
     } else {
         e.request.url.clone()
     };
@@ -55,7 +72,7 @@ fn entry_to_context(idx: usize, e: &HistoryEntry, mask: bool) -> String {
 
     let mut handle = |label: &str, body: &str| {
         let processed = if mask {
-            redact_and_truncate_body(body, CONTEXT_ENTRY_MAX_BYTES)
+            mask_own(&redact_and_truncate_body(body, CONTEXT_ENTRY_MAX_BYTES))
         } else {
             truncate_utf8_safe(body, CONTEXT_ENTRY_MAX_BYTES)
         };
@@ -229,5 +246,25 @@ mod tests {
         std::fs::write(&path, "y".repeat(9000)).unwrap();
         let ctx = response_file_context(path.to_str().unwrap(), true).unwrap();
         assert!(ctx.contains("[truncated]"));
+    }
+
+    /// N4 出口闭环（2026-12-07 审计 A1）：mask 模式下服务端回显自身凭据
+    /// （短 token 躲过键名/形态启发式）必须按值掩码——此前 headers 只做
+    /// 键名掩码、body 只做键名启发式，回显凭据穿透进 LLM prompt。
+    /// 反假守护：删掉 own 提取与叠加 → 确定性变红。
+    #[test]
+    fn test_entry_context_masks_echoed_own_credentials() {
+        let mut e = entry(1, "http://api.local/v1/echo", None, None);
+        e.request
+            .headers
+            .insert("authorization", "Bearer tok8char".parse().unwrap());
+        e.request.body = Some("payload Bearer tok8char".to_string());
+        e.response.body = Some(r#"{"echo":"Bearer tok8char"}"#.to_string());
+        let ctx = entry_to_context(1, &e, true);
+        assert!(
+            !ctx.contains("Bearer tok8char"),
+            "回显凭据必须按值掩码: {ctx}"
+        );
+        assert!(ctx.contains("[REDACTED]"));
     }
 }

@@ -1,20 +1,40 @@
 //! 黑匣子契约快照与重放快照脱敏（02-artifact-contract-for-plugins.md §4 凭据掩码 SSOT）。
 
 use crate::security::redact::{
-    is_sensitive_key, mask_body_secrets, order_secret_values, redact_explicit_secrets_ordered,
-    redact_header_value, redact_url,
+    collect_sensitive_header_values, is_sensitive_key, mask_body_secrets, order_secret_values,
+    redact_explicit_secrets, redact_explicit_secrets_ordered, redact_header_value, redact_url,
 };
 
 /// Q13（M0-Pre C1-0b）：`[history] mode = "redacted"` 的就地掩码——
 /// url/headers/body/响应体全部过 Secrets Masker SSOT（与快照同一组 redactor），
 /// 凭据/PII 不可逆打码后落盘（0600 本地私有文件）。
 pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
-    entry.request.url = redact_url(&entry.request.url);
+    // N4 出口闭环（2026-12-07 审计 A1）：在键名掩码覆写头值**之前**提取自身
+    // 凭据原值（SSOT），服务端回显的短凭据在 url/body/响应体中按值掩码
+    let own = collect_sensitive_header_values(
+        entry
+            .request
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes())),
+        &[],
+        &[],
+    );
+    let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
+    entry.request.url = mask_own(&redact_url(&entry.request.url));
     let mut headers = std::mem::take(&mut entry.request.headers);
     mask_header_map(&mut headers);
     entry.request.headers = headers;
-    entry.request.body = entry.request.body.as_ref().map(|b| mask_body_secrets(b));
-    entry.response.body = entry.response.body.as_ref().map(|b| mask_body_secrets(b));
+    entry.request.body = entry
+        .request
+        .body
+        .as_ref()
+        .map(|b| mask_own(&mask_body_secrets(b)));
+    entry.response.body = entry
+        .response
+        .body
+        .as_ref()
+        .map(|b| mask_own(&mask_body_secrets(b)));
     let mut resp_headers = std::mem::take(&mut entry.response.headers);
     mask_header_map(&mut resp_headers);
     entry.response.headers = resp_headers;
@@ -147,16 +167,32 @@ fn mask_snapshot_assertion(a: &mut crate::history::model::SnapshotAssertion) {
 /// Secrets Masker（重放格式 SnapshotEntry）：URL 走 `redact_url`，headers 走 `redact_header_value`，
 /// body 走 `mask_body_secrets`，error 走 `redact_free_text` + 内联凭据 + PII 擦除。
 pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
+    // N4 出口闭环（2026-12-07 审计 A1）：与 mask_history_entry 同构——键名掩码
+    // 覆写**之前**提取自身凭据原值，TUI Ctrl+S 快照的 body/error.message 按值掩码
+    let own = collect_sensitive_header_values(
+        entry
+            .request
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes())),
+        &[],
+        &[],
+    );
+    let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
     // 多值 Header（Set-Cookie 等同名多值）逐值掩码——共享 SSOT（S5/Q13 同源）
-    entry.request.url = redact_url(&entry.request.url);
+    entry.request.url = mask_own(&redact_url(&entry.request.url));
     mask_header_map(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
         mask_header_map(&mut resp.headers);
-        resp.body = mask_body_secrets(resp.body.as_str());
+        resp.body = mask_own(&mask_body_secrets(resp.body.as_str()));
     }
-    entry.request.body = entry.request.body.as_ref().map(|b| mask_body_secrets(b));
+    entry.request.body = entry
+        .request
+        .body
+        .as_ref()
+        .map(|b| mask_own(&mask_body_secrets(b)));
     if let Some(ref mut err) = entry.error {
-        err.message = mask_free_text_and_secrets(&err.message);
+        err.message = mask_own(&mask_free_text_and_secrets(&err.message));
     }
 }
 
@@ -536,5 +572,103 @@ mod tests {
                 "assertion 四字段必须值掩码（P1-2）: {combined}"
             );
         }
+    }
+
+    /// N4 出口闭环（2026-12-07 审计 A1）：redacted history 链路——服务端回显
+    /// 自身凭据（短 token 躲过键名/形态启发式）必须在头值被键名掩码覆写**之前**
+    /// 提取原值，对 url/body/响应体按值掩码。反假守护：提取时点移到
+    /// mask_header_map 之后（原值已毁）或删掉 own 叠加 → 确定性变红。
+    #[test]
+    fn test_mask_history_entry_masks_echoed_own_credentials() {
+        use crate::history::model::{HistoryEntry, RequestSnapshot, ResponseMeta};
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_static("Bearer tok8char"),
+        );
+        let mut entry = HistoryEntry {
+            id: "n4a1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 1,
+            request: RequestSnapshot {
+                method: "GET".to_string(),
+                url: "http://api.local/v1/echo".to_string(),
+                redacted_var_hints: Vec::new(),
+                headers,
+                body: Some("payload Bearer tok8char".to_string()),
+                timeout: None,
+            },
+            source: Some("test".to_string()),
+            response: ResponseMeta {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: Some(r#"{"echo":"Bearer tok8char"}"#.to_string()),
+            },
+        };
+        mask_history_entry(&mut entry);
+        let req_body = entry.request.body.as_deref().unwrap();
+        let resp_body = entry.response.body.as_deref().unwrap();
+        assert!(
+            !req_body.contains("Bearer tok8char"),
+            "请求体回显凭据必须按值掩码: {req_body}"
+        );
+        assert!(
+            !resp_body.contains("Bearer tok8char"),
+            "响应体回显凭据必须按值掩码: {resp_body}"
+        );
+        assert!(resp_body.contains("[REDACTED]"), "按值掩码必须实际发生");
+    }
+
+    /// N4 出口闭环（A1）：TUI Ctrl+S 快照链路——与 redacted history 同构，
+    /// response.body 与 error.message 中的回显凭据按值掩码。
+    #[test]
+    fn test_mask_snapshot_entry_masks_echoed_own_credentials() {
+        use crate::history::model::{
+            ExecutionErrorDetail, RequestSnapshot, ResponseSnapshot, SnapshotEntry,
+        };
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_static("Bearer tok8char"),
+        );
+        let mut entry = SnapshotEntry {
+            id: "n4a1".to_string(),
+            request: RequestSnapshot {
+                method: "GET".to_string(),
+                url: "http://api.local/v1/echo".to_string(),
+                redacted_var_hints: Vec::new(),
+                headers,
+                body: Some("payload Bearer tok8char".to_string()),
+                timeout: None,
+            },
+            response: Some(ResponseSnapshot {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: r#"{"echo":"Bearer tok8char"}"#.to_string(),
+                body_truncated: None,
+            }),
+            error: Some(ExecutionErrorDetail {
+                kind: "HttpTransportError".to_string(),
+                message: "echo Bearer tok8char".to_string(),
+                duration_ms: 1,
+                occurred_at: chrono::Utc::now(),
+            }),
+        };
+        mask_snapshot_entry(&mut entry);
+        let resp_body = &entry.response.as_ref().unwrap().body;
+        let err_msg = &entry.error.as_ref().unwrap().message;
+        assert!(
+            !resp_body.contains("Bearer tok8char"),
+            "响应体回显凭据必须按值掩码: {resp_body}"
+        );
+        assert!(
+            !err_msg.contains("Bearer tok8char"),
+            "错误消息回显凭据必须按值掩码: {err_msg}"
+        );
+        assert!(resp_body.contains("[REDACTED]"), "按值掩码必须实际发生");
     }
 }

@@ -41,6 +41,33 @@ pub fn order_secret_values(secret_values: &[String]) -> Vec<&str> {
     ordered
 }
 
+/// N4（AF-3b）SSOT：提取请求头中属于敏感键的**原始凭据值**（整串，不做 scheme
+/// 前缀剥离——与 `TestResult::own_credential_values` 既有决策表契约 100% 一致）。
+///
+/// 纳入口径：键命中 `is_sensitive_key` 或 `extra_sensitive`（`@sensitive`）；
+/// `no_redact`（`@no-redact`）放行。服务端回显自身凭据（短 token 躲过全部
+/// 键名/形态启发式）时，各出口用它做按值掩码。
+///
+/// 2026-12-07 审计 A1 出口闭环消费方：AI explain、AI `ai --last` 上下文、
+/// `[history] mode = "redacted"` 落盘、TUI Ctrl+S 快照。
+pub fn collect_sensitive_header_values<'a, I>(
+    headers: I,
+    extra_sensitive: &[String],
+    no_redact: &[String],
+) -> Vec<String>
+where
+    I: IntoIterator<Item = (&'a str, &'a [u8])>,
+{
+    headers
+        .into_iter()
+        .filter(|(name, _)| {
+            (is_sensitive_key(name) || extra_sensitive.iter().any(|k| k.eq_ignore_ascii_case(name)))
+                && !no_redact.iter().any(|k| k.eq_ignore_ascii_case(name))
+        })
+        .map(|(_, value)| String::from_utf8_lossy(value).into_owned())
+        .collect()
+}
+
 /// 使用已按长度降序排列的显式密钥清单，将 `text` 中出现的原始密钥替换为 `[REDACTED]`。
 pub fn redact_explicit_secrets_ordered(text: &str, ordered_secrets: &[&str]) -> String {
     if ordered_secrets.is_empty() {

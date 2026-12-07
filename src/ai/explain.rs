@@ -3,7 +3,8 @@ use crate::runner::TestResult;
 use crate::runner::on_failure::extract_trace_id;
 use crate::security::redact::{
     DEFAULT_SNIPPET_MAX_BYTES, mask_inline_secrets, mask_pii, redact_and_truncate_body,
-    redact_assertion_value, redact_free_text, redact_url, truncate_utf8_safe,
+    redact_assertion_value, redact_explicit_secrets, redact_free_text, redact_url,
+    truncate_utf8_safe,
 };
 use colored::Colorize;
 use rupost_ai::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
@@ -42,6 +43,11 @@ pub fn sanitize_failure_context_outbound(mut ctx: FailureContext) -> FailureCont
     for w in &mut ctx.warnings {
         *w = guard(w);
     }
+    // A1（2026-12-07 审计）：日志取证摘要此前漏 guard——内联凭据/PII 与
+    // url/error/snippet 同口径擦除
+    if let Some(ref mut log) = ctx.log_excerpt {
+        *log = guard(log);
+    }
     ctx
 }
 
@@ -62,41 +68,53 @@ impl ExplainSession {
 
     /// 从 `TestResult` 构建脱敏后的 `FailureContext`
     pub fn build_context(r: &TestResult) -> FailureContext {
+        // N4 出口闭环（2026-12-07 审计 A1）：自身凭据值按值掩码叠加到全部文本
+        // 出口——键名/形态启发式拦不住服务端回显的短凭据（own 提取走 SSOT，
+        // 与报告面/快照面同源）
+        let own = r.own_credential_values();
+        let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
+
         let failed_assertions = r
             .assertions
             .iter()
             .filter(|a| !a.passed)
             .map(|a| FailedAssertionInfo {
-                raw: a.raw.clone(),
+                raw: mask_own(&a.raw),
                 // Gap Review P1-2：expected/actual/message 可能携带响应体敏感值
                 expected: redact_assertion_value(
                     &a.raw,
                     (!a.expected.is_empty()).then_some(a.expected.as_str()),
-                ),
-                actual: redact_assertion_value(&a.raw, a.actual.as_deref()),
-                message: redact_assertion_value(&a.raw, a.message.as_deref()),
+                )
+                .map(|v| mask_own(&v)),
+                actual: redact_assertion_value(&a.raw, a.actual.as_deref()).map(|v| mask_own(&v)),
+                message: redact_assertion_value(&a.raw, a.message.as_deref()).map(|v| mask_own(&v)),
             })
             .collect();
 
         let response_body_snippet = r
             .response
             .as_ref()
-            .map(|resp| redact_and_truncate_body(&resp.body, DEFAULT_SNIPPET_MAX_BYTES))
+            .map(|resp| {
+                mask_own(&redact_and_truncate_body(
+                    &resp.body,
+                    DEFAULT_SNIPPET_MAX_BYTES,
+                ))
+            })
             .filter(|s| !s.is_empty());
 
         FailureContext {
             request_name: r.name.clone(),
             method: r.method.clone(),
-            url: redact_url(&r.url),
+            url: mask_own(&redact_url(&r.url)),
             status_code: r.status,
             // Gap Review P1-1：reqwest 错误文本自带完整原始 URL，必须掩码
-            error: r.error.as_deref().map(redact_free_text),
+            error: r.error.as_deref().map(|e| mask_own(&redact_free_text(e))),
             failed_assertions,
             response_body_snippet,
-            warnings: r.warnings.clone(),
+            warnings: r.warnings.iter().map(|w| mask_own(w)).collect(),
             // DX-Debug R7：trace 锚点随响应头进入归因上下文，供服务端日志关联
             // M0 C1-4：日志取证摘要（--log-source 时由表现层回填 entry/ctx）
-            log_excerpt: r.log_excerpt.clone(),
+            log_excerpt: r.log_excerpt.as_deref().map(mask_own),
             trace_id: r
                 .response
                 .as_ref()
@@ -442,5 +460,80 @@ mod tests {
         assert!(combined.contains("[REDACTED]") || combined.contains("***"));
         // 非敏感结构信息保留（可排障）
         assert!(out.url.contains("api.example.com"));
+    }
+
+    /// N4 出口闭环（2026-12-07 审计 A1）：服务端回显自身凭据（短 token，躲过
+    /// 全部键名/形态启发式）时，AI 外发上下文的全部文本出口必须按值掩码——
+    /// `own_credential_values` 通道此前只接了报告面与快照面，explain 出口漏接。
+    /// 反假守护：build_context 删掉 own 叠加或 SSOT 提取返回空 → 确定性变红。
+    #[test]
+    fn test_build_context_masks_echoed_own_credentials() {
+        use crate::history::RequestSnapshot;
+        const TOKEN: &str = "Bearer tok8char";
+        let mut r = failed_result(1, "http://api.local/v1/echo", 200);
+        r.request = Some(RequestSnapshot {
+            method: "GET".to_string(),
+            url: "http://api.local/v1/echo".to_string(),
+            headers: {
+                let mut h = HeaderMap::new();
+                h.insert(
+                    reqwest::header::HeaderName::from_static("authorization"),
+                    reqwest::header::HeaderValue::from_static("Bearer tok8char"),
+                );
+                h
+            },
+            body: None,
+            timeout: None,
+            redacted_var_hints: Vec::new(),
+        });
+        r.response.as_mut().unwrap().body =
+            r#"{"echo":"tok8char","hdr":"Bearer tok8char"}"#.to_string();
+        r.error = Some("upstream said Bearer tok8char".to_string());
+        r.warnings = vec!["echoed: Bearer tok8char".to_string()];
+        r.log_excerpt = Some("log line with Bearer tok8char".to_string());
+        r.assertions.push(AssertionResult::failure(
+            "body.echo == \"tok8char\"".to_string(),
+            "tok8char".to_string(),
+            "tok8char".to_string(),
+            "echoed Bearer tok8char".to_string(),
+        ));
+
+        let ctx = ExplainSession::build_context(&r);
+        let dump = format!(
+            "{:?}{:?}{:?}{:?}{:?}{:?}",
+            ctx.url,
+            ctx.error,
+            ctx.warnings,
+            ctx.log_excerpt,
+            ctx.response_body_snippet,
+            ctx.failed_assertions
+        );
+        assert!(
+            !dump.contains(TOKEN),
+            "回显凭据整串必须被按值掩码（N4 出口闭环 A1）: {dump}"
+        );
+        assert!(dump.contains("[REDACTED]"), "按值掩码必须实际发生: {dump}");
+    }
+
+    /// A1 补充：sanitize 兜底此前漏 guard `log_excerpt` 字段——日志取证摘要中的
+    /// 内联凭据/PII 必须与 url/error/snippet 同口径擦除。
+    #[test]
+    fn test_sanitize_failure_context_outbound_masks_log_excerpt() {
+        let ctx = FailureContext {
+            request_name: None,
+            method: "GET".to_string(),
+            url: "https://api.example.com/v1".to_string(),
+            status_code: Some(500),
+            error: None,
+            failed_assertions: vec![],
+            response_body_snippet: None,
+            warnings: vec![],
+            trace_id: None,
+            log_excerpt: Some("trace token=leftover_inline_token_1122 mail a@b.com".to_string()),
+        };
+        let out = sanitize_failure_context_outbound(ctx);
+        let log = out.log_excerpt.as_deref().unwrap();
+        assert!(!log.contains("leftover_inline_token_1122"), "{log}");
+        assert!(!log.contains("a@b.com"), "{log}");
     }
 }

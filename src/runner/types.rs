@@ -106,23 +106,17 @@ impl TestResult {
         let Some(snapshot) = &self.request else {
             return Vec::new();
         };
-        snapshot
-            .headers
-            .iter()
-            .filter(|(name, _)| {
-                let key = name.as_str();
-                (crate::security::redact::is_sensitive_key(key)
-                    || self
-                        .sensitive_keys
-                        .iter()
-                        .any(|k| k.eq_ignore_ascii_case(key)))
-                    && !self
-                        .no_redact_keys
-                        .iter()
-                        .any(|k| k.eq_ignore_ascii_case(key))
-            })
-            .map(|(_, value)| String::from_utf8_lossy(value.as_bytes()).into_owned())
-            .collect()
+        // N4 SSOT 委托（2026-12-07 审计 A1）：提取口径单点定义于
+        // security::redact::collect_sensitive_header_values，AI/history/TUI
+        // 出口复用同一函数，保证与报告面逐字节一致
+        crate::security::redact::collect_sensitive_header_values(
+            snapshot
+                .headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_bytes())),
+            &self.sensitive_keys,
+            &self.no_redact_keys,
+        )
     }
 
     pub fn success(

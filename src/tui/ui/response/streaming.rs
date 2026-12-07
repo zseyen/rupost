@@ -46,33 +46,42 @@ pub(crate) fn render_ws(
         // 滑窗装载已由门面前置（viewport_cache 就绪）；此处只读拼装
         let mut lines = Vec::new();
         for f in &state.viewport_cache {
-            let arrow = if f.is_send { "[→] " } else { "[←] " };
+            let (arrow, arrow_glyph) = if f.is_send {
+                ("[→] ", "[→]")
+            } else {
+                ("[←] ", "[←]")
+            };
             let arrow_color = if f.is_send { t.info } else { t.accent };
+            let prefix = format!("{}{} ", arrow, f.timestamp);
             let text_line = format!("{} {} {}", arrow, f.timestamp, f.content);
             let wrapped = crate::tui::state::VisualLineProcessor::wrap_text(&text_line, max_width);
             for w_line in wrapped {
                 let raw_str = w_line.to_string();
-                if raw_str.starts_with("[→]") {
+                // A2（2026-12-07 审计）：删除 `raw_str[15..]` 魔法字节偏移——
+                // 窄窗格折行后首行变短、或字节 15 落入多字节字符内部时
+                // 越界/char-boundary panic。改用前缀剥离：完整前缀命中 = 原三段
+                // 渲染（等价迁移）；折行拆开前缀 = 仅剥离箭头符号原样渲染
+                // （零魔法偏移、零越界可能）。符号字面 [→]/[←] 保持不变（既有测试锁定）。
+                if let Some(rest) = raw_str.strip_prefix(prefix.as_str()) {
                     lines.push(Line::from(vec![
                         Span::styled(
-                            "[→] ",
+                            arrow,
                             Style::default()
                                 .fg(arrow_color)
                                 .add_modifier(Modifier::BOLD),
                         ),
                         Span::styled(format!("{} ", f.timestamp), Style::default().fg(t.dim)),
-                        Span::raw(raw_str[15..].to_string()),
+                        Span::raw(rest.to_string()),
                     ]));
-                } else if raw_str.starts_with("[←]") {
+                } else if let Some(rest) = raw_str.strip_prefix(arrow_glyph) {
                     lines.push(Line::from(vec![
                         Span::styled(
-                            "[←] ",
+                            arrow_glyph,
                             Style::default()
                                 .fg(arrow_color)
                                 .add_modifier(Modifier::BOLD),
                         ),
-                        Span::styled(format!("{} ", f.timestamp), Style::default().fg(t.dim)),
-                        Span::raw(raw_str[15..].to_string()),
+                        Span::raw(rest.to_string()),
                     ]));
                 } else {
                     lines.push(w_line);
@@ -195,4 +204,39 @@ pub(crate) fn render_sse(
 
     let sliced = apply_search_highlight(sliced, state);
     frame.render_widget(Paragraph::new(sliced).block(block), area);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::state::WsFrameRecord;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    /// A2（2026-12-07 审计）：窄窗格（max_width < 13）+ 中文内容下 WS 帧渲染
+    /// 不得裸字节切片 panic——此前 `raw_str[15..]` 魔法偏移在「折行后首行变短」
+    /// 或「字节 15 落入多字节字符内部」时确定性越界/char-boundary panic。
+    /// 反假守护：恢复 `raw_str[15..]` 偏移 → 本测试 panic 变红。
+    #[test]
+    fn render_ws_narrow_width_multibyte_does_not_panic() {
+        let mut state = AppState::new();
+        state.log_file_path = Some(std::path::PathBuf::from("/tmp/ws.log"));
+        state.viewport_cache.push_back(WsFrameRecord {
+            is_send: true,
+            timestamp: "12:00".to_string(),  // 非标准 8 字节时间戳
+            content: "你好世界".to_string(), // 多字节内容
+        });
+        state.viewport_cache.push_back(WsFrameRecord {
+            is_send: false,
+            timestamp: "09:30:01".to_string(),
+            content: "payload payload payload".to_string(),
+        });
+        let area = Rect::new(0, 0, 10, 5); // 10 列窄窗格，折行必达前缀中段
+        let mut terminal = Terminal::new(TestBackend::new(10, 5)).unwrap();
+        terminal
+            .draw(|frame| {
+                render_ws(frame, area, Block::default(), &state, 5, 10);
+            })
+            .unwrap();
+    }
 }

@@ -200,15 +200,24 @@ async fn test_diagnose_json_schema_exact_fields() {
     assert_eq!(value["http_status"], 200);
     // 连接成功时 connection_error 恒为 null（始终序列化，保证形态键集合一致）
     assert_eq!(value["connection_error"], serde_json::Value::Null);
-    // Duration 序列化为 {secs, nanos} 对象
-    let dns = &value["dns_lookup_duration"];
-    let dns_keys: Vec<&str> = dns
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(dns_keys, vec!["nanos", "secs"]);
+    // N11（外部走查 2026-12-07 回流，语义锁翻转）：Duration 字段序列化为
+    // 整数毫秒——旧 {secs, nanos} 对象形态对 JSON 消费者不可读；字段名不变，
+    // 14 键集合稳定；快照侧 TimingWaterfallUs 整数微秒同为先例
+    assert!(
+        value["dns_lookup_duration"].is_u64(),
+        "dns_lookup_duration 必须是整数毫秒: {}",
+        value["dns_lookup_duration"]
+    );
+    assert!(
+        value["tcp_connect_duration"].is_u64(),
+        "tcp_connect_duration 必须是整数毫秒: {}",
+        value["tcp_connect_duration"]
+    );
+    assert!(
+        value["total_duration"].is_u64(),
+        "total_duration 必须是整数毫秒: {}",
+        value["total_duration"]
+    );
 }
 
 /// 失败/错误形态的 schema 一致性：断言败（HTTP 有响应）与连接错误

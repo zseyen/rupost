@@ -17,6 +17,23 @@ pub struct CertInfo {
     pub days_remaining: i64,
 }
 
+/// N11（外部走查 2026-12-07 回流）：Duration 序列化为整数毫秒——旧 {secs, nanos}
+/// 对象形态对 JSON 消费者（Agent/脚本）不可读；字段名不变（14 键 schema 稳定），
+/// 快照侧 TimingWaterfallUs 整数微秒同为先例。本类型无反序列化消费者（grep 证）。
+fn serialize_duration_ms<S: serde::Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u64(d.as_millis() as u64)
+}
+
+fn serialize_duration_ms_opt<S: serde::Serializer>(
+    d: &Option<Duration>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    match d {
+        Some(d) => s.serialize_some(&(d.as_millis() as u64)),
+        None => s.serialize_none(),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiagnosticsReport {
     pub url: String,
@@ -24,13 +41,18 @@ pub struct DiagnosticsReport {
     pub is_websocket: bool,
     pub ws_upgrade_success: Option<bool>,
     pub resolved_ips: Vec<String>,
+    #[serde(serialize_with = "serialize_duration_ms")]
     pub dns_lookup_duration: Duration,
+    #[serde(serialize_with = "serialize_duration_ms")]
     pub tcp_connect_duration: Duration,
+    #[serde(serialize_with = "serialize_duration_ms_opt")]
     pub tls_handshake_duration: Option<Duration>,
     pub cert_info: Option<CertInfo>,
     pub http_status: Option<u16>,
     pub http_version: Option<String>,
+    #[serde(serialize_with = "serialize_duration_ms_opt")]
     pub ttfb: Option<Duration>,
+    #[serde(serialize_with = "serialize_duration_ms")]
     pub total_duration: Duration,
     /// 连接阶段（DNS/TCP）首个失败的分类信息（"DNS lookup failed: ..." /
     /// "TCP connection failed: ..."）；连接成功时为 None。始终序列化（None → null），

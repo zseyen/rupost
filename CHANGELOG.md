@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- **diagnose JSON 耗时字段毫秒整数化（外部走查 N11，值形态变更）**：`diagnose --report json` 与 JSON 测试报告内嵌 `diagnose_report` 的五个耗时字段（`dns_lookup_duration`/`tcp_connect_duration`/`tls_handshake_duration`/`ttfb`/`total_duration`）从 `{"secs":…,"nanos":…}` 对象改为**整数毫秒**（u64；`Option` 缺省仍为 `null`）——旧形态对 JSON 消费者不可读，与快照侧 `TimingWaterfallUs` 整数微秒口径对齐；**字段名不变**（diagnose 14 键 schema 集合稳定，`report_schema_test` 语义锁随批翻转）。本类型无反序列化消费者（grep 证），离线旧 JSON 需按旧形态读取。
+
 ### Fixed
 
 - **脱敏完整性专项（外部审计 N14/N4/N16/特征化 A，AF-3 批次）**：

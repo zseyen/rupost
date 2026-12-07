@@ -52,14 +52,15 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             }
         }
         Some(Commands::Test(args)) => {
+            // N-1/W18：套件相邻配置发现基点（paths 首项父目录；在 args 移动前取）。
+            // M1-0：--preflight 短路与套件本体共用同一基点（单次计算，DRY）
+            let suite_base = args
+                .paths
+                .first()
+                .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()));
             // M1 C2-2（R6）：--preflight 短路——失败即 PreflightFailed（exit 2），
             // 不进入套件、不产出业务报告/复现包（02 §3.1 串联语义）
             if args.preflight {
-                // M1-0（N-1/W18 语义同流）：预检与套件读同一套件相邻配置基点
-                let suite_base = args
-                    .paths
-                    .first()
-                    .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()));
                 let report =
                     rupost::preflight::run_preflight(&rupost::preflight::PreflightOptions {
                         env: args.env.clone(),
@@ -67,7 +68,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                         var_specs: args.var.clone(),
                         env_file: args.env_file.clone(),
                         format: "terminal".to_string(),
-                        config_base: suite_base,
+                        config_base: suite_base.clone(),
                     })?;
                 if !report.ok {
                     let failed: Vec<String> = report
@@ -123,11 +124,6 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 seed_filter,
                 dry_run,
             } = args;
-
-            // N-1/W18：套件相邻配置发现基点（paths 首项父目录；在 options 移动前取）
-            let suite_base = paths
-                .first()
-                .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()));
 
             // --explain 兼容环境变量开关（flag 未传时 RUPOST_AI_EXPLAIN=1/true/yes/on 生效）
             let explain_enabled =

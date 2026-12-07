@@ -133,22 +133,33 @@ pub fn apply_metadata(metadata: &Metadata, target: &mut RequestMetadata) {
 
 /// `# @seed [env | site | secret | ensure [<probe-url>]]`——裸 `@seed` 缺省 [`SeedKind::Env`]
 fn parse_seed(content: &str, line_no: usize) -> ParseResult<Metadata> {
-    let mut tokens = content.split_whitespace();
-    let kind = match tokens.next() {
-        None | Some("env") => SeedKind::Env,
-        Some("site") => SeedKind::Site,
-        Some("secret") => SeedKind::Secret,
-        Some("ensure") => {
-            let probe_url = tokens.next().map(str::to_string);
-            if let Some(extra) = tokens.next() {
-                return Err(ParseError::InvalidMetadata {
-                    line: line_no, // KI-22：报真实行号
-                    message: format!(
-                        "Invalid @seed ensure syntax: unexpected argument `{extra}` (example: `# @seed ensure {{{{base}}}}/items/42`)"
-                    ),
-                });
+    let tokens: Vec<&str> = content.split_whitespace().collect();
+    let unexpected = |extra: &str| ParseError::InvalidMetadata {
+        line: line_no, // KI-22：报真实行号
+        message: format!(
+            "Invalid @seed syntax: unexpected argument `{extra}` (example: `# @seed ensure {{{{base}}}}/items/42`)"
+        ),
+    };
+    let kind = match tokens.first().copied() {
+        // 四型严格分词：多余参数一律显式拒绝（与 ensure 同严格度，防拼写
+        // 漂移静默吞参——如 `@seed envs` 走未知 kind 报错而非误配 env）
+        None | Some("env") | Some("site") | Some("secret") => {
+            if let Some(extra) = tokens.get(1) {
+                return Err(unexpected(extra));
             }
-            SeedKind::Ensure { probe_url }
+            match tokens.first().copied() {
+                Some("site") => SeedKind::Site,
+                Some("secret") => SeedKind::Secret,
+                _ => SeedKind::Env,
+            }
+        }
+        Some("ensure") => {
+            if let Some(extra) = tokens.get(2) {
+                return Err(unexpected(extra));
+            }
+            SeedKind::Ensure {
+                probe_url: tokens.get(1).map(|s| (*s).to_string()),
+            }
         }
         Some(other) => {
             return Err(ParseError::InvalidMetadata {
@@ -1004,6 +1015,9 @@ mod tests {
                 "unexpected argument",
                 11,
             ),
+            // 严格性对齐（review 审计）：env/site/secret 同样拒绝多余参数
+            ("@seed env prod", "unexpected argument", 5),
+            ("@seed site {{base}}", "unexpected argument", 7),
         ] {
             match parse_metadata_at(line, line_no) {
                 Err(ParseError::InvalidMetadata { line, message }) => {

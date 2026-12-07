@@ -69,6 +69,145 @@ impl BatchExecutor {
         Self { executor }
     }
 
+    /// M1 C2-3 Stage 1（Seed Barrier）：按文件拓扑序 + 文件内序**串行**执行全部
+    /// 非 skip 的 `@seed`。返回 (seed 结果表, 是否有 seed 失败)。
+    ///
+    /// 语义（02 §3.2）：Site 执行前预渲染严检未解析变量（命中 `SeedInputError`
+    /// → exit 2、0 外发，F-07）；Secret 的 @capture 产物名经 sensitive_keys 进
+    /// 既有脱敏机器（F-22 挂点：值面由 own_credential_values / 形态规则 / 键
+    /// 覆盖通道掩码）；ensure 先探测（2xx 跳写 / 404 写入 / 其余判失败，F-06）；
+    /// 任一 seed 失败熔断主测试（teardown 清理权保留）；--seed-filter 按 @name
+    /// 子串过滤；--dry-run 渲染脱敏预览（0 外发）。屏障先于主阶段派发——seed
+    /// 产物与 Cookie 会话对主 worker 即「冻结初始快照」。
+    async fn run_seed_barrier(
+        &self,
+        request: &mut BatchRunRequest<'_>,
+    ) -> Result<(HashMap<(PathBuf, usize), TestResult>, bool)> {
+        let mut seed_results: HashMap<(PathBuf, usize), TestResult> = HashMap::new();
+        let mut seed_failed = false;
+        'seed_barrier: for path in &request.execution_order {
+            let Some(parsed_file) = request.files_map.get(path) else {
+                continue;
+            };
+            for (pos, req) in parsed_file.requests.iter().enumerate() {
+                let n = pos + 1;
+                if req.metadata.seed.is_none() || req.metadata.skip {
+                    continue;
+                }
+                if let Some(filter) = &request.seed_filter
+                    && !req
+                        .name()
+                        .is_some_and(|name| name.contains(filter.as_str()))
+                {
+                    continue;
+                }
+                let kind = req.metadata.seed.clone().unwrap_or(SeedKind::Env);
+                // 预渲染检（P1-9 同流）：渲染副本检残留——Site 命中即拦（F-07）
+                let mut rendered = req.clone();
+                VariableResolver::resolve_parsed_request(&mut rendered, request.context);
+                let unresolved = VariableResolver::placeholder_names(&rendered);
+                if matches!(kind, SeedKind::Site) && !unresolved.is_empty() {
+                    // 未发出任何请求 → Err 冒泡 exit 2（不产业务报告/复现包）
+                    return Err(crate::RupostError::SeedInputError(format!(
+                        "@seed site 缺少变量（请用 --var / --site-file / [environments] 提供）: {}",
+                        unresolved.join(", ")
+                    )));
+                }
+                let name = req.name().map(|s| s.to_string());
+                let method = req.method_or_default().to_string();
+                let result = if request.dry_run {
+                    // W20：渲染脱敏预演，0 外发
+                    let preview_url = crate::security::redact::mask_inline_secrets(&rendered.url);
+                    let mut r = TestResult::skipped(n, name, method, preview_url);
+                    r.phase = ExecutionPhase::Seed;
+                    r.warnings.push("[dry-run] 预演（0 外发）".to_string());
+                    r
+                } else {
+                    // F-06 ensure 探测：PUT/PATCH 缺省同 URL GET；2xx 跳写 /
+                    // 404 写入 / 其余状态码判 seed 失败
+                    if let SeedKind::Ensure { probe_url } = &kind {
+                        let probe = crate::parser::ParsedRequest {
+                            method: Some("GET".to_string()),
+                            url: probe_url.clone().unwrap_or_else(|| req.url.clone()),
+                            headers: Vec::new(),
+                            body: None,
+                            metadata: crate::parser::RequestMetadata::default(),
+                            line_number: req.line_number,
+                            base_path: req.base_path.clone(),
+                            redacted_var_hints: Vec::new(),
+                        };
+                        let pr = self
+                            .executor
+                            .execute_one(
+                                probe,
+                                n,
+                                &mut *request.context,
+                                Some(path.to_string_lossy().to_string()),
+                            )
+                            .await;
+                        let probe_status = pr.status;
+                        if probe_status.is_some_and(|s| (200..300).contains(&s)) {
+                            let mut r = pr;
+                            r.phase = ExecutionPhase::Seed;
+                            r.warnings.push(format!(
+                                "ensure 探测 {probe_status:?} → 已就绪（2xx），跳过写入"
+                            ));
+                            seed_results.insert((path.clone(), n), r);
+                            continue;
+                        }
+                        if probe_status != Some(404) {
+                            let mut r = pr;
+                            r.phase = ExecutionPhase::Seed;
+                            r.error = r
+                                .error
+                                .or_else(|| Some("ensure 探测失败（非 2xx/404）".to_string()));
+                            seed_results.insert((path.clone(), n), r);
+                            seed_failed = true;
+                            break 'seed_barrier;
+                        }
+                        // 404 → 资源不存在，落到写入
+                    }
+                    // seed 本体：执行**原始克隆**（execute_one 内单次渲染——与
+                    // 主阶段/teardown 同语义；rendered 仅用于上文预检与 dry-run
+                    // 预览，杜绝变量值含字面 `{{…}}` 时的深度 2 替换分叉）。
+                    // captures 进上下文——屏障先于主阶段派发即冻结广播。
+                    let mut r = self
+                        .executor
+                        .execute_one(
+                            req.clone(),
+                            n,
+                            &mut *request.context,
+                            Some(path.to_string_lossy().to_string()),
+                        )
+                        .await;
+                    r.phase = ExecutionPhase::Seed;
+                    if matches!(kind, SeedKind::Secret) {
+                        let names: Vec<String> = req
+                            .metadata
+                            .captures
+                            .iter()
+                            .map(|c| c.name.clone())
+                            .collect();
+                        r.warnings.push(format!(
+                            "@seed secret：{} 个捕获产物纳入脱敏集",
+                            names.len()
+                        ));
+                        r.sensitive_keys.extend(names);
+                    }
+                    if !r.success {
+                        seed_failed = true;
+                    }
+                    r
+                };
+                seed_results.insert((path.clone(), n), result);
+                if seed_failed {
+                    break 'seed_barrier;
+                }
+            }
+        }
+        Ok((seed_results, seed_failed))
+    }
+
     /// 执行批处理测试
     pub async fn execute_batch(
         &self,
@@ -110,126 +249,9 @@ impl BatchExecutor {
         let mut seed_failed = false;
         let seed_only = request.seed_stage == SeedStage::Only;
         if request.seed_stage != SeedStage::Skip {
-            'seed_barrier: for path in &request.execution_order {
-                let Some(parsed_file) = request.files_map.get(path) else {
-                    continue;
-                };
-                for (pos, req) in parsed_file.requests.iter().enumerate() {
-                    let n = pos + 1;
-                    if req.metadata.seed.is_none() || req.metadata.skip {
-                        continue;
-                    }
-                    if let Some(filter) = &request.seed_filter
-                        && !req
-                            .name()
-                            .is_some_and(|name| name.contains(filter.as_str()))
-                    {
-                        continue;
-                    }
-                    let kind = req.metadata.seed.clone().unwrap_or(SeedKind::Env);
-                    // 预渲染检（P1-9 同流）：渲染副本检残留——Site 命中即拦（F-07）
-                    let mut rendered = req.clone();
-                    VariableResolver::resolve_parsed_request(&mut rendered, request.context);
-                    let unresolved = VariableResolver::placeholder_names(&rendered);
-                    if matches!(kind, SeedKind::Site) && !unresolved.is_empty() {
-                        // 未发出任何请求 → Err 冒泡 exit 2（不产业务报告/复现包）
-                        return Err(crate::RupostError::SeedInputError(format!(
-                            "@seed site 缺少变量（请用 --var / --site-file / [environments] 提供）: {}",
-                            unresolved.join(", ")
-                        )));
-                    }
-                    let name = req.name().map(|s| s.to_string());
-                    let method = req.method_or_default().to_string();
-                    let result = if request.dry_run {
-                        // W20：渲染脱敏预演，0 外发
-                        let preview_url =
-                            crate::security::redact::mask_inline_secrets(&rendered.url);
-                        let mut r = TestResult::skipped(n, name, method, preview_url);
-                        r.phase = ExecutionPhase::Seed;
-                        r.warnings.push("[dry-run] 预演（0 外发）".to_string());
-                        r
-                    } else {
-                        // F-06 ensure 探测：PUT/PATCH 缺省同 URL GET；2xx 跳写 /
-                        // 404 写入 / 其余状态码判 seed 失败
-                        if let SeedKind::Ensure { probe_url } = &kind {
-                            let probe = crate::parser::ParsedRequest {
-                                method: Some("GET".to_string()),
-                                url: probe_url.clone().unwrap_or_else(|| req.url.clone()),
-                                headers: Vec::new(),
-                                body: None,
-                                metadata: crate::parser::RequestMetadata::default(),
-                                line_number: req.line_number,
-                                base_path: req.base_path.clone(),
-                                redacted_var_hints: Vec::new(),
-                            };
-                            let pr = self
-                                .executor
-                                .execute_one(
-                                    probe,
-                                    n,
-                                    request.context,
-                                    Some(path.to_string_lossy().to_string()),
-                                )
-                                .await;
-                            let probe_status = pr.status;
-                            if probe_status.is_some_and(|s| (200..300).contains(&s)) {
-                                let mut r = pr;
-                                r.phase = ExecutionPhase::Seed;
-                                r.warnings.push(format!(
-                                    "ensure 探测 {probe_status:?} → 已就绪（2xx），跳过写入"
-                                ));
-                                seed_results.insert((path.clone(), n), r);
-                                continue;
-                            }
-                            if probe_status != Some(404) {
-                                let mut r = pr;
-                                r.phase = ExecutionPhase::Seed;
-                                r.error = r
-                                    .error
-                                    .or_else(|| Some("ensure 探测失败（非 2xx/404）".to_string()));
-                                seed_results.insert((path.clone(), n), r);
-                                seed_failed = true;
-                                break 'seed_barrier;
-                            }
-                            // 404 → 资源不存在，落到写入
-                        }
-                        // seed 本体：用已渲染副本执行（captures 进上下文——冻结
-                        // 广播语义：屏障先于主阶段派发，主 worker 拿到的即含 seed
-                        // 产物与 Cookie 会话的初始快照）
-                        let mut r = self
-                            .executor
-                            .execute_one(
-                                rendered,
-                                n,
-                                request.context,
-                                Some(path.to_string_lossy().to_string()),
-                            )
-                            .await;
-                        r.phase = ExecutionPhase::Seed;
-                        if matches!(kind, SeedKind::Secret) {
-                            let names: Vec<String> = req
-                                .metadata
-                                .captures
-                                .iter()
-                                .map(|c| c.name.clone())
-                                .collect();
-                            r.warnings.push(format!(
-                                "@seed secret：{} 个捕获产物纳入脱敏集",
-                                names.len()
-                            ));
-                            r.sensitive_keys.extend(names);
-                        }
-                        if !r.success {
-                            seed_failed = true;
-                        }
-                        r
-                    };
-                    seed_results.insert((path.clone(), n), result);
-                    if seed_failed {
-                        break 'seed_barrier;
-                    }
-                }
-            }
+            let (barrier_results, barrier_failed) = self.run_seed_barrier(&mut request).await?;
+            seed_results = barrier_results;
+            seed_failed = barrier_failed;
         }
 
         // ───── 主阶段派发（seed 失败 / --seed-only / --dry-run 时挂起合成）─────
@@ -250,13 +272,7 @@ impl BatchExecutor {
                     let name = req.name().map(|s| s.to_string());
                     let method = req.method_or_default().to_string();
                     let mut r = TestResult::skipped(n, name, method, req.url.clone());
-                    r.phase = if req.metadata.seed.is_some() {
-                        ExecutionPhase::Seed
-                    } else if req.metadata.is_teardown {
-                        ExecutionPhase::Teardown
-                    } else {
-                        ExecutionPhase::Main
-                    };
+                    r.phase = ExecutionPhase::of(&req.metadata);
                     if request.dry_run {
                         r.warnings.push("[dry-run] 预演（0 外发）".to_string());
                     } else if seed_only {

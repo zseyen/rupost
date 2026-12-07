@@ -115,6 +115,18 @@ pub enum ExecutionPhase {
 }
 
 impl ExecutionPhase {
+    /// 请求元数据 → 执行阶段（SSOT——executor 常规阶段占位与 batch 挂起合成
+    /// 共用同一判定，禁两处平写分支）
+    pub fn of(metadata: &crate::parser::types::RequestMetadata) -> Self {
+        if metadata.seed.is_some() {
+            Self::Seed
+        } else if metadata.is_teardown {
+            Self::Teardown
+        } else {
+            Self::Main
+        }
+    }
+
     /// JSON 报告/快照序列化形态（W23 契约：小写字符串三态）
     pub fn as_str(&self) -> &'static str {
         match self {

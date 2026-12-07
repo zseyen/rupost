@@ -594,3 +594,82 @@ async fn dry_run_zero_outbound() {
     let hits = server.received_requests().await.unwrap_or_default().len();
     assert_eq!(hits, 0, "dry-run 0 外发: {hits}");
 }
+
+/// C3-M1-1（F-09）：@seed 引用主阶段 @capture 变量 → 载入即 exit 2（0 外发）。
+/// Stage 1 先于主测试执行，引用必然未定义——守卫静态依赖违规，防脏写假通过。
+#[tokio::test]
+async fn seed_referencing_main_capture_load_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    write(
+        &dir.path().join("deploy.http"),
+        "@name:seed-env\n# @seed env\nPUT {{base}}/setup/{{main_token}}\n\n###\n\n@name:main-check\n# @capture main_token from body.token\nGET {{base}}/main\n",
+    );
+
+    let out = bin()
+        .current_dir(dir.path())
+        .args([
+            "t",
+            "deploy.http",
+            "--var",
+            &format!("base={}", server.uri()),
+        ])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "F-09 违规必须载入拒绝 exit 2: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(combined.contains("main_token"), "点名违规变量: {combined}");
+    let hits = server.received_requests().await.unwrap_or_default().len();
+    assert_eq!(hits, 0, "载入拒绝必须 0 外发: {hits}");
+}
+
+/// F-09 反向腿：seed→seed 依赖合法（Stage 1 屏障内串行顺序保证定义先于引用）
+/// ——防未来收紧误伤合法 seed 链
+#[tokio::test]
+async fn seed_to_seed_capture_chain_is_legal() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "abc-123"})),
+        )
+        .mount(&server)
+        .await;
+    write(
+        &dir.path().join("deploy.http"),
+        "@name:seed-a\n# @seed env\n# @capture seed_id from body.id\nPUT {{base}}/setup\n\n###\n\n@name:seed-b\n# @seed env\nPUT {{base}}/setup/{{seed_id}}\n",
+    );
+
+    let out = bin()
+        .current_dir(dir.path())
+        .args([
+            "t",
+            "deploy.http",
+            "--var",
+            &format!("base={}", server.uri()),
+        ])
+        .output()
+        .unwrap();
+
+    assert!(
+        out.status.success(),
+        "seed→seed 捕获链合法：stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

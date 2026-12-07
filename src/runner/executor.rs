@@ -297,7 +297,6 @@ impl TestExecutor {
                 || (has_explicit_tests && !parsed_request.metadata.is_test);
 
             let is_teardown_req = parsed_request.metadata.is_teardown;
-            let is_seed_req = parsed_request.metadata.seed.is_some();
             let sensitive_keys = parsed_request.metadata.sensitive_keys.clone();
             let no_redact_keys = parsed_request.metadata.no_redact_keys.clone();
             let result = if should_skip {
@@ -310,12 +309,10 @@ impl TestExecutor {
                 // M3：teardown 占位结果也标记（终端/报告可区分；P1-11）
                 if is_teardown_req {
                     r.is_teardown = true;
-                    r.phase = crate::runner::types::ExecutionPhase::Teardown;
                 }
-                // M1 C2-3：seed 占位标记 phase（真实结果由 Stage 1 原位替换）
-                if is_seed_req {
-                    r.phase = crate::runner::types::ExecutionPhase::Seed;
-                }
+                // M1 C2-3：占位 phase 统一经 ExecutionPhase::of 判定（seed 真实
+                // 结果由 Stage 1 原位替换）
+                r.phase = crate::runner::types::ExecutionPhase::of(&parsed_request.metadata);
                 r
             } else {
                 self.execute_one(

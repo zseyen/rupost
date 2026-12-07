@@ -177,3 +177,141 @@ async fn test_global_capture_visible_across_files_via_shared_store() {
         b_results[0].error
     );
 }
+
+/// G26 端到端契约：真实 HTTP 响应返回重复 `Access-Control-Allow-Origin` 与多条含逗号 `Set-Cookie`，
+/// `@assert` 与 `@capture` 均须按 RFC 7230 `", "` 合并全部值（不静默丢弃第二值）。
+#[tokio::test]
+async fn test_g26_multi_value_headers_e2e_assert_and_capture() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/multi-headers"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header("Access-Control-Allow-Origin", "https://a.com")
+                .append_header("Access-Control-Allow-Origin", "https://b.com")
+                .append_header("Set-Cookie", "a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT")
+                .append_header("Set-Cookie", "b=2; Path=/")
+                .set_body_json(serde_json::json!({ "ok": true })),
+        )
+        .mount(&server)
+        .await;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let file_a = root.join("g26.http");
+    let file_b = root.join("use_acao.http");
+    std::fs::write(
+        &file_a,
+        format!(
+            "### Multi\n@assert status == 200\n@assert headers.access-control-allow-origin == \"https://a.com, https://b.com\"\n@assert headers.access-control-allow-origin contains \"https://b.com\"\n@capture acao from headers.access-control-allow-origin\n@capture cookies from headers.set-cookie\nGET {}/multi-headers\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &file_b,
+        format!(
+            "### Verify\n# @depends-on g26.http\n@assert status == 200\nGET {}/echo\nX-Acao: {{{{acao}}}}\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/echo"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+
+    let mut files_map = HashMap::new();
+    files_map.insert(file_a.clone(), HttpFileParser::parse_file(&file_a).unwrap());
+    files_map.insert(file_b.clone(), HttpFileParser::parse_file(&file_b).unwrap());
+
+    let batch = BatchExecutor::new(TestExecutor::new());
+    let mut context = VariableContext::new();
+    let results = batch
+        .execute_batch(BatchRunRequest {
+            execution_order: vec![file_a.clone(), file_b.clone()],
+            dependencies: HashMap::from([(file_b.clone(), vec![file_a.clone()])]),
+            files_map,
+            context: &mut context,
+            mode: BatchMode::Serial,
+            concurrency: 1,
+            fail_fast: false,
+        })
+        .await
+        .unwrap();
+
+    let a_res = &results.iter().find(|(p, _)| p == &file_a).unwrap().1[0];
+    assert!(
+        a_res.success,
+        "G26 multi-value header assertions failed: {:?}",
+        a_res.assertions
+    );
+    assert_eq!(
+        context.get("acao").as_deref(),
+        Some("https://a.com, https://b.com")
+    );
+    assert_eq!(
+        context.get("cookies").as_deref(),
+        Some("a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT, b=2; Path=/")
+    );
+}
+
+/// NEG-1 端到端失败臂对照：真实 HTTP 响应包含禁用子串时 `@assert body.msg !contains "fatal"` 必须失败，
+/// 而字段缺失时仍按空满足通过。
+#[tokio::test]
+async fn test_neg1_not_contains_fails_when_present_and_passes_when_absent_e2e() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/bad"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "msg": "fatal error happened"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/clean"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "ok": true
+        })))
+        .mount(&server)
+        .await;
+
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("neg1.http");
+    std::fs::write(
+        &file,
+        format!(
+            "### ShouldFail\n@assert status == 200\n@assert body.msg !contains \"fatal\"\nGET {}/bad\n\n### ShouldPassAbsent\n@assert status == 200\n@assert body.msg not contains \"fatal\"\nGET {}/clean\n",
+            server.uri(),
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut files_map = HashMap::new();
+    files_map.insert(file.clone(), HttpFileParser::parse_file(&file).unwrap());
+    let batch = BatchExecutor::new(TestExecutor::new());
+    let mut context = VariableContext::new();
+    let results = batch
+        .execute_batch(BatchRunRequest {
+            execution_order: vec![file.clone()],
+            dependencies: HashMap::new(),
+            files_map,
+            context: &mut context,
+            mode: BatchMode::Serial,
+            concurrency: 1,
+            fail_fast: false,
+        })
+        .await
+        .unwrap();
+
+    let entries = &results[0].1;
+    assert_eq!(entries.len(), 2);
+    assert!(
+        !entries[0].success,
+        "present matching substring must fail !contains"
+    );
+    assert!(entries[1].success, "absent path must pass not contains");
+}

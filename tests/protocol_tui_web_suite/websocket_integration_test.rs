@@ -549,3 +549,51 @@ async fn test_websocket_wss_handshake_crypto_provider() {
         "Should not complain about missing CryptoProvider"
     );
 }
+
+/// NEG-1 WebSocket E2E：EXPECT 局部断言支持 `!contains`（缺失路径空满足通过，存在匹配子串时失败）
+#[tokio::test]
+async fn test_websocket_step_not_contains_e2e() {
+    let (ws_url, _server_handle) = start_ws_mock_server().await;
+    let temp_dir = tempfile::TempDir::new().unwrap();
+
+    // 1. 缺失路径 + 不匹配子串 → 通过
+    let ok_file = temp_dir.path().join("ws_not_contains_ok.http");
+    std::fs::write(
+        &ok_file,
+        format!(
+            "### WS NotContains OK\n@websocket\nGET {ws_url}\n\nSEND {{ \"action\": \"subscribe\" }}\nEXPECT {{\"event\": \"ticker\"}}\n@timeout = 3s\n@assert body.error !contains \"fatal\"\n@assert body.symbol !contains \"ETH\"\nCLOSE\n"
+        ),
+    )
+    .unwrap();
+    let parsed_ok = HttpFileParser::parse_file(&ok_file).unwrap();
+    let mut ctx_ok = VariableContext::new();
+    let res_ok = TestExecutor::new()
+        .execute_all(parsed_ok, &mut ctx_ok)
+        .await
+        .unwrap();
+    assert!(
+        res_ok[0].success,
+        "WS !contains absent/non-matching should pass: {:?}",
+        res_ok[0].assertions
+    );
+
+    // 2. 存在且匹配子串 → 失败
+    let fail_file = temp_dir.path().join("ws_not_contains_fail.http");
+    std::fs::write(
+        &fail_file,
+        format!(
+            "### WS NotContains Fail\n@websocket\nGET {ws_url}\n\nSEND {{ \"action\": \"subscribe\" }}\nEXPECT {{\"event\": \"ticker\"}}\n@timeout = 3s\n@assert body.symbol !contains \"BT\"\nCLOSE\n"
+        ),
+    )
+    .unwrap();
+    let parsed_fail = HttpFileParser::parse_file(&fail_file).unwrap();
+    let mut ctx_fail = VariableContext::new();
+    let res_fail = TestExecutor::new()
+        .execute_all(parsed_fail, &mut ctx_fail)
+        .await
+        .unwrap();
+    assert!(
+        !res_fail[0].success,
+        "WS !contains matching substring should fail"
+    );
+}

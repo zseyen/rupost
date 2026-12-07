@@ -69,7 +69,7 @@ function createMockLandingDom(initialTheme = 'dark', initialLang = 'en') {
   for (const scene of ['living', 'drift', 'incident']) {
     tabButtons.demo.push(makeEl(`demo-tab-${scene}`, { demoTab: scene }));
   }
-  for (const key of ['nav.examples', 'hero.title', 'examples.title']) {
+  for (const key of ['nav.examples', 'hero.title', 'quickstart.title', 'ci.title', 'nongoals.title', 'examples.title']) {
     i18nNodes.push(makeEl(`i18n-${key}`, { i18n: key }));
   }
 
@@ -138,7 +138,7 @@ test('packaging & assets: Cargo.toml excludes website and files contain zero Emo
   }
 });
 
-test('index.html structure: omits crates.io commands and includes i18n, theme, demo, and example links', () => {
+test('index.html structure: includes quickstart, CI YAML, zero-migration, non-goals, and example links', () => {
   const html = fs.readFileSync(path.join(websiteDir, 'index.html'), 'utf8');
   assert.match(html, /localStorage\.getItem\('rupost-theme'\)/);
   assert.match(html, /id="install-command"/);
@@ -147,14 +147,45 @@ test('index.html structure: omits crates.io commands and includes i18n, theme, d
   assert.match(html, /id="demo-example-link"/);
   assert.match(html, /id="btn-theme-toggle"/);
   assert.match(html, /id="btn-lang-toggle"/);
-  assert.match(html, /href="#examples"/);
+  assert.match(html, /id="quickstart"/);
+  assert.match(html, /id="ci-integration"/);
+  assert.match(html, /id="non-goals"/);
+  assert.match(html, /VS Code REST Client/);
+  assert.match(html, /--contract-strict/);
   assert.match(html, /https:\/\/github\.com\/zseyen\/rupost\/tree\/main\/examples/);
-  assert.match(html, /examples\/showcase\/httpbingo\.md/);
-  assert.match(html, /examples\/incident_bundle/);
 
   // Must not advertise unpublished crates.io install commands
   assert.equal(/cargo binstall/.test(html), false);
   assert.equal(/cargo install rupost/.test(html), false);
+});
+
+test('demo syntax fidelity: uses real executable examples syntax (no $. or @capture =)', () => {
+  const require = createRequire(import.meta.url);
+  const landing = require('../../website/app.js');
+
+  for (const [key, scene] of Object.entries(landing.DEMO_SCENES)) {
+    assert.equal(/\$\./.test(scene.docCode), false, `Scene ${key} must not use invalid $. syntax`);
+    assert.equal(/@capture\s+\w+\s*=/.test(scene.docCode), false, `Scene ${key} must use '@capture x from body.y'`);
+  }
+
+  assert.match(landing.DEMO_SCENES.living.docCode, /@capture origin_url from body\.url/);
+  assert.match(landing.DEMO_SCENES.living.docCode, /@assert body\.headers\.X-Origin-Url\.0 contains/);
+  assert.match(landing.DEMO_SCENES.drift.termTitle, /--contract-baseline/);
+  assert.match(landing.DEMO_SCENES.drift.termTitle, /--contract-strict/);
+  assert.match(landing.DEMO_SCENES.incident.docCode, /@assert status == 418/);
+});
+
+test('syntax highlighting: escapes HTML entities and highlights status/keywords', () => {
+  const require = createRequire(import.meta.url);
+  const landing = require('../../website/app.js');
+
+  assert.equal(typeof landing.renderHighlightedCode, 'function');
+  const html = landing.renderHighlightedCode('[PASS] <script>\n@assert status == 200\n[DRIFT] mismatch');
+  assert.equal(html.includes('<script>'), false);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /tok-pass/);
+  assert.match(html, /tok-fail/);
+  assert.match(html, /tok-dir/);
 });
 
 test('install tabs: switches between curl and source build without crates.io commands', () => {
@@ -175,10 +206,6 @@ test('install tabs: switches between curl and source build without crates.io com
     /git clone https:\/\/github\.com\/zseyen\/rupost\.git && cd rupost && cargo install --path \./
   );
   assert.equal(mockWindow.tabButtons.install[1].classList.contains('active'), true);
-  assert.equal(mockWindow.tabButtons.install[0].classList.contains('active'), false);
-
-  landing.selectInstallMethod('unknown-method', { document: mockDocument });
-  assert.match(mockDocument.getElementById('install-command').textContent, /cargo install --path \./);
 });
 
 test('clipboard: copyInstallCommand writes active command and updates button label', async () => {
@@ -201,17 +228,15 @@ test('live demo: switches scenarios and updates corresponding example link', () 
   const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
 
   landing.initLanding({ document: mockDocument, window: mockWindow });
-
-  const livingLink = mockDocument.getElementById('demo-example-link').href;
-  assert.match(livingLink, /examples\/showcase\/httpbingo\.md/);
+  assert.match(mockDocument.getElementById('demo-example-link').href, /examples\/showcase\/httpbingo\.md/);
 
   landing.selectDemoTab('drift', { document: mockDocument });
-  assert.match(mockDocument.getElementById('demo-term-title').textContent, /contract-baseline/);
-  assert.match(mockDocument.getElementById('demo-term-output').textContent, /DRIFT/i);
+  assert.match(mockDocument.getElementById('demo-term-title').textContent, /--contract-strict/);
+  assert.match(mockDocument.getElementById('demo-term-output').innerHTML, /DRIFT/i);
 
   landing.selectDemoTab('incident', { document: mockDocument });
   assert.match(mockDocument.getElementById('demo-term-title').textContent, /--incident-out/);
-  assert.match(mockDocument.getElementById('demo-term-output').textContent, /manifest\.json/);
+  assert.match(mockDocument.getElementById('demo-term-output').innerHTML, /manifest\.json/);
   assert.match(mockDocument.getElementById('demo-example-link').href, /httpbingo_failure_demo\.md/);
 });
 

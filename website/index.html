@@ -31,9 +31,10 @@
         <span class="brand-version">v0.6.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#quickstart" data-i18n="nav.quickstart">Quickstart</a>
         <a href="#demo" data-i18n="nav.demo">Demo</a>
         <a href="#compare" data-i18n="nav.compare">Compare</a>
-        <a href="#pillars" data-i18n="nav.pillars">Architecture</a>
+        <a href="#ci-integration" data-i18n="nav.ci">CI</a>
         <a href="#examples" data-i18n="nav.examples">Examples</a>
         <a href="https://github.com/zseyen/rupost/blob/main/doc/guides/quickstart.md" target="_blank" rel="noopener" data-i18n="nav.docs">Docs [->]</a>
         <a href="https://github.com/zseyen/rupost" target="_blank" rel="noopener">GitHub</a>
@@ -44,7 +45,7 @@
   </header>
 
   <main id="top">
-    <!-- Hero & 30s Install -->
+    <!-- Hero & Install -->
     <section class="hero">
       <div class="container">
         <div class="hero-kicker" data-i18n="hero.kicker">[LOCAL-FIRST / DOCUMENT-DRIVEN / RUST]</div>
@@ -77,12 +78,48 @@
       </div>
     </section>
 
+    <!-- 30s Quickstart & Zero Migration -->
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="quickstart.tag">[01 / 30-SECOND WORKFLOW]</span>
+          <h2 data-i18n="quickstart.title">From zero to verified contract in three commands.</h2>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 1] AD-HOC PROBE</div>
+            <h3 data-i18n="quickstart.s1.title">Send without creating files</h3>
+            <pre class="mini-code">rupost GET https://httpbingo.org/get
+rupost --debug POST https://httpbingo.org/post role=admin</pre>
+            <p data-i18n="quickstart.s1.desc">curl/HTTPie style inline requests with built-in timing waterfalls.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 2] ZERO MIGRATION</div>
+            <h3 data-i18n="quickstart.s2.title">Reuse existing .http or init</h3>
+            <pre class="mini-code">rupost init
+rupost import curl 'curl https://api.example.com' -o api.http</pre>
+            <p data-i18n="quickstart.s2.desc">Compatible with VS Code REST Client and JetBrains HTTP Client .http syntax.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 3] TRI-MODAL RUN</div>
+            <h3 data-i18n="quickstart.s3.title">Run in CI, TUI, or Web</h3>
+            <pre class="mini-code">rupost test examples/showcase/httpbingo.md
+rupost tui api.http  # or: rupost web</pre>
+            <p data-i18n="quickstart.s3.desc">Headless CLI for pipelines, Ratatui TUI &amp; Axum Web Workbench for local debugging.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- Interactive Live Demo -->
     <section id="demo" class="section">
       <div class="container">
         <div class="section-header">
-          <span class="section-tag" data-i18n="demo.tag">[01 / INTERACTIVE WORKFLOW]</span>
-          <h2 data-i18n="demo.title">One living document. Three failure-proof outcomes.</h2>
+          <span class="section-tag" data-i18n="demo.tag">[02 / VERIFIED SHOWCASE DEMO]</span>
+          <h2 data-i18n="demo.title">Real executable examples. Three failure-proof outcomes.</h2>
         </div>
 
         <div class="demo-toolbar">
@@ -118,7 +155,7 @@
     <section id="compare" class="section section-alt">
       <div class="container">
         <div class="section-header">
-          <span class="section-tag" data-i18n="compare.tag">[02 / WHY RUPOST]</span>
+          <span class="section-tag" data-i18n="compare.tag">[03 / WHY RUPOST]</span>
           <h2 data-i18n="compare.title">Built for the gap between CLI runners and GUI clients.</h2>
         </div>
 
@@ -134,13 +171,13 @@
             </thead>
             <tbody>
               <tr>
-                <td data-i18n="compare.r1.cap">Executable .md Living Docs</td>
+                <td data-i18n="compare.r1.cap">Executable .md &amp; .http Docs</td>
                 <td class="muted">[ ] .hurl only</td>
                 <td class="muted">[ ] .bru DSL</td>
                 <td class="col-rupost pass" data-i18n="compare.r1.ru">[x] Native .md + .http</td>
               </tr>
               <tr>
-                <td data-i18n="compare.r2.cap">--contract-baseline Drift Gate</td>
+                <td data-i18n="compare.r2.cap">--contract-strict Drift Gate</td>
                 <td class="muted">[ ] None</td>
                 <td class="muted">[ ] None</td>
                 <td class="col-rupost pass" data-i18n="compare.r2.ru">[x] Built-in CI Gate</td>
@@ -152,16 +189,22 @@
                 <td class="col-rupost pass" data-i18n="compare.r3.ru">[x] Redacted + SHA-256</td>
               </tr>
               <tr>
-                <td data-i18n="compare.r4.cap">Execution Surfaces</td>
+                <td data-i18n="compare.r4.cap">Cross-File DAG &amp; @mock-when</td>
+                <td class="muted">[ ] Linear only</td>
+                <td class="muted">[ ] Sequential</td>
+                <td class="col-rupost pass" data-i18n="compare.r4.ru">[x] DAG + Same-Source Mock</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r5.cap">SSE / WebSocket Assertions</td>
+                <td class="muted">[ ] None</td>
+                <td class="muted">[ ] Connect only</td>
+                <td class="col-rupost pass" data-i18n="compare.r5.ru">[x] Scripted Stream Assert</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r6.cap">Execution Surfaces</td>
                 <td>CLI</td>
                 <td>Desktop GUI + CLI</td>
                 <td class="col-rupost pass">[x] CLI / TUI / Web</td>
-              </tr>
-              <tr>
-                <td data-i18n="compare.r5.cap">Plugin Extension Model</td>
-                <td class="muted">[ ] None</td>
-                <td>JS Sandbox</td>
-                <td class="col-rupost pass" data-i18n="compare.r5.ru">[x] Stdio IPC (Any Lang)</td>
               </tr>
             </tbody>
           </table>
@@ -169,37 +212,44 @@
       </div>
     </section>
 
-    <!-- 3-Card Bento Pillars -->
-    <section id="pillars" class="section">
+    <!-- GitHub Actions CI Integration -->
+    <section id="ci-integration" class="section">
       <div class="container">
         <div class="section-header">
-          <span class="section-tag" data-i18n="pillars.tag">[03 / CORE ARCHITECTURE]</span>
-          <h2 data-i18n="pillars.title">Minimal surface. Deterministic verification.</h2>
+          <span class="section-tag" data-i18n="ci.tag">[04 / CI GATE &amp; HONEST BOUNDARIES]</span>
+          <h2 data-i18n="ci.title">Drop into GitHub Actions. Know what RuPost is — and is not.</h2>
         </div>
 
-        <div class="bento-grid">
-          <article class="bento-card">
-            <div class="bento-kicker">[W1] LIVING DOCS</div>
-            <h3 data-i18n="pillars.w1.title">Review prose and assertions in one PR</h3>
-            <p data-i18n="pillars.w1.desc">
-              Embed runnable HTTP blocks inside Markdown. Catch silent API drift with --contract-baseline before undocumented schema changes hit production.
-            </p>
+        <div class="demo-grid">
+          <article class="terminal-card">
+            <div class="terminal-bar">
+              <span class="terminal-title">.github/workflows/api-gate.yml</span>
+              <span class="terminal-badge status-pass">CI READY</span>
+            </div>
+            <pre class="terminal-body">- name: Run living API docs gate
+  run: |
+    rupost test docs/api/ \
+      --contract-baseline baseline.json \
+      --contract-strict \
+      --incident-out ./incident-bundle
+
+- name: Upload redacted incident bundle
+  if: failure()
+  uses: actions/upload-artifact@v4
+  with:
+    name: rupost-incident
+    path: ./incident-bundle</pre>
           </article>
 
-          <article class="bento-card">
-            <div class="bento-kicker">[W2] FAILURE HANDOFF</div>
-            <h3 data-i18n="pillars.w2.title">Hand off a bundle, not a screenshot</h3>
-            <p data-i18n="pillars.w2.desc">
-              When a check fails, --incident-out emits a SHA-256 verified directory with redacted snapshots and repro.http ready for rupost replay.
-            </p>
-          </article>
-
-          <article class="bento-card">
-            <div class="bento-kicker">[W3] TRI-MODAL ENGINE</div>
-            <h3 data-i18n="pillars.w3.title">CLI in CI. TUI &amp; Web locally.</h3>
-            <p data-i18n="pillars.w3.desc">
-              Run headless in GitHub Actions, inspect timing waterfalls in the Ratatui TUI, or browse interactive docs in the embedded Axum Web Workbench.
-            </p>
+          <article id="non-goals" class="bento-card non-goals-card">
+            <div class="bento-kicker" data-i18n="nongoals.kicker">[HONEST BOUNDARIES / NON-GOALS]</div>
+            <h3 data-i18n="nongoals.title">What RuPost explicitly does NOT do</h3>
+            <ul class="boundary-list">
+              <li data-i18n="nongoals.b1">[NO] Not a Postman-style GUI platform — docs and failure artifacts live in Git.</li>
+              <li data-i18n="nongoals.b2">[NO] No GraphQL, gRPC, or HTTP/3 — focused strictly on HTTP/REST, SSE, and WebSocket verification.</li>
+              <li data-i18n="nongoals.b3">[NO] Not a load/stress generator — deterministic correctness and contract drift come first.</li>
+              <li data-i18n="nongoals.b4">[NO] Zero AI runtime dependency in test execution — AI assists only offline authoring and triage.</li>
+            </ul>
           </article>
         </div>
       </div>
@@ -210,7 +260,7 @@
       <div class="container">
         <div class="section-header section-header-row">
           <div>
-            <span class="section-tag" data-i18n="examples.tag">[04 / REAL EXAMPLES]</span>
+            <span class="section-tag" data-i18n="examples.tag">[05 / REAL EXAMPLES]</span>
             <h2 data-i18n="examples.title">Explore runnable suites in the repository.</h2>
           </div>
           <a class="btn" href="https://github.com/zseyen/rupost/tree/main/examples" target="_blank" rel="noopener" data-i18n="examples.browseAll">Browse All Examples [->]</a>
@@ -220,7 +270,7 @@
           <a class="example-card" href="https://github.com/zseyen/rupost/blob/main/examples/showcase/httpbingo.md" target="_blank" rel="noopener">
             <div class="example-path">examples/showcase/httpbingo.md</div>
             <h3 data-i18n="examples.c1.title">Dogfood Living Doc Showcase</h3>
-            <p data-i18n="examples.c1.desc">Real public API regression suite with JSONPath assertions, header checks, and variable capture chains.</p>
+            <p data-i18n="examples.c1.desc">Real public API regression suite with JSONPath assertions, header checks, and @capture chains.</p>
           </a>
 
           <a class="example-card" href="https://github.com/zseyen/rupost/blob/main/examples/showcase/httpbingo_failure_demo.md" target="_blank" rel="noopener">

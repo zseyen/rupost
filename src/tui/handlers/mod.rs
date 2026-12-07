@@ -298,4 +298,50 @@ mod tests {
         ));
         assert_eq!(state.quick_input_title, "New HTTP Test File or URL:");
     }
+
+    #[tokio::test]
+    async fn test_zoom_wrap_and_esc_priority_transitions() {
+        let mut state = AppState::new();
+        state.active_panel = Panel::Editor;
+        let (tx, _rx) = mpsc::channel(1);
+        assert!(!state.zoomed);
+        assert!(state.wrap_lines);
+
+        // z 切换放大
+        handle_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+            &tx,
+        )
+        .await;
+        assert!(state.zoomed);
+
+        // Esc 优先退出 Zoom，焦点留在 Editor 不跳回 Files
+        handle_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            &tx,
+        )
+        .await;
+        assert!(!state.zoomed);
+        assert_eq!(state.active_panel, Panel::Editor);
+
+        // 再次 Esc 才回到 Files
+        handle_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            &tx,
+        )
+        .await;
+        assert_eq!(state.active_panel, Panel::Files);
+
+        // w 切换软换行
+        handle_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE),
+            &tx,
+        )
+        .await;
+        assert!(!state.wrap_lines);
+    }
 }

@@ -91,6 +91,11 @@ pub fn render(frame: &mut Frame, area: Rect, state: &mut AppState) {
             " Response Viewer ".to_string()
         }
     };
+    let title = if state.zoomed {
+        format!("{title}[ZOOM] ")
+    } else {
+        title
+    };
 
     let block = Block::default()
         .title(title)

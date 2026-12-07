@@ -348,3 +348,27 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 ***事故（2026-12-07 N10 实验搭建）**：为搭 SIGTERM 实验连猜 mock 配置 JSON 三次失败（`routes` 扁平 → `body` 字段名 → `response_body` + `headers` 必填），每次失败都是一次后台服务启动成本；`grep "pub struct MockVariant"` 30 秒即可锁定 `variants[].response_body` + `headers` 必填。同日 jj 环境三连坑（非交互 nano 失败 / `branch`→`bookmark` 改名 / log 时间序误当拓扑序）已沉淀 [jj-workflow skill](../../.agent/skills/jj-workflow/SKILL.md)。*
 
 - **规则**：写任何配置/JSON/DSL 样例前，先读领域 struct 定义（`#[derive(Deserialize)]` 的字段、必填项与 `#[serde(default)]`）或其权威文档；调用外部工具子命令前先 `--help` 确认存在性与参数形态，禁止凭记忆书写。
+
+## 16. Code Review、KISS 与组件化准入清单（2026-12-07 全库审计提炼）
+
+> 来源：2026-12-07 全库 Code Review 交接审计（[执行手册](../plans/2026-12-07-flash-handoff-code-review-audit-and-rules.md)）。本节是**审查入口索引**：五维必查项锚定既有章节正文，不复制条款；KISS 与组件化两条为本节新增的量化红线。
+
+### 16.1 五维必查索引（审查按此逐维过，细节看锚定章节）
+
+- **安全与出口完整性**：新输入三分级（§13.2）、跨进程凭据三选一（§13.3）、TOCTOU 绑定（§13.4）、资源默认有界（§13.5）、脱敏/截断变更先枚举全部出口面含非报告类工件（§15.1）。
+- **DRY 与 SSOT**：HTTP 方法（`Method`）、URL Scheme（`http::url`）、路径归一化（`normalize_posix_path`）、实时文档后缀（`is_live_doc`）、字符安全截断（`truncate_chars`/`truncate_utf8_bytes`）、敏感头提取统一走权威点（§9–§11）。
+- **TDD 与反假守护**：Red-Green-Refactor 三步闭环（§12.1）；长驻 `await` 必包 `tokio::time::timeout`（§3.3）；每条守护测试必须能回答「删/反哪一行生产代码会红」（§3.4）。
+- **编码与错误契约**：禁裸切片 `&s[..N]`（§10.1）、禁 `to_str()` 静默丢值（§4.1）、禁新增 `RupostError::Other`（§14.4）、CLI 严守 `0/1/2` 三值退出码（§14.3）、顶部统一 `use`（Clean Imports，[rust-dev.md](../../.agent/rules/rust-dev.md) 第 7 条）。
+
+### 16.2 KISS 量化准则 ⚓
+***事故（2026-12-07 审计实测）**：`src/cli/dispatch.rs` 全文 585 行、零单测，单个 `dispatch` 函数横跨 L27–L585（559 行），把十余个子命令的参数转换、阻塞日志包装与退出码映射塞进同一函数体——违反 AGENTS.md §6「薄路由」规范且无法单测。*
+
+- **规则**：单个业务函数建议 `<= 80` 行（纯声明式映射表、内嵌静态模板除外）；控制流嵌套 `<= 3` 层，超出优先 Early Return / `?` / 子函数提炼。
+- **规则**：函数参数 `> 5` 个时收敛为语义结构体；禁止为单一调用点预设泛型或冗余 Trait（YAGNI）。
+
+### 16.3 组件化拆分红线：生产行数棘轮 ⚓
+***事故（2026-12-07 审计实测）**：`src/variable/config.rs` 总长 1186 行，其中 679 行是文件尾 `#[cfg(test)]` 单测，生产代码仅 507 行——按总行数度量会误伤高覆盖模块；而 `plugin/registry.rs` 生产代码 904 行才是真超限。两类文件必须区分口径。*
+
+- **规则**：文件体积度量只统计**首个行首 `#[cfg(test)]` 之前的生产代码行数（`prod_lines`）**；单文件 `prod_lines > 650` 进入存量棘轮名单（`architecture_fitness_test::production_file_lines_ratchet`，只许降不许升），禁止新增超限文件。
+- **规则**：存量超限文件触碰重构时按「领域模型 / 纯策略计算 / I/O 适配」正交拆分（切分方案登记于审计手册 Card C2）。
+- **规则**：CLI `dispatch` 与 TUI `handlers` 只做路由与委托（`<= 100` 行），禁止内嵌协议拼装、文件读写或渲染细节（对齐 AGENTS.md §6/§8）。

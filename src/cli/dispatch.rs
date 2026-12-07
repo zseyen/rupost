@@ -64,7 +64,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 let report =
                     rupost::preflight::run_preflight(&rupost::preflight::PreflightOptions {
                         env: args.env.clone(),
-                        site_file: None,
+                        site_file: args.site_file.clone(),
                         var_specs: args.var.clone(),
                         env_file: args.env_file.clone(),
                         format: "terminal".to_string(),
@@ -92,6 +92,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 env,
                 var,
                 env_file,
+                site_file,
                 verbose,
                 no_cookies,
                 cookie_file,
@@ -172,6 +173,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 env,
                 var,
                 env_file,
+                site_file,
                 verbose,
                 no_cookies,
                 cookie_file,

@@ -673,3 +673,54 @@ async fn seed_to_seed_capture_chain_is_legal() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// `rupost t --site-file` 注入现场变量，优先级低于 CLI `--var`；缺失文件报错 exit 2
+#[tokio::test]
+async fn test_command_accepts_site_file_and_rejects_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_string_contains("SN-99999999"))
+        .and(wiremock::matchers::body_string_contains("10.0.0.99"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    write(
+        &dir.path().join("deploy.http"),
+        "@name:site-seed\n# @seed site\nPOST {{base}}/hw\nContent-Type: application/json\n\n{\"sn\":\"{{device_sn}}\",\"ip\":\"{{nic_ip}}\"}\n",
+    );
+    write(
+        &dir.path().join("site.env"),
+        "device_sn=SN-11111111\nnic_ip=10.0.0.99\n",
+    );
+
+    let out = bin()
+        .current_dir(dir.path())
+        .args([
+            "t",
+            "deploy.http",
+            "--site-file",
+            "site.env",
+            "--var",
+            "device_sn=SN-99999999",
+            "--var",
+            &format!("base={}", server.uri()),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "t --site-file 应生效且被 CLI --var 覆盖: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let missing = bin()
+        .current_dir(dir.path())
+        .args(["t", "deploy.http", "--site-file", "missing.env"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2), "缺失 --site-file 应 exit 2");
+}

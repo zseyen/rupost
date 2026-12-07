@@ -48,6 +48,10 @@ pub struct TestArgs {
     #[arg(long, value_name = "FILE")]
     pub env_file: Option<String>,
 
+    /// 现场/硬件变量文件（如 site-hw.env；覆盖环境配置，低于 CLI --var）
+    #[arg(long, value_name = "FILE")]
+    pub site_file: Option<String>,
+
     /// Show detailed request/response information
     #[arg(short, long)]
     pub verbose: bool,

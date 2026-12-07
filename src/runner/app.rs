@@ -31,6 +31,8 @@ pub struct TestSuiteOptions {
     pub env: Option<String>,
     pub var: Vec<String>,
     pub env_file: Option<String>,
+    /// 现场/硬件变量文件（覆盖环境配置与 .env，低于 CLI --var）
+    pub site_file: Option<String>,
     pub verbose: bool,
     pub no_cookies: bool,
     pub cookie_file: Option<String>,
@@ -106,6 +108,7 @@ impl Default for TestSuiteOptions {
             env: None,
             var: Vec::new(),
             env_file: None,
+            site_file: None,
             verbose: false,
             // 与 CLI 默认语义一致：默认启用 cookie 会话
             no_cookies: false,
@@ -258,7 +261,7 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
     };
 
     // 4 & 5. 加载配置上下文与构建 TestExecutor（含环境变量、Cookie 策略与插件装配）
-    let mut var_context = load_suite_context(options);
+    let mut var_context = load_suite_context(options)?;
     let executor = build_suite_executor(options)?;
     let batch_executor = BatchExecutor::new(executor);
 

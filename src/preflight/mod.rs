@@ -54,7 +54,7 @@ pub struct PreflightFileToml {
 
 /// 探活目标二选一：`url`（HTTP，2xx 即绿，rustls 握手同时充当证书有效性门）
 /// 或 `host`+`port`（TCP connect_timeout）
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct PreflightEndpointToml {
     pub name: String,
     #[serde(default)]
@@ -210,6 +210,29 @@ fn check_file(item_path: &str, expected: &str) -> PreflightItem {
             &actual[..16.min(actual.len())]
         ))
     }
+}
+
+/// 渲染探活目标中的模板变量（`{{base_url}}` 等），若仍含未解析占位符则直接报错阻断
+fn render_endpoint_with_context(
+    ep: &PreflightEndpointToml,
+    ctx: &VariableContext,
+) -> Result<PreflightEndpointToml, String> {
+    let mut out = ep.clone();
+    if let Some(raw_url) = &ep.url {
+        let rendered = crate::variable::VariableResolver::substitute(raw_url, ctx);
+        if rendered.contains("{{") && rendered.contains("}}") {
+            return Err(format!("探活 URL 含未解析变量: {rendered}"));
+        }
+        out.url = Some(rendered);
+    }
+    if let Some(raw_host) = &ep.host {
+        let rendered = crate::variable::VariableResolver::substitute(raw_host, ctx);
+        if rendered.contains("{{") && rendered.contains("}}") {
+            return Err(format!("探活主机名含未解析变量: {rendered}"));
+        }
+        out.host = Some(rendered);
+    }
+    Ok(out)
 }
 
 /// 探活执行：url → HTTP GET（2xx 绿；TLS 失败/过期由 rustls 握手门统一判红）；
@@ -376,9 +399,12 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
         items.push(check_file(&f.path, &f.sha256));
     }
 
-    // 4. 探活（HTTP / TCP；一次性全跑）
+    // 4. 探活（HTTP / TCP；先渲染 {{var}} 再探活，一次性全跑）
     for ep in &section.endpoints {
-        let (ok, detail) = probe_endpoint(ep);
+        let (ok, detail) = match render_endpoint_with_context(ep, &ctx) {
+            Ok(rendered) => probe_endpoint(&rendered),
+            Err(err) => (false, err),
+        };
         items.push(PreflightItem {
             kind: "endpoint",
             name: ep.name.clone(),
@@ -585,5 +611,28 @@ a = "^2$"
         .unwrap_err();
         assert!(matches!(err, RupostError::ParseError(_)), "{err}");
         assert!(err.to_string().contains("terminal|json"));
+    }
+
+    /// 探活 URL 模板变量渲染：已提供变量正常展开；缺失变量显式阻断
+    #[test]
+    fn endpoint_url_renders_context_variables() {
+        let mut ctx = VariableContext::new();
+        ctx.insert("base_url", "http://127.0.0.1:18080");
+        let ep = PreflightEndpointToml {
+            name: "target-health".into(),
+            url: Some("{{base_url}}/healthz".into()),
+            host: None,
+            port: None,
+            timeout_ms: Some(3000),
+        };
+        let rendered = render_endpoint_with_context(&ep, &ctx).unwrap();
+        assert_eq!(
+            rendered.url.as_deref(),
+            Some("http://127.0.0.1:18080/healthz")
+        );
+
+        let empty_ctx = VariableContext::new();
+        let err = render_endpoint_with_context(&ep, &empty_ctx).unwrap_err();
+        assert!(err.contains("未解析变量"), "{err}");
     }
 }

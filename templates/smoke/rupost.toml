@@ -1,0 +1,10 @@
+# RuPost 最小冒烟与部署后门禁配置 (Smoke Gate Configuration)
+# 生成命令: rupost init smoke
+# 运行示例: rupost test smoke_template.http --strict-vars
+default_env = "local"
+
+[environments.local]
+base_url = "http://127.0.0.1:8080"
+
+[environments.prod]
+base_url = "https://api.example.com"

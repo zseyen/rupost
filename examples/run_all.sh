@@ -6,7 +6,7 @@
 set -e
 
 # 注册全局清理 Trap，确保脚本因 error 意外退出或被中断时后台 Mock 进程一定能被清理
-trap 'echo -e "\n${YELLOW}[*] 正在释放后台仿真 Mock 服务进程...${NC}"; kill $LLM_MOCK_PID $SSE_MOCK_PID $PLUGIN_MOCK_PID $INCIDENT_MOCK_PID 2>/dev/null || true' EXIT
+trap 'echo -e "\n${YELLOW}[*] 正在释放后台仿真 Mock 服务进程...${NC}"; kill $LLM_MOCK_PID $SSE_MOCK_PID $PLUGIN_MOCK_PID $INCIDENT_MOCK_PID $POST_DEPLOY_MOCK_PID 2>/dev/null || true' EXIT
 
 # 定义终端色彩
 GREEN='\033[0;32m'
@@ -21,6 +21,7 @@ NC='\033[0m' # 无颜色
 EXAMPLE_PORT_BASE="${RUPOST_EXAMPLE_PORT_BASE:-8080}"
 LLM_PORT=$((EXAMPLE_PORT_BASE))
 PLUGIN_PORT=$((EXAMPLE_PORT_BASE + 10))
+POST_DEPLOY_PORT=$((EXAMPLE_PORT_BASE + 20))
 
 echo -e "${BLUE}======================================================================${NC}"
 echo -e "${BLUE}                    RuPost 一键执行全部内置示例                      ${NC}"
@@ -213,6 +214,19 @@ fi
 kill $INCIDENT_MOCK_PID || true
 INCIDENT_MOCK_PID=""
 rm -rf "$INCIDENT_WS"
+
+# 5.7 部署后门禁冷启动套装闭环（Wave 2 C2-CS-4，本地 loopback Mock --no-cors）
+echo -e "\n${BLUE}>>> 第五阶段(续)：部署后门禁冷启动套装（post_deploy_gate）${NC}"
+$RUPOST_BIN mock examples/post_deploy_gate/mock.json --port "$POST_DEPLOY_PORT" --no-cors > /tmp/post_deploy_mock_run.log 2>&1 &
+POST_DEPLOY_MOCK_PID=$!
+wait_port_ready "$POST_DEPLOY_PORT" /tmp/post_deploy_mock_run.log "$POST_DEPLOY_MOCK_PID"
+
+run_case "部署后门禁 [assured] 三探针成对矩阵 (post_deploy_gate)" "test examples/post_deploy_gate/probes_assured.http --env local --var base_url=http://127.0.0.1:${POST_DEPLOY_PORT} --strict-vars --no-history"
+run_case "部署后门禁 [advisory] 观察探针 (post_deploy_gate)" "test examples/post_deploy_gate/probes_advisory.http --env local --var base_url=http://127.0.0.1:${POST_DEPLOY_PORT} --strict-vars --no-history"
+
+kill $POST_DEPLOY_MOCK_PID 2>/dev/null || true
+wait $POST_DEPLOY_MOCK_PID 2>/dev/null || true
+POST_DEPLOY_MOCK_PID=""
 
 # 6. 打印最终执行结果
 echo -e "\n${BLUE}======================================================================${NC}"

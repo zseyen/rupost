@@ -1,0 +1,63 @@
+[
+  {
+    "method": "GET",
+    "path": "/health",
+    "variants": [
+      {
+        "condition": null,
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "response_body": "{\"status\":\"ok\",\"service\":\"checkout-api\"}"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/me",
+    "variants": [
+      {
+        "condition": {
+          "source": "Header",
+          "key": "Authorization",
+          "operator": "Equals",
+          "expected_value": "Bearer demo-gate-token"
+        },
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "response_body": "{\"id\":\"svc_probe_01\",\"role\":\"readonly_probe\"}"
+      },
+      {
+        "condition": null,
+        "status": 401,
+        "headers": { "Content-Type": "application/json" },
+        "response_body": "{\"error\":\"unauthorized\"}"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/cors-probe",
+    "variants": [
+      {
+        "condition": {
+          "source": "Header",
+          "key": "Origin",
+          "operator": "Equals",
+          "expected_value": "https://app.example.com"
+        },
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "https://app.example.com"
+        },
+        "response_body": "{\"cors\":\"allowed\"}"
+      },
+      {
+        "condition": null,
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "response_body": "{\"cors\":\"isolated\"}"
+      }
+    ]
+  }
+]

@@ -14,7 +14,19 @@ RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时
 1. **活文档验收**：`.md` 文档在 PR 里同时被审"文案与断言"；`--contract-baseline` 契约漂移门禁拦截"改了实现没改文档"。
 2. **失败可移交**：`--incident-out` 一键产出复现包（manifest + 脱敏快照 + 失败报告，digest 验真），`rupost replay` 原样重放，`ai triage` 聚类归因。
 
-> 初次使用？推荐先阅读 **[5 分钟新手快速上手指南](doc/guides/quickstart.md)**。
+> 初次使用？推荐先阅读 **[5 分钟新手快速上手指南](doc/guides/quickstart.md)** · **[部署后门禁冷启动指南](doc/guides/post_deploy_gate.md)**。
+
+### 30 秒首屏冷启动（`init smoke` + `!contains` 门禁）
+
+```bash
+# 1. 一键生成最小冒烟门禁模板（smoke_template.http + rupost.toml，绝不覆盖已有文件）
+rupost init smoke
+
+# 2. 用 == / !contains / !exists 跑通部署后门禁（--strict-vars 拒绝未解析变量外发）
+rupost t smoke_template.http --var base_url=https://api.example.com --strict-vars --no-history
+```
+
+生成骨架即内置三条正交基线：`status == 200`（契约）、`body.error !contains "fatal"`（缺失空满足 `absent -> pass`）、`headers.x-debug-token !exists`（调试头禁令）。需要**三探针成对矩阵 + 连续 2 次失败迟滞 + CI 工作流模板**，见 [examples/post_deploy_gate/](examples/post_deploy_gate/) 与 [部署后门禁指南](doc/guides/post_deploy_gate.md)。
 
 ---
 
@@ -64,8 +76,9 @@ rupost --debug GET https://httpbin.org/get
 ### 3. 创建或导入你的第一个测试文件
 
 ```bash
-# 方式 A：生成初始化模板（不会覆盖已有文件）
+# 方式 A：生成初始化模板（config 为 rupost.toml，smoke 为 .http + rupost.toml 门禁套装，均不覆盖已有文件）
 rupost init
+rupost init smoke
 
 # 方式 B：直接把现有 curl 命令转换为可执行 .http 文件
 rupost import curl 'curl -X POST https://api.example.com/login -d "{\"user\":\"alice\"}"' -o login.http
@@ -233,7 +246,7 @@ api_key_env = "OPENAI_API_KEY"
 
 | 主题 | 文档 |
 | :--- | :--- |
-| **新手入门** | [5 分钟快速上手指南](doc/guides/quickstart.md) · [用户手册](doc/guides/user_guide.md) |
+| **新手入门** | [5 分钟快速上手指南](doc/guides/quickstart.md) · [部署后门禁冷启动指南](doc/guides/post_deploy_gate.md) · [用户手册](doc/guides/user_guide.md) |
 | **环境与批量** | [变量与环境管理](doc/guides/variables_and_environments.md) · [批量与并发测试](doc/guides/batch_testing.md) |
 | **调试与 Mock** | [全链路调试指南](doc/guides/debug_guide.md) · [网络诊断工具](doc/guides/network_diagnostics.md) · [本地 Mock 服务器](doc/guides/mock_server.md) |
 | **流式协议** | [WebSocket 调试指南](doc/guides/websocket_testing.md) · [SSE 与大模型流式测试](doc/guides/sse_testing.md) · [LLM 模板](doc/guides/llm_templates.md) |

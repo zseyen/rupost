@@ -1,0 +1,15 @@
+# RuPost 最小冒烟 / 部署后门禁模板 (Smoke Gate Template)
+#
+# 快速运行:
+#   rupost test smoke_template.http --strict-vars
+#   rupost test smoke_template.http -e prod --var base_url=https://api.example.com --strict-vars
+
+### 1. 健康检查与安全基线探针 (Health & Baseline Probe)
+# @name health-smoke
+GET {{base_url}}/health
+Accept: application/json
+
+@assert status == 200
+@assert body.status == "ok"
+@assert body.error !contains "fatal"
+@assert headers.x-debug-token !exists

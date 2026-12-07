@@ -19,6 +19,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **多通道分发最后一公里（Wave 2 C2-CS-3）**：
   - **Linux ARM64 静态构建与多架构 Docker 镜像**：`.github/workflows/release.yml` 新增 `aarch64-unknown-linux-musl` 交叉编译产物（`taiki-e/setup-cross-toolchain-action@v1`）与 `packages: write` 权限；新增 `publish-docker` job 复用双架构 `musl` 产物基于 `alpine:3.20`（安装 `ca-certificates` 系统根证书，保障 `reqwest` HTTPS 链路）构建并推送 `ghcr.io/zseyen/rupost`（`:<version>` 与非预发布 `:latest`）。
   - **`cargo-binstall` Windows 产物适配**：`Cargo.toml` 在 `[package.metadata.binstall]` 基础上增补 `x86_64-pc-windows-msvc` `.zip` 覆盖项。
+- **冷启动模板、脚手架与 CI 部署后门禁套装（Wave 2 C2-CS-4）**：
+  - **`rupost init smoke` 最小门禁模板**：`src/template/` 新增 `SmokeTemplate`（`templates/smoke/`），一键生成包含 `==` / `!contains` / `!exists` 断言的最小 `.http`（及 `.md` 扩展名支持）与合法 `rupost.toml`，全目标共享覆盖保护（冲突时拒绝生成且不留半截文件）。
+  - **部署后门禁冷启动套装**：新增 [`examples/post_deploy_gate/`](examples/post_deploy_gate/) 与 [`doc/guides/post_deploy_gate.md`](doc/guides/post_deploy_gate.md)，提供三探针成对矩阵（健康+无泄漏 / 鉴权 Fail-Closed / CORS 隔离）、`--strict-vars` 变量防线、连续 2 次失败迟滞（区分 exit 1 与 exit 2）、`advisory`/`assured` 分级标注，以及公开仓库 `upload-artifact` 脱敏警示（`retention-days: 14`）；接入 `examples/run_all.sh` 本地闭环验证。
+  - **README 首屏刷新**：补充 `rupost init smoke` + `!contains` 门禁 30 秒首屏上手路径。
 
 ### Changed
 

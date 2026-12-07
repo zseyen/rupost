@@ -1,0 +1,51 @@
+# 部署后门禁 · 核心硬门禁套件 [gate: assured]
+# 定位：三探针成对矩阵（健康+无泄漏 / 鉴权 Fail-Closed / CORS 隔离），
+# 配合 `--strict-vars --no-history` 运行；连续 2 次 exit 1 触发门禁阻断。
+
+### 探针 1（成对）：健康基线与错误/调试字段缺席验证 [assured]
+# @name health-baseline-pair
+GET {{base_url}}/health
+Accept: application/json
+
+@assert status == 200
+@assert body.status == "ok"
+@assert body.error !contains "fatal"
+@assert body.stack !exists
+@assert headers.x-debug-token !exists
+
+### 探针 2A（成对·负向）：匿名访问必须 Fail-Closed 拒绝（防鉴权中间件回滚裸奔） [assured]
+# @name auth-fail-closed-unauth
+GET {{base_url}}/api/v1/me
+Accept: application/json
+
+@assert status == 401
+@assert body.id !exists
+@assert body.token !exists
+@assert body.error !contains "panic"
+
+### 探针 2B（成对·正向）：合法只读探针凭据必须正常放行 [assured]
+# @name auth-fail-closed-authed
+GET {{base_url}}/api/v1/me
+Authorization: Bearer {{probe_token}}
+Accept: application/json
+
+@assert status == 200
+@assert body.id exists
+@assert body.error !contains "unauthorized"
+
+### 探针 3A（成对·正向）：受信任 Origin 允许精确回显 [assured]
+# @name cors-allowed-origin
+GET {{base_url}}/api/v1/cors-probe
+Origin: {{allowed_origin}}
+
+@assert status == 200
+@assert headers.access-control-allow-origin == "{{allowed_origin}}"
+
+### 探针 3B（成对·负向）：未受信任 Origin 禁止通配符或回显（absent -> pass） [assured]
+# @name cors-untrusted-origin-blocked
+GET {{base_url}}/api/v1/cors-probe
+Origin: https://evil.example.com
+
+@assert status == 200
+@assert headers.access-control-allow-origin !contains "*"
+@assert headers.access-control-allow-origin !contains "evil.example.com"

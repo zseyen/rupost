@@ -1,0 +1,138 @@
+# RuPost 部署后门禁工作流模板（Post-Deploy Gate Cold-Start）
+# 用法：复制到你的仓库 `.github/workflows/post-deploy-gate.yml`，并在 GitHub Secrets 配置 PROBE_TOKEN / PROD_BASE_URL。
+#
+# 安全警示（公开仓库必读）：
+# - 若仓库为 **Public**，`upload-artifact@v4` 上传的工件可被任意登录 GitHub 用户下载！
+# - 虽 RuPost 强制开启 `masking: "secrets"` 并掩码显式凭据（--mask-secret-value），
+#   但 snapshot.json / report.json 仍可能包含业务响应体结构或内网路由线索。
+# - 公开仓库请务必：① 保留 `retention-days: 14`（缩短暴露窗口）；② 传入 `--mask-secret-value`；
+#   ③ 若响应含敏感业务载荷，仅上传 `report.json` 或切至私有仓库 / 受控存储。
+
+name: Post-Deploy Gate
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *" # 每 30 分钟外部巡检一次（按需调整）
+
+jobs:
+  # ============================================================================
+  # [assured] 硬门禁：三探针成对矩阵 + 连续 2 次失败迟滞（exit 2 立即失败，不重试）
+  # ============================================================================
+  gate-assured:
+    name: Post-Deploy Gate (assured)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install RuPost
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh
+          sh /tmp/rupost-install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run Assured Paired Probes (2-Failure Hysteresis + --strict-vars)
+        env:
+          PROBE_TOKEN: ${{ secrets.PROBE_TOKEN }}
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+        run: |
+          set +e
+          GATE_ARGS=(
+            test examples/post_deploy_gate/probes_assured.http
+            --env prod
+            --strict-vars
+            --no-history
+            --report json
+          )
+          # 仅在变量非空时注入 --var，缺失时交由 --strict-vars 在发送前拦截（0 外发）
+          [ -n "${PROD_BASE_URL:-}" ] && GATE_ARGS+=(--var "base_url=${PROD_BASE_URL}")
+          [ -n "${PROBE_TOKEN:-}" ] && GATE_ARGS+=(--var "probe_token=${PROBE_TOKEN}")
+
+          # 第 1 次探测
+          rupost "${GATE_ARGS[@]}" > gate-attempt-1.json
+          RC1=$?
+          if [ "$RC1" -eq 0 ]; then
+            echo "[assured] 第 1 次探测全绿，门禁通过。"
+            exit 0
+          elif [ "$RC1" -eq 2 ]; then
+            echo "::error::[assured] 用法/AST 语法或工件错误（exit 2），立即中止且不重试。"
+            exit 2
+          fi
+
+          # 若首轮因 --strict-vars 拦截（未解析变量），同样立即中止，不作无意义重试
+          if grep -q "变量未解析（--strict-vars" gate-attempt-1.json 2>/dev/null; then
+            echo "::error::[assured] --strict-vars 拦截到未解析变量（0 外发），立即中止。"
+            exit 1
+          fi
+
+          # 连续 2 次失败迟滞：断言失败（exit 1）时短暂退避后复测确认
+          echo "::warning::[assured] 第 1 次探测失败（exit 1），15 秒后执行第 2 次确认探测..."
+          sleep 15
+
+          rupost "${GATE_ARGS[@]}" \
+            --incident-out ./gate-incident \
+            --mask-secret-value "${PROBE_TOKEN}" \
+            > gate-attempt-2.json
+          RC2=$?
+          if [ "$RC2" -eq 0 ]; then
+            echo "::notice::[assured] 第 2 次确认探测恢复通过（判定为瞬态抖动，未触发阻断）。"
+            exit 0
+          fi
+
+          echo "::error::[assured] 连续 2 次探测失败（exit $RC2），门禁阻断！请检查 ./gate-incident 复现包。"
+          exit "$RC2"
+
+      - name: Upload Redacted Incident Bundle (Public-Repo Warning!)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-deploy-gate-assured-incident-${{ github.run_id }}
+          # ⚠️ 公开仓库请确认 snapshot.json/report.json 不含敏感业务数据；
+          # 强脱敏仅兜底凭据与 PII，缩短 retention-days 至 14 天降低暴露面。
+          path: |
+            gate-attempt-*.json
+            gate-incident/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ============================================================================
+  # [advisory] 观察门禁：延迟/实验性契约，失败仅告警与归档复现包，不阻断发布
+  # ============================================================================
+  gate-advisory:
+    name: Post-Deploy Gate (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install RuPost
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh
+          sh /tmp/rupost-install.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run Advisory Probes (--strict-vars)
+        env:
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL }}
+        run: |
+          rupost test examples/post_deploy_gate/probes_advisory.http \
+            --env prod \
+            --var "base_url=${PROD_BASE_URL}" \
+            --strict-vars \
+            --no-history \
+            --incident-out ./advisory-incident \
+            --report json > advisory-report.json
+
+      - name: Upload Advisory Diagnostics (retention-days 14)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-deploy-gate-advisory-${{ github.run_id }}
+          path: |
+            advisory-report.json
+            advisory-incident/
+          retention-days: 14
+          if-no-files-found: ignore

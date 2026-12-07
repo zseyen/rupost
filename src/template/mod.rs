@@ -4,12 +4,15 @@ use crate::{Result, RupostError};
 use colored::Colorize;
 use std::fs;
 use std::path::Path;
-use strategy::{ConfigTemplate, LlmTemplate, SpecTemplate, SseTemplate, TemplateStrategy};
+use strategy::{
+    ConfigTemplate, LlmTemplate, SmokeTemplate, SpecTemplate, SseTemplate, TemplateStrategy,
+};
 
 /// 获取所有可用的模板策略列表
 pub fn get_templates() -> Vec<Box<dyn TemplateStrategy>> {
     vec![
         Box::new(ConfigTemplate),
+        Box::new(SmokeTemplate),
         Box::new(SseTemplate),
         Box::new(LlmTemplate),
         Box::new(SpecTemplate),
@@ -54,40 +57,24 @@ pub fn run_template(r#type: &str, output: Option<&str>, force: bool, list: bool)
 
     let http_path = Path::new(&resolved_output);
     let parent_dir = http_path.parent().unwrap_or_else(|| Path::new(""));
-    let env_path = parent_dir.join(".env.example");
+    let mut companions = Vec::new();
+    if let Some(env_content) = strategy.env_content() {
+        let env_path = parent_dir.join(".env.example");
+        if env_path != http_path {
+            companions.push((env_path, env_content));
+        }
+    }
+    if let Some(config_content) = strategy.config_content() {
+        let config_path = parent_dir.join("rupost.toml");
+        if config_path != http_path {
+            companions.push((config_path, config_content));
+        }
+    }
 
-    // 4. 安全覆盖预检
-    let http_exists = http_path.exists();
-    let env_exists = strategy.env_content().is_some() && env_path.exists();
-
-    if force {
-        if http_exists {
-            println!(
-                "{} Warning: File already exists: {}. Overwriting due to --force.",
-                "[!]".bold().yellow(),
-                resolved_output
-            );
-        }
-        if env_exists {
-            println!(
-                "{} Warning: File already exists: {}. Overwriting due to --force.",
-                "[!]".bold().yellow(),
-                env_path.display()
-            );
-        }
-    } else {
-        if http_exists {
-            return Err(RupostError::Other(format!(
-                "File already exists: {}. Use --force to overwrite.",
-                resolved_output
-            )));
-        }
-        if env_exists {
-            return Err(RupostError::Other(format!(
-                "File already exists: {}. Use --force to overwrite.",
-                env_path.display()
-            )));
-        }
+    // 4. 安全覆盖预检（全目标一致检查：任一冲突且未传 --force 则整体拒绝，不留半截文件）
+    check_overwrite(http_path, &resolved_output, force)?;
+    for (path, _) in &companions {
+        check_overwrite(path, &path.display().to_string(), force)?;
     }
 
     // 5. 自动创建父级目录（如果存在父目录且尚未创建）
@@ -113,10 +100,105 @@ pub fn run_template(r#type: &str, output: Option<&str>, force: bool, list: bool)
         resolved_output
     );
 
-    if let Some(env_content) = strategy.env_content() {
-        fs::write(&env_path, env_content)?;
-        println!("Generated accompanying config file: {}", env_path.display());
+    for (path, content) in companions {
+        fs::write(&path, content)?;
+        println!("Generated accompanying config file: {}", path.display());
     }
 
     Ok(())
+}
+
+fn check_overwrite(path: &Path, display_path: &str, force: bool) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    if force {
+        println!(
+            "{} Warning: File already exists: {}. Overwriting due to --force.",
+            "[!]".bold().yellow(),
+            display_path
+        );
+        return Ok(());
+    }
+    Err(RupostError::Other(format!(
+        "File already exists: {}. Use --force to overwrite.",
+        display_path
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn test_template_smoke_registered_in_list() {
+        let templates = get_templates();
+        assert!(
+            templates.iter().any(|t| t.name() == "smoke"),
+            "smoke template must be registered in get_templates()"
+        );
+    }
+
+    #[test]
+    fn test_template_smoke_generates_http_and_valid_toml() {
+        let dir = TempDir::new().unwrap();
+        let http_path = dir.path().join("smoke_probe.http");
+        let toml_path = dir.path().join("rupost.toml");
+
+        run_template("smoke", Some(http_path.to_str().unwrap()), false, false)
+            .expect("smoke template generation should succeed");
+
+        assert!(http_path.exists(), "smoke .http must be created");
+        assert!(
+            toml_path.exists(),
+            "accompanying rupost.toml must be created"
+        );
+
+        let http_content = fs::read_to_string(&http_path).unwrap();
+        assert!(http_content.contains("=="), "must include == assertion");
+        assert!(
+            http_content.contains("!contains"),
+            "must include !contains assertion"
+        );
+        assert!(
+            http_content.contains("!exists"),
+            "must include !exists assertion"
+        );
+
+        let toml_content = fs::read_to_string(&toml_path).unwrap();
+        let parsed: toml::Value =
+            toml::from_str(&toml_content).expect("generated rupost.toml must be valid TOML");
+        assert!(
+            parsed.get("environments").is_some(),
+            "rupost.toml must define [environments.*]"
+        );
+    }
+
+    #[test]
+    fn test_template_smoke_overwrite_protection() {
+        let dir = TempDir::new().unwrap();
+        let http_path = dir.path().join("smoke_probe.http");
+        let toml_path = dir.path().join("rupost.toml");
+
+        fs::write(&toml_path, "# existing user config\n").unwrap();
+
+        let err = run_template("smoke", Some(http_path.to_str().unwrap()), false, false)
+            .expect_err("must refuse overwriting existing rupost.toml without --force");
+        assert!(err.to_string().contains("already exists"));
+        assert!(!http_path.exists(), "must not create .http on conflict");
+        assert_eq!(
+            fs::read_to_string(&toml_path).unwrap(),
+            "# existing user config\n"
+        );
+
+        run_template("smoke", Some(http_path.to_str().unwrap()), true, false)
+            .expect("smoke template with --force should overwrite");
+        assert!(http_path.exists());
+        assert!(
+            fs::read_to_string(&toml_path)
+                .unwrap()
+                .contains("environments")
+        );
+    }
 }

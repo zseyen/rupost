@@ -4,7 +4,7 @@ use clap::Parser;
 
 #[derive(Parser, Debug)]
 pub struct InitArgs {
-    /// Type of template (e.g., config, sse)
+    /// Type of template (e.g., config, sse, llm, spec, smoke)
     #[arg(default_value = "config")]
     pub r#type: String,
 

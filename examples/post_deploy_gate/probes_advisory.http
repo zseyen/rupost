@@ -1,0 +1,13 @@
+# 部署后门禁 · 观察套件 [gate: advisory]
+# 定位：延迟 SLA / 新接口观察探针；在 CI 中标注为 `advisory`（continue-on-error: true），
+# 失败时产出复现包供人工分诊，但暂不阻断发布流水线，连续稳定后再晋升至 assured。
+
+### 观察探针：健康接口 P95 预算与调试头禁令 [advisory]
+# @name health-latency-advisory
+GET {{base_url}}/health
+Accept: application/json
+
+@assert status == 200
+@assert response.time < 1500
+@assert body.error !contains "timeout"
+@assert headers.x-internal-trace !exists

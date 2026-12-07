@@ -4,6 +4,9 @@ pub trait TemplateStrategy {
     fn http_content(&self) -> &'static str;
     fn markdown_content(&self) -> &'static str;
     fn env_content(&self) -> Option<&'static str>;
+    fn config_content(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 pub struct ConfigTemplate;
@@ -99,5 +102,33 @@ impl TemplateStrategy for SpecTemplate {
 
     fn env_content(&self) -> Option<&'static str> {
         Some(include_str!("../../templates/spec/env.example"))
+    }
+}
+
+pub struct SmokeTemplate;
+
+impl TemplateStrategy for SmokeTemplate {
+    fn name(&self) -> &'static str {
+        "smoke"
+    }
+
+    fn description(&self) -> &'static str {
+        "Minimal post-deploy smoke gate (.http + rupost.toml with ==, !contains, !exists)"
+    }
+
+    fn http_content(&self) -> &'static str {
+        include_str!("../../templates/smoke/template.http")
+    }
+
+    fn markdown_content(&self) -> &'static str {
+        include_str!("../../templates/smoke/template.md")
+    }
+
+    fn env_content(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn config_content(&self) -> Option<&'static str> {
+        Some(include_str!("../../templates/smoke/rupost.toml"))
     }
 }

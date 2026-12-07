@@ -25,5 +25,7 @@ mod generator_keep_credentials_test;
 mod import_curl_test;
 #[path = "cli_suite/mock_integration_test.rs"]
 mod mock_integration_test;
+#[path = "cli_suite/template_test.rs"]
+mod template_test;
 #[path = "cli_suite/user_agent_test.rs"]
 mod user_agent_test;

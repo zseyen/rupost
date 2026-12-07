@@ -197,6 +197,14 @@ fn test_default_output_path_resolution() {
     let res_spec = run_template("spec", None, false, false);
     assert!(res_spec.is_ok());
     assert!(temp_dir.path().join("spec_template.http").exists());
+
+    // 清理 config 阶段生成的 rupost.toml，防止干扰 smoke 模板的伴生 rupost.toml
+    let _ = fs::remove_file(temp_dir.path().join("rupost.toml"));
+
+    let res_smoke = run_template("smoke", None, false, false);
+    assert!(res_smoke.is_ok());
+    assert!(temp_dir.path().join("smoke_template.http").exists());
+    assert!(temp_dir.path().join("rupost.toml").exists());
 }
 
 #[test]

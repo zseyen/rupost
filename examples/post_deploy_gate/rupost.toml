@@ -1,0 +1,16 @@
+# RuPost 部署后门禁冷启动套装配置
+# 本地演练（配对 mock.json）: rupost t examples/post_deploy_gate/probes_assured.http --env local --strict-vars --no-history
+# 线上门禁: rupost t examples/post_deploy_gate/probes_assured.http --env prod --var probe_token="$PROBE_TOKEN" --strict-vars --no-history
+
+default_env = "local"
+
+[environments.local]
+base_url = "http://127.0.0.1:8100"
+allowed_origin = "https://app.example.com"
+probe_token = "demo-gate-token"
+
+[environments.prod]
+base_url = "https://api.example.com"
+allowed_origin = "https://app.example.com"
+# 生产凭据禁止硬编码（也不建议写 "${PROBE_TOKEN}"，否则未设置时会按字面量保留并绕过 {{var}} 校验）；
+# 请留空并仅在 CI 中通过 `--var probe_token="$PROBE_TOKEN"` 注入，使缺失时由 `--strict-vars` 发送前拦截。

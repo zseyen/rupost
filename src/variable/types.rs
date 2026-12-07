@@ -114,6 +114,15 @@ pub struct HistorySectionToml {
     pub mode: Option<String>,
 }
 
+/// N6（外部走查 2026-12-07 回流）：`rupost.toml [http]` 段（全部字段可选，向后兼容）。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct HttpSectionToml {
+    /// 响应体内存上限（字节）。省略或 0 = 默认 1MiB
+    /// （`crate::http::DEFAULT_MAX_RESPONSE_BODY_BYTES`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_response_body_bytes: Option<usize>,
+}
+
 /// 完整的变量配置文件
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct VariableConfig {
@@ -137,6 +146,10 @@ pub struct VariableConfig {
     /// 旧 toml 无该段 → None（追加式演进，零破坏）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<HistorySectionToml>,
+    /// N6（外部走查 2026-12-07 回流）：`[http]` 段——响应体内存上限等 HTTP 层配置。
+    /// 旧 toml 无该段 → None（追加式演进，零破坏）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<HttpSectionToml>,
 }
 
 /// `rupost.toml [paths]` 原始配置段（全部字段可选，向后兼容）。

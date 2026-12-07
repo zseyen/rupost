@@ -196,7 +196,7 @@
 ### K. 待处理 Bug（按优先级；均不阻塞 v0.6.1 发版，N4-partial 建议随发版批修）
 
 *   ~~**N4-partial：incident 快照响应体回显凭据（中，安全，唯一安全类残留）**~~ **已修复（2026-12-07，本节登记当批）**：`own_credential_values` 通道并入快照按值掩码清单（`save_batch_snapshot` 一点修复，incident 复现包与常规快照两链路同源覆盖）；红灯 `incident_bundle_snapshot_never_leaks_echoed_authorization`（`tests/failure_echo_secret_redaction_test.rs`）锁守护；CHANGELOG AF-3b 行「incident 经单一管线继承」的失实表述已随批勘误。
-*   **N6：响应体整体缓冲无上限（低-中，资源）**：64MB 响应峰值 RSS 134–153MB（debug/release 同形态）。§四 裁决「转 future_backlog P2」于此正式落位：流式上限属设计变更（影响 capture/断言/快照三面），独立设计批次，不塞 patch 批。
+*   ~~**N6：响应体整体缓冲无上限（低-中，资源）**~~ **已修复（2026-12-07，用户裁决：1MB 默认 + 截断警告）**：SSOT `read_body_capped`（`src/http/client.rs`）——满后边读边丢弃至 EOF（连接正常收尾、内存有界）+ 显式警告；`[http].max_response_body_bytes` 配置入口（省略/0 = 默认，进程内首读冻结）；套件与 replay 两链路同源覆盖；集成红灯 `tests/response_body_cap_test.rs`（含恰等上限边界对照防 off-by-one）。审计计划 §四「转 backlog P2」裁决就此关闭。
 *   **N8/N10/N11（低，契约/UX）**：2026-12-07 复测结论回流后分头处置——**N8 已修复**（无子命令归位 exit 2 + 干净 stderr 文案；红灯 `test_no_subcommand_is_usage_error_exit2`，外部 e2e `test_no_args_is_error_exit1` 需重基线）；**N11 已修复**（diagnose JSON 耗时字段毫秒整数化，`report_schema_test` 语义锁随批翻转，字段名不变）；N10（SIGTERM 行为）特征化进行中。
 
 ### L. 优化与流程观察项（登记不阻塞发版）

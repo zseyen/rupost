@@ -12,6 +12,8 @@ pub mod types;
 
 // Re-export commonly used types for convenient access
 pub use client::Client;
+pub use client::DEFAULT_MAX_RESPONSE_BODY_BYTES;
+pub(crate) use client::{read_body_capped, resolve_max_response_body_bytes};
 pub use diagnose::{
     CertInfo, DiagnosticsReport, diagnose_url, diagnose_url_lenient, print_diagnose_report,
 };

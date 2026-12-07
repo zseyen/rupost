@@ -139,19 +139,22 @@ impl HttpRunner {
                 // 常规单请求流程
                 let status = response.status().as_u16();
                 let headers = response.headers().clone();
-                let body = match response.text().await {
-                    Ok(b) => b,
-                    Err(e) => {
-                        return Ok(TestResult::error(
-                            request_number,
-                            name,
-                            method,
-                            url,
-                            format!("Failed to read response body: {}", e),
-                            start.elapsed(),
-                        ));
-                    }
-                };
+                // N6：响应体有界读取——超限截断 + 显式警告（禁止静默截断）
+                let body_cap = crate::http::resolve_max_response_body_bytes();
+                let (body, body_truncated) =
+                    match crate::http::read_body_capped(response, body_cap).await {
+                        Ok(v) => v,
+                        Err(e) => {
+                            return Ok(TestResult::error(
+                                request_number,
+                                name,
+                                method,
+                                url,
+                                format!("Failed to read response body: {}", e),
+                                start.elapsed(),
+                            ));
+                        }
+                    };
 
                 let mut response_obj = crate::http::Response::new(
                     status,
@@ -201,8 +204,13 @@ impl HttpRunner {
                 test_result.request = Some(request_snapshot);
                 test_result.source_line = source_line;
                 test_result.assertions = assertion_results;
-                // 构建期警告（畸形 JSON 降级等）在前，捕获警告在后
+                // 构建期警告（畸形 JSON 降级等）在前，截断警告居中，捕获警告在后
                 let mut all_warnings = build_warnings;
+                if body_truncated {
+                    all_warnings.push(format!(
+                        "response body truncated at {body_cap} bytes (rupost.toml [http].max_response_body_bytes, default 1MiB)"
+                    ));
+                }
                 all_warnings.extend(capture_warnings);
                 test_result.warnings = all_warnings;
 

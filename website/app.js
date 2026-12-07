@@ -71,7 +71,7 @@
       'examples.c3.desc': 'End-to-end failure handoff example demonstrating credential redaction and SHA-256 verification.',
       'examples.c4.title': 'Full Lifecycle Suite',
       'examples.c4.desc': 'Multi-step workflows, environment layering, assertions, and CI-ready execution patterns.',
-      'footer.copy': 'RuPost — MIT License — Built in Rust',
+      'footer.copy': 'RuPost — Dual-licensed (MIT OR Apache-2.0) — Built in Rust',
       'footer.examples': 'Examples',
     },
     zh: {
@@ -136,7 +136,7 @@
       'examples.c3.desc': '端到端失败移交示例，展示敏感凭据自动脱敏与 SHA-256 工件验真。',
       'examples.c4.title': '全生命周期演示套件',
       'examples.c4.desc': '涵盖多步工作流、环境分层、复杂断言与面向 CI 的标准组织模式。',
-      'footer.copy': 'RuPost — MIT 开源协议 — Rust 构建',
+      'footer.copy': 'RuPost — MIT OR Apache-2.0 双重开源协议 — Rust 构建',
       'footer.examples': '示例集',
     },
   };

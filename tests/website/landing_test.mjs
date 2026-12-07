@@ -127,7 +127,7 @@ test('packaging & assets: Cargo.toml excludes website and files contain zero Emo
   const cargoToml = fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf8');
   assert.match(cargoToml, /"website\/\*\*"/);
 
-  const files = ['index.html', 'style.css', 'app.js'];
+  const files = ['index.html', 'style.css', 'app.js', '.nojekyll', 'robots.txt', 'sitemap.xml'];
   const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
   for (const file of files) {
@@ -136,6 +136,25 @@ test('packaging & assets: Cargo.toml excludes website and files contain zero Emo
     const content = fs.readFileSync(fullPath, 'utf8');
     assert.equal(emojiRegex.test(content), false, `website/${file} must not contain Emoji`);
   }
+});
+
+test('license & GitHub Pages config: metadata, dual-license links, SEO files, and workflow test gate', () => {
+  const html = fs.readFileSync(path.join(websiteDir, 'index.html'), 'utf8');
+  assert.match(html, /<meta name="license" content="MIT OR Apache-2\.0">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/zseyen\.github\.io\/rupost\/">/);
+  assert.match(html, /property="og:title"/);
+  assert.match(html, /https:\/\/github\.com\/zseyen\/rupost\/blob\/main\/LICENSE-MIT/);
+  assert.match(html, /https:\/\/github\.com\/zseyen\/rupost\/blob\/main\/LICENSE-APACHE/);
+
+  const robots = fs.readFileSync(path.join(websiteDir, 'robots.txt'), 'utf8');
+  assert.match(robots, /Sitemap:\s*https:\/\/zseyen\.github\.io\/rupost\/sitemap\.xml/);
+
+  const sitemap = fs.readFileSync(path.join(websiteDir, 'sitemap.xml'), 'utf8');
+  assert.match(sitemap, /https:\/\/zseyen\.github\.io\/rupost\//);
+
+  const pagesYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
+  assert.match(pagesYml, /node --test tests\/website\/landing_test\.mjs/);
+  assert.match(pagesYml, /actions\/deploy-pages@v4/);
 });
 
 test('index.html structure: includes quickstart, CI YAML, zero-migration, non-goals, and example links', () => {

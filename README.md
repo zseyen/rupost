@@ -3,7 +3,7 @@
 [![CI](https://github.com/zseyen/rupost/actions/workflows/ci.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/ci.yml)
 [![nightly 自证](https://github.com/zseyen/rupost/actions/workflows/nightly.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/nightly.yml)
 [![Crates.io](https://img.shields.io/crates/v/rupost.svg)](https://crates.io/crates/rupost)
-[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE)
 
 > **面向代码库的、本地优先的 API 活文档验证与失败复现工具**——交付物是**文档**与**失败工件**，不是客户端。
 
@@ -249,3 +249,19 @@ api_key_env = "OPENAI_API_KEY"
 - **设计原则**：
   1. **第一性原理**：从零思考每一个功能的最优解。
   2. **Clean Architecture & 极致简洁**：严格分层解耦，奥卡姆剃刀，如无必要勿增实体。
+
+---
+
+## 九、开源协议 (License)
+
+本项目采用 Rust 生态标准的 **`MIT OR Apache-2.0`** 双重开源协议，您可任选其一遵守：
+
+- [MIT License](LICENSE-MIT)
+- [Apache License, Version 2.0](LICENSE-APACHE)
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for details.

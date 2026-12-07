@@ -16,8 +16,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **空满足可观测化与 `PathNotFound-on-Compare` 分诊签名（Wave 2 C2-CS-2）**：
   - **终端汇总与 JSON 报告可观测**：当存在否定断言（`not exists` / `!exists` / `not contains` / `!contains`）因路径缺失（`absent -> pass`）通过时，终端摘要（`TestReporter::print_summary` / `print_batch_summary`）显式输出 `N/M 条否定断言为空满足（absent → pass）`；`JsonTestReport` 新增增量可选字段 `absent_satisfied_count`（`#[serde(default, skip_serializing_if = "Option::is_none")]`，为 0 时省略以保持既有 JSON Schema 键集合 100% 向后兼容）。
   - **AI 分诊与 `--explain` 新签名**：`src/ai/rules.rs` 识别因 `Path not found:` / `not found` 失败的比较断言（覆盖 `body.*` 与 `headers.*`），输出 `PathNotFound-on-Compare` 失败签名、归入 `SchemaDrift` 根因簇，并在 `!=` 失败时提示改用 `!contains` 或 `not exists`。
+- **多通道分发最后一公里（Wave 2 C2-CS-3）**：
+  - **Linux ARM64 静态构建与多架构 Docker 镜像**：`.github/workflows/release.yml` 新增 `aarch64-unknown-linux-musl` 交叉编译产物（`taiki-e/setup-cross-toolchain-action@v1`）与 `packages: write` 权限；新增 `publish-docker` job 复用双架构 `musl` 产物基于 `alpine:3.20`（安装 `ca-certificates` 系统根证书，保障 `reqwest` HTTPS 链路）构建并推送 `ghcr.io/zseyen/rupost`（`:<version>` 与非预发布 `:latest`）。
+  - **`cargo-binstall` Windows 产物适配**：`Cargo.toml` 在 `[package.metadata.binstall]` 基础上增补 `x86_64-pc-windows-msvc` `.zip` 覆盖项。
 
 ### Changed
+
+- **`install.sh` 版本与平台支持扩展（Wave 2 C2-CS-3）**：支持 `RUPOST_INSTALL_VERSION` 环境变量（命令行 `-v` 优先覆盖）、自动剥离版本号可选前导 `v`（避免 `v$VERSION` 拼接为 `vv...`），并新增 `Linux/aarch64`（含 `Linux/arm64`）→ `aarch64-unknown-linux-musl` 平台探测分支。
 
 - **多值响应 Header 合并提取与三端对齐（G26，行为变更）**：`@assert header.<name>`、`@capture ... header.<name>` 与 TUI `[2] Headers` 此前均调用 `HeaderMap::get()`，面对重复 `Access-Control-Allow-Origin` 或多条 `Set-Cookie` 等同名多值响应头时静默丢失第二条及后续值，且断言端使用 `.to_str()` 对非 ASCII 头报错。现收敛至 SSOT（`http::extract_header_joined` / `http::collect_header_values`）：提取与捕获按 RFC 7230 §3.2.2 保持原序以 `", "` 合并并统一 UTF-8 lossy 解码，TUI 按原序逐条多行展示全部值。**迁移提示**：若原有精确相等断言 `header.X == "..."` 针对多值头且依赖旧的“仅取首值”行为，需更新期望值或改用 `contains`；`Set-Cookie` 等含日期逗号的头值合并后亦含外层 `", "` 分隔。
 - **响应体内存上限（外部走查 N6，行为变更）**：响应体此前 `text()` 无上限整读（64MB 响应峰值 RSS 134–153MB）；现默认 **1MiB** 有界读取——满后继续读到 EOF **边读边丢弃**（连接正常收尾、内存有界），超限 body 保留截断前缀 + 结果注入显式警告 `response body truncated at …`（禁止静默截断）；状态码断言不受影响（用户裁决 2026-12-07：1MB 默认 + 截断警告语义）。配置：rupost.toml `[http].max_response_body_bytes`（省略或 0 = 默认；进程内首读冻结，与全库 rupost.toml 启动期一次性读取语义一致）。套件执行与 replay（`client.execute`）两链路同源覆盖（SSOT `read_body_capped`，边界单测含恰等上限对照）；replay 链路截断由与快照的比较差异显式暴露。SSE/WS 流式路径不在此限（独立面）。

@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -37,8 +38,11 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
-          # wedge P3 R2 增补：musl 静态产物（Docker scratch/alpine 场景）
+          # wedge P3 R2 增补：musl 静态产物（Docker 场景）
           - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          # C2-CS-3：ARM64 musl 静态产物（multi-arch Docker 与 ARM64 Linux 安装脚本）
+          - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
           - target: x86_64-apple-darwin
             os: macos-latest
@@ -56,6 +60,11 @@ jobs:
       - name: Install musl toolchain
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Install aarch64 musl cross toolchain
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           # 为不同目标平台的 Release 构建配置独立缓存键，加速后续发版
@@ -86,3 +95,62 @@ jobs:
             sha256sum "$f" > "$f.sha256"
           done
           gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber ./*.sha256
+
+  # C2-CS-3：复用 musl 静态产物构建并推送 multi-arch Docker 镜像至 GHCR
+  publish-docker:
+    name: Publish Multi-Arch Docker Image
+    needs: upload-assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare build context from release musl assets
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p docker-ctx/amd64 docker-ctx/arm64
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --pattern 'rupost-x86_64-unknown-linux-musl.tar.gz' \
+            --pattern 'rupost-aarch64-unknown-linux-musl.tar.gz' \
+            --dir docker-ctx
+          tar xzf docker-ctx/rupost-x86_64-unknown-linux-musl.tar.gz -C docker-ctx/amd64
+          tar xzf docker-ctx/rupost-aarch64-unknown-linux-musl.tar.gz -C docker-ctx/arm64
+          chmod +x docker-ctx/amd64/rupost docker-ctx/arm64/rupost
+          cat <<'EOF' > docker-ctx/Dockerfile
+          FROM alpine:3.20
+          ARG TARGETARCH
+          # reqwest 使用系统根证书，必须安装 ca-certificates（禁止裸 scratch，否则 HTTPS 全挂）
+          RUN apk add --no-cache ca-certificates
+          COPY ${TARGETARCH}/rupost /usr/local/bin/rupost
+          WORKDIR /workspace
+          ENTRYPOINT ["/usr/local/bin/rupost"]
+          EOF
+          VERSION="${GITHUB_REF_NAME#v}"
+          TAGS="ghcr.io/zseyen/rupost:${VERSION}"
+          case "${VERSION}" in
+            *-*) ;;
+            *) TAGS="${TAGS},ghcr.io/zseyen/rupost:latest" ;;
+          esac
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}

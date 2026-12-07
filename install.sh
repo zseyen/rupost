@@ -3,8 +3,10 @@
 #
 # 用法：
 #   sh install.sh                     # 安装最新 release（默认 ~/.local/bin）
-#   sh install.sh -v 0.5.0            # 指定版本
+#   sh install.sh -v 0.5.0            # 指定版本（支持 v0.5.0 或 0.5.0；覆盖 RUPOST_INSTALL_VERSION）
 #   sh install.sh -b /usr/local/bin   # 指定安装目录
+#   RUPOST_INSTALL_VERSION=0.5.0 sh install.sh
+#                                     # 通过环境变量指定版本（-v 优先级高于环境变量）
 #   RUPOST_INSTALL_LOCAL=/path/to/dist sh install.sh -v 0.5.0
 #                                     # 本地 dist 目录安装（离线/自证/CI 仪式）
 #
@@ -14,7 +16,7 @@ set -eu
 
 REPO="zseyen/rupost"
 BIN="rupost"
-VERSION=""
+VERSION="${RUPOST_INSTALL_VERSION:-}"
 INSTALL_DIR="${RUPOST_INSTALL_DIR:-$HOME/.local/bin}"
 LOCAL_DIR="${RUPOST_INSTALL_LOCAL:-}"
 # Release 产物基地址（本地模式不使用；fetch 远程分支必须拼上，否则会拿裸文件名当 URL）
@@ -27,16 +29,18 @@ while [ $# -gt 0 ]; do
         *) echo "unknown arg: $1"; exit 2 ;;
     esac
 done
+VERSION="${VERSION#v}"
 
 # ---- 平台探测（覆盖首版矩阵；未覆盖平台诚实报错而非猜） ----
 OS=$(uname -s)
 ARCH=$(uname -m)
 case "$OS/$ARCH" in
-    Linux/x86_64)  TARGET="x86_64-unknown-linux-musl" ;;
-    Linux/*)       echo "Linux/$ARCH not shipped in this release; build from source:"; echo "  cargo install --path ."; exit 1 ;;
-    Darwin/arm64)  TARGET="aarch64-apple-darwin" ;;
-    Darwin/x86_64) TARGET="x86_64-apple-darwin" ;;
-    *)             echo "unsupported platform: $OS/$ARCH"; exit 1 ;;
+    Linux/x86_64)              TARGET="x86_64-unknown-linux-musl" ;;
+    Linux/aarch64|Linux/arm64) TARGET="aarch64-unknown-linux-musl" ;;
+    Linux/*)                   echo "Linux/$ARCH not shipped in this release; build from source:"; echo "  cargo install --path ."; exit 1 ;;
+    Darwin/arm64)              TARGET="aarch64-apple-darwin" ;;
+    Darwin/x86_64)             TARGET="x86_64-apple-darwin" ;;
+    *)                         echo "unsupported platform: $OS/$ARCH"; exit 1 ;;
 esac
 
 fetch() {
@@ -52,7 +56,7 @@ fetch() {
 api_get() {
     if [ -n "$LOCAL_DIR" ]; then
         # 本地模式：版本必须显式给出
-        [ -n "$VERSION" ] || { echo "local mode requires -v <version>"; exit 2; }
+        [ -n "$VERSION" ] || { echo "local mode requires -v <version> or RUPOST_INSTALL_VERSION"; exit 2; }
         echo "$VERSION"
     else
         curl -fsSL "https://api.github.com/repos/$REPO/releases/$1" \
@@ -63,6 +67,7 @@ api_get() {
 # ---- 解析版本与产物名 ----
 if [ -z "$VERSION" ]; then
     VERSION=$(api_get latest)
+    VERSION="${VERSION#v}"
     [ -n "$VERSION" ] || { echo "cannot resolve latest version"; exit 1; }
 fi
 # 产物名：taiki-e 实测命名为 $BIN-$TARGET.tar.gz（无版本中缀，2026-11-30 真机

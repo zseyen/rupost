@@ -1,6 +1,6 @@
+use crate::ai::core::{FailedAssertionInfo, FailureCategory, FailureContext, SignatureBucket};
 use crate::report::{JsonFileReport, JsonTestReport};
 use crate::runner::ReplayEntryResult;
-use rupost_ai::{FailedAssertionInfo, FailureCategory, FailureContext, SignatureBucket};
 use std::collections::BTreeMap;
 
 /// 最大分桶上限（防止超过 LLM 上下文窗口）

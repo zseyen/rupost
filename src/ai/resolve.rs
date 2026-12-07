@@ -56,7 +56,7 @@ pub async fn resolve_file(path: &Path, dry_run: bool) -> Result<ResolveReport> {
         return Ok(ResolveReport::default());
     }
     let resolved = config::resolve().await.map_err(RupostError::Other)?;
-    let translator = rupost_ai::AssertionTranslator::new(resolved.client);
+    let translator = crate::ai::core::AssertionTranslator::new(resolved.client);
 
     let mut out = String::new();
     let mut report = ResolveReport::default();

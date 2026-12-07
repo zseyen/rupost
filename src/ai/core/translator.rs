@@ -1,5 +1,5 @@
-use crate::client::AiClient;
-use crate::error::{AiError, Result};
+use super::client::AiClient;
+use super::error::{AiError, Result};
 use std::sync::Arc;
 
 /// Translates natural language assertions into standard RuPost assertions

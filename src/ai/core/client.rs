@@ -1,4 +1,4 @@
-use crate::error::{AiError, Result};
+use super::error::{AiError, Result};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};

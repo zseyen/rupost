@@ -2847,6 +2847,7 @@ dependencies = [
  "hmac",
  "inquire",
  "libc",
+ "mockall",
  "once_cell",
  "predicates",
  "pulldown-cmark",
@@ -2858,7 +2859,6 @@ dependencies = [
  "reqwest",
  "reqwest_cookie_store",
  "rmp-serde",
- "rupost-ai",
  "rustls",
  "serde",
  "serde_json",
@@ -2881,20 +2881,6 @@ dependencies = [
  "webpki-roots 0.26.11",
  "wiremock",
  "x509-parser",
-]
-
-[[package]]
-name = "rupost-ai"
-version = "0.6.0"
-dependencies = [
- "async-trait",
- "mockall",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.17",
- "tokio",
- "wiremock",
 ]
 
 [[package]]

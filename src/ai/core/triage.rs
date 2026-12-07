@@ -1,6 +1,6 @@
-use crate::client::AiClient;
-use crate::error::{AiError, Result};
-use crate::json_util::extract_json_block;
+use super::client::AiClient;
+use super::error::{AiError, Result};
+use super::json_util::extract_json_block;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashSet;
 

@@ -39,10 +39,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Guard rupost_ai crate boundary (P1-9/B0)
+      - name: Guard ai::core module boundary (P1-9/B0)
         run: |
-          if grep -rnE '\brupost_ai\b' src/ --exclude-dir=ai; then
-            echo "::error::P1-9/B0 boundary violation: rupost_ai may only be referenced inside src/ai/"
+          if grep -rnE '\bai::core\b' src/ --exclude-dir=ai; then
+            echo "::error::P1-9/B0 boundary violation: ai::core may only be referenced inside src/ai/"
             exit 1
           fi
       - name: Guard eprintln channel boundary (batch3-7 / arch review #13, ratchet)

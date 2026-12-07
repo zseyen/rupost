@@ -1,6 +1,6 @@
+use crate::ai::core::{AiClient, OpenAiClient};
 use crate::diagnostics::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::platform;
-use rupost_ai::{AiClient, OpenAiClient};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -143,32 +143,32 @@ impl AiClient for RedactingAiClient {
         &self,
         system_prompt: &str,
         user_prompt: &str,
-    ) -> rupost_ai::Result<String> {
+    ) -> crate::ai::core::Result<String> {
         let mask = |s: &str| {
             crate::security::redact::redact_explicit_secrets(s, std::slice::from_ref(&self.secret))
         };
         match self.inner.generate_text(system_prompt, user_prompt).await {
             Ok(text) => Ok(mask(&text)),
-            Err(rupost_ai::AiError::ApiError { status, message }) => {
-                Err(rupost_ai::AiError::ApiError {
+            Err(crate::ai::core::AiError::ApiError { status, message }) => {
+                Err(crate::ai::core::AiError::ApiError {
                     status,
                     message: mask(&message),
                 })
             }
-            Err(rupost_ai::AiError::TranslationFailed(msg)) => {
-                Err(rupost_ai::AiError::TranslationFailed(mask(&msg)))
+            Err(crate::ai::core::AiError::TranslationFailed(msg)) => {
+                Err(crate::ai::core::AiError::TranslationFailed(mask(&msg)))
             }
-            Err(rupost_ai::AiError::RequestFailed(e)) => Err(
-                rupost_ai::AiError::RequestFailedMessage(mask(&e.to_string())),
+            Err(crate::ai::core::AiError::RequestFailed(e)) => Err(
+                crate::ai::core::AiError::RequestFailedMessage(mask(&e.to_string())),
             ),
-            Err(rupost_ai::AiError::RequestFailedMessage(msg)) => {
-                Err(rupost_ai::AiError::RequestFailedMessage(mask(&msg)))
+            Err(crate::ai::core::AiError::RequestFailedMessage(msg)) => {
+                Err(crate::ai::core::AiError::RequestFailedMessage(mask(&msg)))
             }
-            Err(rupost_ai::AiError::ParseError(e)) => {
-                Err(rupost_ai::AiError::ParseErrorMessage(mask(&e.to_string())))
-            }
-            Err(rupost_ai::AiError::ParseErrorMessage(msg)) => {
-                Err(rupost_ai::AiError::ParseErrorMessage(mask(&msg)))
+            Err(crate::ai::core::AiError::ParseError(e)) => Err(
+                crate::ai::core::AiError::ParseErrorMessage(mask(&e.to_string())),
+            ),
+            Err(crate::ai::core::AiError::ParseErrorMessage(msg)) => {
+                Err(crate::ai::core::AiError::ParseErrorMessage(mask(&msg)))
             }
         }
     }
@@ -1058,8 +1058,8 @@ api_key_env = "DEEPSEEK_API_KEY"
         struct EchoSecretClient(String);
         #[async_trait::async_trait]
         impl AiClient for EchoSecretClient {
-            async fn generate_text(&self, _s: &str, _u: &str) -> rupost_ai::Result<String> {
-                Err(rupost_ai::AiError::ApiError {
+            async fn generate_text(&self, _s: &str, _u: &str) -> crate::ai::core::Result<String> {
+                Err(crate::ai::core::AiError::ApiError {
                     status: 401,
                     message: format!("invalid token {}", self.0),
                 })

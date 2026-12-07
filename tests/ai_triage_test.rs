@@ -148,14 +148,14 @@ async fn test_ai_triage_with_mock_server_enhances_clusters() {
         .mount(&server)
         .await;
 
-    let client = rupost_ai::OpenAiClient::new(
+    let client = rupost::ai::core::OpenAiClient::new(
         "mock-key".to_string(),
         Some(format!("{}/v1", server.uri())),
         Some("mock-model".to_string()),
     );
 
     let reports = sample_failed_reports();
-    let triage: rupost_ai::TriageReport =
+    let triage: rupost::ai::core::TriageReport =
         rupost::ai::triage::build_triage_report_with_client(&reports, Some(&client)).await;
     assert!(triage.ai_enhanced);
     assert_eq!(triage.cluster_count, 1);

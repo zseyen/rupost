@@ -1,3 +1,4 @@
+use crate::ai::core::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
 use crate::ai::rules::{failure_signature, infer_possible_causes};
 use crate::runner::TestResult;
 use crate::runner::on_failure::extract_trace_id;
@@ -7,7 +8,6 @@ use crate::security::redact::{
     truncate_utf8_safe,
 };
 use colored::Colorize;
-use rupost_ai::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
 use std::collections::HashSet;
 
 /// 单次批量运行最多调用 AI 解释的**不同错误签名**上限（超出自动仅保留确定性提示）
@@ -332,10 +332,12 @@ mod tests {
 
     #[async_trait::async_trait]
     impl AiClient for StubClient {
-        async fn generate_text(&self, _: &str, _: &str) -> rupost_ai::Result<String> {
+        async fn generate_text(&self, _: &str, _: &str) -> crate::ai::core::Result<String> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if self.fail {
-                Err(rupost_ai::AiError::TranslationFailed("boom".to_string()))
+                Err(crate::ai::core::AiError::TranslationFailed(
+                    "boom".to_string(),
+                ))
             } else {
                 Ok(r#"{"root_cause":"rc","fix_suggestion":"fix"}"#.to_string())
             }
@@ -424,7 +426,7 @@ mod tests {
             url: "https://api.example.com/v1".to_string(),
             status_code: Some(500),
             error: Some("upstream leaked api_key=sk_live_residual_9876 in trace".to_string()),
-            failed_assertions: vec![rupost_ai::FailedAssertionInfo {
+            failed_assertions: vec![crate::ai::core::FailedAssertionInfo {
                 raw: "body.phone == \"13800138000\"".to_string(),
                 expected: Some("Bearer leftover_bearer_token_4567".to_string()),
                 actual: None,

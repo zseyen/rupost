@@ -1,6 +1,7 @@
 pub mod bootstrap;
 pub mod config;
 pub mod context;
+pub mod core;
 pub mod explain;
 pub mod resolve;
 pub mod rules;
@@ -10,7 +11,7 @@ pub mod triage;
 use crate::security::redact::truncate_chars;
 use crate::{Result, RupostError};
 use colored::Colorize;
-pub use rupost_ai::AssertionTranslator;
+pub use core::AssertionTranslator;
 
 /// `ai assert` 运行参数（P0 收尾：上下文感知 + 脱敏开关 + 零配置链）
 #[derive(Debug, Clone, Default)]

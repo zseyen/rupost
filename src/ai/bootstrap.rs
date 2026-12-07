@@ -5,13 +5,13 @@
 //! → E 原子落盘（防覆盖）。AI 缺失/故障时降级为机械基线 + 黄色警告，exit 0。
 
 use crate::ai::config;
+use crate::ai::core::{SynthesisAdvice, SynthesisItem, SynthesisOutcome, TestSynthesizer};
 use crate::assertion::parse_assertion;
 use crate::history::storage::HistoryStorage;
 use crate::security::redact::{redact_and_truncate_body, redact_url};
 use crate::{Result, RupostError};
 use chrono::Utc;
 use colored::Colorize;
-use rupost_ai::{SynthesisAdvice, SynthesisItem, SynthesisOutcome, TestSynthesizer};
 
 /// `--last` 上限（防单次 prompt 体量失控；超出报错建议 `--filter`）
 pub const MAX_LAST: usize = 50;

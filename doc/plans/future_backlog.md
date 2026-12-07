@@ -182,7 +182,7 @@
 *   **`plugin_pipeline_test` 并发 SIG9 假红观察**（2026-12-02 批修登记观察项）：全量并发下偶发 2 例插件子进程 265µs 即被 SIG9 击杀（用例显式 30s 超时排除超时击杀，干净树与修改树复跑 15/15 均绿；假设：进程组击杀与结果判定竞态）。暂不改代码，CI 侧观察；若复现频率上升，按「击杀前确认结果未产出」修竞态本体，禁止加容忍性假守护。
     **2026-12-06 频率观测（AF-3 批验证期间，触发「频率上升」条款）**：单机高负载（并行 cargo 构建同机运行）下全量套件约半数轮次触发，且**跨用例漂移**——先后轮及 `pipeline/blocking_preserves_patch_warnings`、`driver/exit_non_zero_and_failure_envelope`、`driver/timeout_kills_process_group`、`pipeline/dependency_missing_prescription` 四个不同用例（互不重叠、轮流转绿）；`plugin_driver_test` 单套件连跑 4 次挂 1；`--test-threads=1` 串行 3/3 全绿；`src/plugin/` 与两个测试文件自 AF-3 前基准逐字节一致（`jj diff` 证伪本批回归）。建议按已登记处方立项：击杀前确认结果未产出（进程组 SIGKILL 与输出/reap 的时序裁决）。
 
-## 📌 2026-12-06 code review 跟进登记（来源：AF 批次尾部四笔提交 review + walkthrough KISS 走查，修复主体见 [2026-12-06-review-followup-fix-plan.md](2026-12-06-review-followup-fix-plan.md)，已执行 T1/T2/T3a/T3b）
+## 📌 2026-12-06 code review 跟进登记（来源：AF 批次尾部四笔提交 review + walkthrough KISS 走查；T1/T2/T3a/T3b 已全部执行并归档至 git 历史）
 
 ### J. 低频/纯风格项（登记不修，触发再立项）
 *   **`file://` 目录/TOCTOU 边缘**（P3）：`src/logs/sources/file.rs` 读循环 `let Ok(lines) = … else { continue; }`——主路径是**目录**时 `metadata()` 通过、读取静默 continue → exit 1（未命中），与 N13「路径写错 → exit 2」意图边缘不一致；metadata 与读取之间的竞态同理。低频（主流错误是路径不存在，已被 N13 覆盖）；触发条件 = 出现「指向目录却报未命中」的真实误用反馈。
@@ -197,7 +197,7 @@
 
 *   ~~**N4-partial：incident 快照响应体回显凭据（中，安全，唯一安全类残留）**~~ **已修复（2026-12-07，本节登记当批）**：`own_credential_values` 通道并入快照按值掩码清单（`save_batch_snapshot` 一点修复，incident 复现包与常规快照两链路同源覆盖）；红灯 `incident_bundle_snapshot_never_leaks_echoed_authorization`（`tests/failure_echo_secret_redaction_test.rs`）锁守护；CHANGELOG AF-3b 行「incident 经单一管线继承」的失实表述已随批勘误。
 *   ~~**N6：响应体整体缓冲无上限（低-中，资源）**~~ **已修复（2026-12-07，用户裁决：1MB 默认 + 截断警告）**：SSOT `read_body_capped`（`src/http/client.rs`）——满后边读边丢弃至 EOF（连接正常收尾、内存有界）+ 显式警告；`[http].max_response_body_bytes` 配置入口（省略/0 = 默认，进程内首读冻结）；套件与 replay 两链路同源覆盖；集成红灯 `tests/response_body_cap_test.rs`（含恰等上限边界对照防 off-by-one）。审计计划 §四「转 backlog P2」裁决就此关闭。
-*   **N8/N10/N11（低，契约/UX）**：2026-12-07 复测结论回流后分头处置——**N8 已修复**（无子命令归位 exit 2 + 干净 stderr 文案；红灯 `test_no_subcommand_is_usage_error_exit2`，外部 e2e `test_no_args_is_error_exit1` 需重基线）；**N11 已修复**（diagnose JSON 耗时字段毫秒整数化，`report_schema_test` 语义锁随批翻转，字段名不变）；**N10 特征化已完成**（2026-12-07 实测：SIGTERM 中途杀 = exit 143 直杀无提示，**无半截工件**——全部工件运行完成后原子写入，数据完整性无风险；SIGINT 在非交互 shell 下不可测；缺口仅 UX 面，是否立项优雅退出待用户裁决，结论详见 [交接文档 §5.3](2026-12-07-flash-handoff-remaining-bugs.md)）。
+*   **N8/N10/N11（低，契约/UX）**：2026-12-07 复测结论回流后分头处置——**N8 已修复**（无子命令归位 exit 2 + 干净 stderr 文案；红灯 `test_no_subcommand_is_usage_error_exit2`，外部 e2e `test_no_args_is_error_exit1` 需重基线）；**N11 已修复**（diagnose JSON 耗时字段毫秒整数化，`report_schema_test` 语义锁随批翻转，字段名不变）；**N10 特征化已完成**（2026-12-07 实测 macOS arm64 debug · mock 3s 延迟中途 kill：SIGTERM 中途杀 = exit 143 直杀无提示，**无半截工件**——history/快照/incident/report 全部在运行完成后经 `AtomicFileWriter` 原子写入，数据完整性无风险；SIGINT 在非交互 shell 下继承 `SIG_IGN` 不可测；缺口仅 UX 面，是否立项优雅退出待用户裁决）。
 
 ### L. 优化与流程观察项（登记不阻塞发版）
 
@@ -215,4 +215,15 @@
 *   **外部 e2e-v060 对抗用例（70 条）整包回收入库**：AF-2…5 已为每项修复落红灯测试进 `cargo test`；整包回收属独立决策（维护成本 vs 覆盖收益），需要时自测试侧仓库取回。
 *   **AF-3c 范围收敛残留：body 内嵌 `[REDACTED]` 字面量**：N16 fail-closed 只拦 header 面——快照请求体/响应体内嵌的字面 `[REDACTED]`（如服务端本身回显掩码值）重放时仍透传。触发条件 = 真实重放误用反馈；修复方向与 N16 header 面同型（发送前扫描 + 有无 hints 分流文案）。
 *   **真实日志环境未测面（覆盖盲区登记，非缺陷）**：`http(s)://` loki/es 预设与 `docker://|compose://|k8s://` 源仅单测/占位靶场覆盖，未对真实 Loki/ES/docker 环境集成验证（外部走查 §8 局限）；usersim S02e/S02f/S08a 公网子用例在离线环境恒跳过。
+
+### N. 审计批延后组件化拆解（C1/C2 错峰队列，2026-12-07 审计批收口转入）
+
+*   **C1：`src/cli/dispatch.rs`（586 行，`fn dispatch` 559 行）目录模块化拆解（错峰至 `Wave 3` 合入 `rupost-m1` 之后）**：按域拆分为 `src/cli/dispatch/{mod.rs, test_cmd.rs, replay_cmd.rs, ai_cmd.rs, web_cmd.rs, inline_mode.rs}`（纯机械搬移、零语义变更、`mod.rs <= 120` 行）；因 `rupost-m1` 工作区亦改了 `dispatch.rs`（~18 行），延后至 `Wave 3` 合入后再拆可实现零冲突（T3b 重复阻塞包装已由 `collect_result_blocking` 合并，无需再做）。
+*   **C2：6 个存量超限生产文件正交拆解（受 `production_file_lines_ratchet` 保护只降不升，每拆完一项即从豁免表移除）**：
+    *   `src/report/html.rs`（780 行）：剥离 289 行纯静态 `embedded_css()` 至 `src/report/html_style.rs`（零逻辑风险，可在 `v0.6.1` 前随时顺手拆）。
+    *   `src/runner/engine/replayer.rs`（818 行）：拆为 `replayer/diff.rs` + `replayer/mod.rs`（错峰至 `Wave 4` M2 重放改造期间或收口后）。
+    *   `src/plugin/registry.rs`（904 行）：Manifest Schema 校验与文件系统发现缓存拆为 `registry/manifest.rs` + `registry/discovery.rs`（`Wave 5`）。
+    *   `src/plugin/driver.rs`（692 行）：缺失依赖诊断提示（`DepPattern`）独立为 `driver/dep_hint.rs`（`Wave 5`）。
+    *   `src/runner/protocol/ws_runner.rs`（670 行）：`execute_action` 帧动作状态机拆至 `ws_runner/actions.rs`（`Wave 5`）。
+    *   `src/plugin/pipeline.rs`（659 行）：Stdin/Env 载荷组装与脱敏分类独立为 `pipeline/payload.rs`（`Wave 5`）。
 *   **N4 按值掩码裸值边界（2026-12-07 A1 出口闭环遗留登记）**：自身凭据值通道按既有决策表契约只产出**整串头值**（如 `Bearer tok8char`）——服务端响应体若以**裸值**形态独立回显（`{"echo":"tok8char"}`，无前缀上下文），按值替换不命中（值形态规则 `<10` 字符也不命中）。修复方向 = `collect_sensitive_header_values` 增产剥离 scheme 前缀的第二形态（需同步翻转 `test_own_credential_values_decision_table` 的 `len` 断言，属契约变更非补漏）。触发条件 = 真实泄漏反馈或下一轮审计升级。

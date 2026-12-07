@@ -325,7 +325,7 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 
 ## 15. 出口面枚举与跨文档断言纪律（2026-12-05 ~ 2026-12-07 外部审计批修提炼）
 
-> 来源：v0.6.0→`2e7118a` 外部全功能走查复核与同日 N4-partial/N6/N8/N10/N11 批修（台账见 [future_backlog K/L/M 节](../plans/future_backlog.md)，设计记录见 [交接复盘](../plans/2026-12-07-flash-handoff-remaining-bugs.md)）。核心教训：**修复面清单靠人脑枚举必漏**——AF-3b 的 grep 枚举法只用了报告面就漏了快照链路；**文字状态断言无锚点背书必漂移**——CHANGELOG 覆盖面声明失实存活一个发布周期、审计计划「转 backlog」三项悬空数周。
+> 来源：v0.6.0→`2e7118a` 外部全功能走查复核与同日 N4-partial/N6/N8/N10/N11 批修（台账与特征化结论见 [future_backlog K/L/M 节](../plans/future_backlog.md)）。核心教训：**修复面清单靠人脑枚举必漏**——AF-3b 的 grep 枚举法只用了报告面就漏了快照链路；**文字状态断言无锚点背书必漂移**——CHANGELOG 覆盖面声明失实存活一个发布周期、审计计划「转 backlog」三项悬空数周。
 
 ### 15.1 脱敏/展示语义变更先枚举全部出口面（含非报告类工件）⚓
 ***事故（N4-partial，2026-12-07）**：AF-3b 按值掩码通道 `own_credential_values` 只接了报告面出口，incident 复现包 `snapshot.json` 的响应体镜像被漏——服务端回显凭据在复现包明文落盘，外部走查 xfail 维持红到下一批才修（`a7906f6f`）。*
@@ -351,7 +351,7 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 
 ## 16. Code Review、KISS 与组件化准入清单（2026-12-07 全库审计提炼）
 
-> 来源：2026-12-07 全库 Code Review 交接审计（[执行手册](../plans/2026-12-07-flash-handoff-code-review-audit-and-rules.md)）。本节是**审查入口索引**：五维必查项锚定既有章节正文，不复制条款；KISS 与组件化两条为本节新增的量化红线。
+> 来源：2026-12-07 全库 Code Review 交接审计（交付记录见 [progress_summary](../plans/progress_summary.md)，延后拆解队列见 [future_backlog N 节](../plans/future_backlog.md)）。本节是**审查入口索引**：五维必查项锚定既有章节正文，不复制条款；KISS 与组件化两条为本节新增的量化红线。
 
 ### 16.1 五维必查索引（审查按此逐维过，细节看锚定章节）
 

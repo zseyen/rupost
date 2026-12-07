@@ -548,7 +548,7 @@ fn reqwest_blocking_confined_to_wrapped_log_source() {
 const DEFAULT_MAX_PROD_LINES: usize = 650;
 
 /// 存量超限豁免名单（2026-12-07 实测校准，只许降不许升）：
-/// 拆分方案登记于 doc/plans/2026-12-07-flash-handoff-code-review-audit-and-rules.md Card C2，
+/// 拆分方案登记于 doc/plans/future_backlog.md N 节（C2 错峰队列），
 /// 每拆完一个文件把对应项从名单删除。
 const LEGACY_LARGE_PROD_FILES: &[(&str, usize)] = &[
     ("src/plugin/registry.rs", 904),
@@ -588,6 +588,6 @@ fn production_file_lines_ratchet() {
     }
     assert!(
         violations.is_empty(),
-        "生产行数棘轮超限（standards §16.3 组件化拆分红线；存量拆分方案见审计手册 Card C2）:\n{violations:#?}"
+        "生产行数棘轮超限（standards §16.3 组件化拆分红线；存量拆分方案见 doc/plans/future_backlog.md N 节 C2）:\n{violations:#?}"
     );
 }

@@ -1,6 +1,6 @@
 # RuPost 统一演进与冷启动执行计划（2026-12-05）
 
-> **状态**：`执行中`（2026-12-07 更新：Wave 0 与审计 Wave 1.5 AF-1…AF-6 已完成并经外部全功能走查复核（0 真实回归）；Wave 1（G26）待启动）——原始收敛来源：`web-pitfalls-playbook`、`rupost-m1` 工作区 `m1-preflight-seed`、`doc-lifecyle`（`xtqwnzmn`）与 `lifecycle` 计划
+> **状态**：`执行中`（2026-12-07 更新：Wave 0、Wave 1.5 AF-1…AF-6、单包+测试合并、Wave 1 G26 与 Wave 2 C2-CS-1…4 全部完成并通过全量门禁，待用户确认版本号 bump `0.6.1` 后发版；下一步 `Wave 3` M1 合入）——原始收敛来源：`web-pitfalls-playbook`、`rupost-m1` 工作区 `m1-preflight-seed`、`doc-lifecyle`（`xtqwnzmn`）与 `lifecycle` 计划
 > **日落条款**：Wave 0–Wave 2 若未于 `2026-12-31` 前完成落地，本计划文档自动归档至历史并重审。
 > **边界约定**：不修改已 `Accepted` 的 `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/` 核心文档；本文件承载跨源收敛后的统一执行序列、Bug 修复、冷启动促进包、M1/M2 收口、发版指引与 AI 模块解耦方案。
 

@@ -1,6 +1,6 @@
 [package]
 name = "rupost"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.89"
 description = "Local-first, document-driven API testing CLI: living .http/.md docs as regression tests, redacted replayable incident bundles, TUI and web workbenches"

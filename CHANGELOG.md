@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-07
+
 ### Added
 
 - **否定包含断言 `!contains` / `not contains`（Wave 2 C2-CS-1 / NEG-1）**：

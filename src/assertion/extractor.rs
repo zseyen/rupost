@@ -1,5 +1,5 @@
 use crate::assertion::types::{AssertError, AssertTarget, AssertValue, ValuePath};
-use crate::http::Response;
+use crate::http::{Response, extract_header_joined};
 
 /// 从断言目标中提取值
 pub fn extract_value(
@@ -31,13 +31,8 @@ impl AssertTarget for Response {
     }
 
     fn extract_header(&self, name: &str) -> Result<String, AssertError> {
-        let value = self
-            .headers
-            .get(name)
-            .ok_or_else(|| AssertError::PathNotFound(format!("Header '{}' not found", name)))?;
-        value.to_str().map(|s| s.to_string()).map_err(|e| {
-            AssertError::ExtractionError(format!("Failed to convert header value to string: {}", e))
-        })
+        extract_header_joined(&self.headers, name)
+            .ok_or_else(|| AssertError::PathNotFound(format!("Header '{}' not found", name)))
     }
 
     fn extract_body(&self, segments: &[String]) -> Result<AssertValue, AssertError> {
@@ -212,7 +207,7 @@ mod tests {
     use super::*;
     use crate::http::Response;
     use crate::http::types::Status;
-    use reqwest::header::HeaderMap;
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
     use std::time::Duration;
 
     fn create_test_response(status: u16, body: &str) -> Response {
@@ -249,7 +244,98 @@ mod tests {
     fn test_extract_header_not_found() {
         let response = create_test_response(200, "{}");
         let result = extract_value(&response, &ValuePath::Header("missing".to_string()));
-        assert!(result.is_err());
+        assert!(matches!(result, Err(AssertError::PathNotFound(_))));
+    }
+
+    #[test]
+    fn test_extract_header_multi_value_and_utf8_table() {
+        struct Case {
+            name: &'static str,
+            pairs: Vec<(&'static str, &'static [u8])>,
+            query: &'static str,
+            expected: Option<&'static str>,
+        }
+
+        let cases = [
+            Case {
+                name: "single value",
+                pairs: vec![("x-single", b"only-one")],
+                query: "x-single",
+                expected: Some("only-one"),
+            },
+            Case {
+                name: "duplicate Access-Control-Allow-Origin",
+                pairs: vec![
+                    ("access-control-allow-origin", b"https://a.com"),
+                    ("access-control-allow-origin", b"https://b.com"),
+                ],
+                query: "Access-Control-Allow-Origin",
+                expected: Some("https://a.com, https://b.com"),
+            },
+            Case {
+                name: "multiple Set-Cookie containing commas inside Expires",
+                pairs: vec![
+                    (
+                        "set-cookie",
+                        b"sid=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/",
+                    ),
+                    (
+                        "set-cookie",
+                        b"theme=dark; Expires=Thu, 22 Oct 2026 07:28:00 GMT; HttpOnly",
+                    ),
+                ],
+                query: "Set-Cookie",
+                expected: Some(
+                    "sid=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/, theme=dark; Expires=Thu, 22 Oct 2026 07:28:00 GMT; HttpOnly",
+                ),
+            },
+            Case {
+                name: "missing header returns PathNotFound",
+                pairs: vec![("x-other", b"v")],
+                query: "x-missing",
+                expected: None,
+            },
+            Case {
+                name: "non-ASCII UTF-8 header",
+                pairs: vec![("x-note", "中文备注".as_bytes())],
+                query: "X-Note",
+                expected: Some("中文备注"),
+            },
+        ];
+
+        for case in cases {
+            let mut headers = HeaderMap::new();
+            for (k, v) in case.pairs {
+                let name = HeaderName::from_bytes(k.as_bytes()).unwrap();
+                let val = HeaderValue::from_bytes(v).unwrap();
+                headers.append(name, val);
+            }
+            let response = Response {
+                status: Status::new(200).unwrap(),
+                headers,
+                body: "{}".to_string(),
+                duration: Duration::from_millis(10),
+                ttfb: Duration::from_millis(0),
+                transfer: Duration::from_millis(0),
+                diagnose_report: None,
+            };
+
+            let got = extract_value(&response, &ValuePath::Header(case.query.to_string()));
+            match case.expected {
+                Some(exp) => assert_eq!(
+                    got.unwrap(),
+                    AssertValue::String(exp.to_string()),
+                    "case: {}",
+                    case.name
+                ),
+                None => assert!(
+                    matches!(got, Err(AssertError::PathNotFound(_))),
+                    "case: {} expected PathNotFound, got {:?}",
+                    case.name,
+                    got
+                ),
+            }
+        }
     }
 
     #[test]

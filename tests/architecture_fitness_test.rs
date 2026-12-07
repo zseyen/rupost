@@ -171,6 +171,8 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     // variable
     ("variable", "diagnostics"),
     ("variable", "error"),
+    // G26: variable/capture 复用 http::extract_header_joined 多值头合并 SSOT
+    ("variable", "http"),
     ("variable", "parser"),
     ("variable", "platform"),
     ("variable", "security"),
@@ -223,6 +225,8 @@ const GATED_EDGES: &[(&str, &str, &[&str])] = &[
         "parser",
         &["src/variable/resolver.rs", "src/variable/capture.rs"],
     ),
+    // G26: capture 复用 http::extract_header_joined 多值 Header 合并提取 SSOT；防漂移锁定于 capture.rs
+    ("variable", "http", &["src/variable/capture.rs"]),
     ("utils", "http", &["src/utils/formatter.rs"]),
     ("parser", "http", &["src/parser/http_file.rs"]),
 ];

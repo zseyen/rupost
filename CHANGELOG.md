@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Changed
 
+- **多值响应 Header 合并提取与三端对齐（G26，行为变更）**：`@assert header.<name>`、`@capture ... header.<name>` 与 TUI `[2] Headers` 此前均调用 `HeaderMap::get()`，面对重复 `Access-Control-Allow-Origin` 或多条 `Set-Cookie` 等同名多值响应头时静默丢失第二条及后续值，且断言端使用 `.to_str()` 对非 ASCII 头报错。现收敛至 SSOT（`http::extract_header_joined` / `http::collect_header_values`）：提取与捕获按 RFC 7230 §3.2.2 保持原序以 `", "` 合并并统一 UTF-8 lossy 解码，TUI 按原序逐条多行展示全部值。**迁移提示**：若原有精确相等断言 `header.X == "..."` 针对多值头且依赖旧的“仅取首值”行为，需更新期望值或改用 `contains`；`Set-Cookie` 等含日期逗号的头值合并后亦含外层 `", "` 分隔。
 - **响应体内存上限（外部走查 N6，行为变更）**：响应体此前 `text()` 无上限整读（64MB 响应峰值 RSS 134–153MB）；现默认 **1MiB** 有界读取——满后继续读到 EOF **边读边丢弃**（连接正常收尾、内存有界），超限 body 保留截断前缀 + 结果注入显式警告 `response body truncated at …`（禁止静默截断）；状态码断言不受影响（用户裁决 2026-12-07：1MB 默认 + 截断警告语义）。配置：rupost.toml `[http].max_response_body_bytes`（省略或 0 = 默认；进程内首读冻结，与全库 rupost.toml 启动期一次性读取语义一致）。套件执行与 replay（`client.execute`）两链路同源覆盖（SSOT `read_body_capped`，边界单测含恰等上限对照）；replay 链路截断由与快照的比较差异显式暴露。SSE/WS 流式路径不在此限（独立面）。
 - **diagnose JSON 耗时字段毫秒整数化（外部走查 N11，值形态变更）**：`diagnose --report json` 与 JSON 测试报告内嵌 `diagnose_report` 的五个耗时字段（`dns_lookup_duration`/`tcp_connect_duration`/`tls_handshake_duration`/`ttfb`/`total_duration`）从 `{"secs":…,"nanos":…}` 对象改为**整数毫秒**（u64；`Option` 缺省仍为 `null`）——旧形态对 JSON 消费者不可读，与快照侧 `TimingWaterfallUs` 整数微秒口径对齐；**字段名不变**（diagnose 14 键 schema 集合稳定，`report_schema_test` 语义锁随批翻转）。本类型无反序列化消费者（grep 证），离线旧 JSON 需按旧形态读取。
 

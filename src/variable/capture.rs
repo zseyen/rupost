@@ -1,6 +1,7 @@
 #![allow(clippy::collapsible_if)]
 use crate::Result;
 use crate::error::RupostError;
+use crate::http::extract_header_joined;
 use reqwest::header::HeaderMap;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -231,10 +232,7 @@ pub fn capture_from_response(
                 }
             }
             CaptureSource::Header(name) => {
-                let Some(raw_val) = response_headers
-                    .get(name)
-                    .map(|v| String::from_utf8_lossy(v.as_bytes()).to_string())
-                else {
+                let Some(raw_val) = extract_header_joined(response_headers, name) else {
                     outcome.failures.push(format!(
                         "@capture {}: header '{}' not found",
                         capture.name, name
@@ -349,6 +347,7 @@ fn extract_from_json_path(json: &Value, path: &str) -> Result<String> {
 mod tests {
     use super::*;
     use crate::variable::VariableContext;
+    use reqwest::header::{HeaderName, HeaderValue};
 
     #[test]
     fn test_from_body() {
@@ -418,6 +417,103 @@ mod tests {
 
         let vars = capture_from_response(body, &headers, &captures).captured;
         assert_eq!(vars.get("auth_token").unwrap(), "header-token-123");
+    }
+
+    #[test]
+    fn test_capture_from_header_multi_value_and_utf8_table() {
+        struct Case {
+            name: &'static str,
+            pairs: Vec<(&'static str, &'static [u8])>,
+            header_query: &'static str,
+            expected: Option<&'static str>,
+        }
+
+        let cases = [
+            Case {
+                name: "single value",
+                pairs: vec![("x-token", b"single-1")],
+                header_query: "x-token",
+                expected: Some("single-1"),
+            },
+            Case {
+                name: "duplicate Access-Control-Allow-Origin",
+                pairs: vec![
+                    ("access-control-allow-origin", b"https://a.com"),
+                    ("access-control-allow-origin", b"https://b.com"),
+                ],
+                header_query: "Access-Control-Allow-Origin",
+                expected: Some("https://a.com, https://b.com"),
+            },
+            Case {
+                name: "multiple Set-Cookie containing commas inside Expires",
+                pairs: vec![
+                    (
+                        "set-cookie",
+                        b"sid=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/",
+                    ),
+                    (
+                        "set-cookie",
+                        b"theme=dark; Expires=Thu, 22 Oct 2026 07:28:00 GMT; HttpOnly",
+                    ),
+                ],
+                header_query: "Set-Cookie",
+                expected: Some(
+                    "sid=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/, theme=dark; Expires=Thu, 22 Oct 2026 07:28:00 GMT; HttpOnly",
+                ),
+            },
+            Case {
+                name: "missing header produces failure",
+                pairs: vec![("x-other", b"v")],
+                header_query: "X-Missing",
+                expected: None,
+            },
+            Case {
+                name: "non-ASCII UTF-8 header",
+                pairs: vec![("x-note", "中文备注".as_bytes())],
+                header_query: "X-Note",
+                expected: Some("中文备注"),
+            },
+        ];
+
+        for case in cases {
+            let mut headers = HeaderMap::new();
+            for (k, v) in case.pairs {
+                let name = HeaderName::from_bytes(k.as_bytes()).unwrap();
+                let val = HeaderValue::from_bytes(v).unwrap();
+                headers.append(name, val);
+            }
+            let captures = vec![VariableCapture::from_header("out", case.header_query)];
+            let outcome = capture_from_response("{}", &headers, &captures);
+            match case.expected {
+                Some(exp) => {
+                    assert!(
+                        outcome.failures.is_empty(),
+                        "case: {} unexpected failures: {:?}",
+                        case.name,
+                        outcome.failures
+                    );
+                    assert_eq!(
+                        outcome.captured.get("out").map(String::as_str),
+                        Some(exp),
+                        "case: {}",
+                        case.name
+                    );
+                }
+                None => {
+                    assert!(
+                        !outcome.captured.contains_key("out"),
+                        "case: {} should not capture missing header",
+                        case.name
+                    );
+                    assert_eq!(
+                        outcome.failures.len(),
+                        1,
+                        "case: {} expected 1 failure",
+                        case.name
+                    );
+                }
+            }
+        }
     }
 
     #[test]

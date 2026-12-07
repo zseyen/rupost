@@ -1,5 +1,6 @@
 pub mod client;
 pub mod diagnose;
+pub mod headers;
 pub mod llm_adapter;
 pub mod mock;
 pub mod request;
@@ -17,6 +18,7 @@ pub(crate) use client::{read_body_capped, resolve_max_response_body_bytes};
 pub use diagnose::{
     CertInfo, DiagnosticsReport, diagnose_url, diagnose_url_lenient, print_diagnose_report,
 };
+pub use headers::{collect_header_values, extract_header_joined};
 pub use llm_adapter::{LlmProvider, LlmStreamAdapter};
 pub use mock::MockLlmServer;
 pub use request::Request;

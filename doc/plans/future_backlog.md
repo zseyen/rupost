@@ -205,3 +205,13 @@
 *   **SIGPIPE exit 141 竞态（非缺陷，防误报）**：`| head` 管道竞态 debug 34/40、release 24/40 均现；登记防止未来走查误判为回归。
 *   **`--mode parallel` 按文件并行（预期管理/潜在改进）**：并行粒度是文件而非请求，单文件场景无加速（44ms/req 为本地 mock 延迟）；如对外宣传过请求级并行需澄清文档，或登记为产品改进项。
 *   **v0.6.1 发版前置清单（流程）**：① 版本 bump 一次性同步 Cargo.toml / `CHANGELOG.md` / e2e `RUPOST_EXPECT_VERSION` 锚点与 UA；② release workflow 须产出 musl 全平台资产（本轮 PR run 仅三平台 debug artifact）；③ musl 包到手后复验 N2/N13–N16 关键行为与 2 个 xfail（debug↔release↔musl 日志级别差异已证实存在，musl 未复验）；④ macOS/Windows 官方包至今仅做 sha256/`file` 校验未执行；⑤ 合入 `m1-preflight-seed` 前完成 `--phase m1` 云电脑走查。
+
+### M. 查漏补缺登记（2026-12-07：审计计划 §四「转 backlog」裁决的落位补全 + 覆盖盲区）
+
+> 以下条目在 [审计修复计划 §四](2026-12-05-external-test-audit-bugfix-plan.md) 已有裁决但长期未真正落位于本文件，此处补齐——防「裁决过、账没记」。
+
+*   **特征化 B：完整性 ≠ 真实性（manifest 签名需外部信任根）**：incident manifest 的 sha256 只防损坏不防伪造（可改快照后重算 digest）；防真实性需签名 + 外部信任根，当前威胁模型显式只防损坏。重开条件 = 出现「复现包来源不可信」的真实分发场景。
+*   **配置遮蔽 UX 提示（草稿 01 建议 4 / H1 产品侧）**：workdir 祖先链上的 `rupost.toml` 静默遮蔽用户预期配置——走查 harness 已用「仓外运行 + 启动自检 ABORT」缓解，产品侧上溯发现配置的行为仍在；修复方向 = 配置解析发现「非 cwd 祖先配置生效」时 stderr 一次性提示。触发条件 = 真实误用反馈。
+*   **外部 e2e-v060 对抗用例（70 条）整包回收入库**：AF-2…5 已为每项修复落红灯测试进 `cargo test`；整包回收属独立决策（维护成本 vs 覆盖收益），需要时自测试侧仓库取回。
+*   **AF-3c 范围收敛残留：body 内嵌 `[REDACTED]` 字面量**：N16 fail-closed 只拦 header 面——快照请求体/响应体内嵌的字面 `[REDACTED]`（如服务端本身回显掩码值）重放时仍透传。触发条件 = 真实重放误用反馈；修复方向与 N16 header 面同型（发送前扫描 + 有无 hints 分流文案）。
+*   **真实日志环境未测面（覆盖盲区登记，非缺陷）**：`http(s)://` loki/es 预设与 `docker://|compose://|k8s://` 源仅单测/占位靶场覆盖，未对真实 Loki/ES/docker 环境集成验证（外部走查 §8 局限）；usersim S02e/S02f/S08a 公网子用例在离线环境恒跳过。

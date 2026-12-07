@@ -218,7 +218,7 @@
 
 ### N. 审计批延后组件化拆解（C1/C2 错峰队列，2026-12-07 审计批收口转入）
 
-*   **C1：`src/cli/dispatch.rs`（586 行，`fn dispatch` 559 行）目录模块化拆解（错峰至 `Wave 3` 合入 `rupost-m1` 之后）**：按域拆分为 `src/cli/dispatch/{mod.rs, test_cmd.rs, replay_cmd.rs, ai_cmd.rs, web_cmd.rs, inline_mode.rs}`（纯机械搬移、零语义变更、`mod.rs <= 120` 行）；因 `rupost-m1` 工作区亦改了 `dispatch.rs`（~18 行），延后至 `Wave 3` 合入后再拆可实现零冲突（T3b 重复阻塞包装已由 `collect_result_blocking` 合并，无需再做）。
+*   ~~**C1：`src/cli/dispatch.rs`（586 行，`fn dispatch` 559 行）目录模块化拆解（错峰至 `Wave 3` 合入 `rupost-m1` 之后）**~~ **已完成（2026-12-08）**：已按域纯机械拆分为 `src/cli/dispatch/{mod.rs, test_cmd.rs, replay_cmd.rs, ai_cmd.rs, web_cmd.rs, inline_mode.rs}`（`dispatch` 函数薄路由 ~85 行，`mod.rs` 146 行）。
 *   **C2：6 个存量超限生产文件正交拆解（受 `production_file_lines_ratchet` 保护只降不升，每拆完一项即从豁免表移除）**：
     *   `src/report/html.rs`（780 行）：剥离 289 行纯静态 `embedded_css()` 至 `src/report/html_style.rs`（零逻辑风险，可在 `v0.6.1` 前随时顺手拆）。
     *   `src/runner/engine/replayer.rs`（818 行）：拆为 `replayer/diff.rs` + `replayer/mod.rs`（错峰至 `Wave 4` M2 重放改造期间或收口后）。

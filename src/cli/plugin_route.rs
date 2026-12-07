@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use rupost::Result;
 use rupost::http::Method;
+use rupost::http::url::has_http_scheme;
 use rupost::platform;
 use rupost::plugin::types::PluginHealthStatus;
 use rupost::plugin::{DiscoverOptions, PluginRegistry};
@@ -62,17 +63,20 @@ pub fn is_http_method_token(token: &str) -> bool {
     Method::is_standard(token)
 }
 
+fn starts_with_ignore_ascii_case(s: &str, prefix: &str) -> bool {
+    s.get(..prefix.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
+}
+
 /// `args[0]` 是否为 URL 直接内联形态（curl 风格省略方法）
 pub fn is_url_token(token: &str) -> bool {
-    let lower = token.to_ascii_lowercase();
-    lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("ws://")
-        || lower.starts_with("wss://")
-        || lower.starts_with("localhost")
-        || lower.starts_with("127.")
-        || lower.starts_with("0.0.0.0")
-        || lower.starts_with("[::1]")
+    has_http_scheme(token)
+        || starts_with_ignore_ascii_case(token, "ws://")
+        || starts_with_ignore_ascii_case(token, "wss://")
+        || starts_with_ignore_ascii_case(token, "localhost")
+        || starts_with_ignore_ascii_case(token, "127.")
+        || starts_with_ignore_ascii_case(token, "0.0.0.0")
+        || starts_with_ignore_ascii_case(token, "[::1]")
 }
 
 /// 路由裁决（03-plugin-spi-and-degradation.md §6.1）

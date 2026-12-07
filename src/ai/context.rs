@@ -58,7 +58,7 @@ fn entry_to_context(idx: usize, e: &HistoryEntry, mask: bool) -> String {
         .iter()
         .map(|(k, v)| {
             let k = k.as_str();
-            let raw_v = v.to_str().unwrap_or("(binary)");
+            let raw_v = std::str::from_utf8(v.as_bytes()).unwrap_or("(binary)");
             if mask {
                 format!("{}: {}", k, redact_header_value(k, raw_v))
             } else {
@@ -246,6 +246,27 @@ mod tests {
         std::fs::write(&path, "y".repeat(9000)).unwrap();
         let ctx = response_file_context(path.to_str().unwrap(), true).unwrap();
         assert!(ctx.contains("[truncated]"));
+    }
+
+    /// A3（2026-12-07 审计）：合法非 ASCII UTF-8 请求头值必须保真进入 AI 上下文，
+    /// 仅真正非 UTF-8 原始字节回落 `(binary)`（反假守护：恢复 to_str().unwrap_or → 第一条红）。
+    #[test]
+    fn test_entry_context_preserves_utf8_header_and_marks_invalid_bytes_binary() {
+        let mut e = entry(1, "http://api.local/v1/org", None, None);
+        e.request.headers.insert(
+            "x-org",
+            reqwest::header::HeaderValue::from_bytes("研发部".as_bytes()).unwrap(),
+        );
+        e.request.headers.insert(
+            "x-raw",
+            reqwest::header::HeaderValue::from_bytes(&[0xFF, 0xFE]).unwrap(),
+        );
+        let ctx = entry_to_context(1, &e, true);
+        assert!(ctx.contains("x-org: 研发部"), "合法 UTF-8 头应保真: {ctx}");
+        assert!(
+            ctx.contains("x-raw: (binary)"),
+            "非 UTF-8 字节应回落 (binary): {ctx}"
+        );
     }
 
     /// N4 出口闭环（2026-12-07 审计 A1）：mask 模式下服务端回显自身凭据

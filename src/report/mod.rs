@@ -4,6 +4,8 @@ pub mod json;
 pub mod junit;
 pub mod types;
 
+use std::path::PathBuf;
+
 pub use contract::{
     CONTRACT_SCHEMA_VERSION, ContractDrift, ContractEntry, ContractSummary, build_contract_summary,
     diff_contracts, load_baseline, save_baseline,
@@ -18,7 +20,7 @@ pub use types::{
 
 /// 门面函数：从文件运行结果列表直接生成静态自包含 HTML 测试报告
 pub fn generate_html_report(
-    file_results: &[(std::path::PathBuf, Vec<crate::runner::types::TestResult>)],
+    file_results: &[(PathBuf, Vec<crate::runner::types::TestResult>)],
     title: Option<&str>,
     environment: Option<&str>,
 ) -> crate::Result<String> {
@@ -48,7 +50,7 @@ pub enum ReportFileFormat {
 /// stdout 纯净可在进程内直接断言——审查 P0-2/P0-3）
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReportWriteOutcome {
-    pub path: std::path::PathBuf,
+    pub path: PathBuf,
     pub format: ReportFileFormat,
     /// 目标文件在写出前已存在（被覆盖）
     pub overwritten: bool,
@@ -83,7 +85,7 @@ pub fn determine_report_format(report: &str, report_file: &str) -> ReportFileFor
 /// - 其余情形不产生文件输出（返回 `None`）；
 /// - 覆盖提示以数据形态返回（`overwritten`），由派发层渲染到 stderr。
 pub fn write_report_files(
-    batch_results: &[(std::path::PathBuf, Vec<crate::runner::types::TestResult>)],
+    batch_results: &[(PathBuf, Vec<crate::runner::types::TestResult>)],
     report: &str,
     report_file: Option<&str>,
     environment: Option<&str>,
@@ -93,29 +95,20 @@ pub fn write_report_files(
 
 /// M0-Pre (C1-0a)：带显式密钥值清单的报告落盘（`--mask-secret-value` 全出口同源）
 pub fn write_report_files_with_secrets(
-    batch_results: &[(std::path::PathBuf, Vec<crate::runner::types::TestResult>)],
+    batch_results: &[(PathBuf, Vec<crate::runner::types::TestResult>)],
     report: &str,
     report_file: Option<&str>,
     environment: Option<&str>,
     secret_values: &[String],
 ) -> crate::Result<Option<ReportWriteOutcome>> {
     let (path, format) = match report_file {
-        Some(p) => (
-            std::path::PathBuf::from(p),
-            determine_report_format(report, p),
-        ),
+        Some(p) => (PathBuf::from(p), determine_report_format(report, p)),
         None => {
             if report.eq_ignore_ascii_case("html") {
-                (
-                    std::path::PathBuf::from("rupost-report.html"),
-                    ReportFileFormat::Html,
-                )
+                (PathBuf::from("rupost-report.html"), ReportFileFormat::Html)
             } else if report.eq_ignore_ascii_case("junit") || report.eq_ignore_ascii_case("xml") {
                 // M1：`--report junit` 无 report_file → 默认落盘 rupost-junit.xml
-                (
-                    std::path::PathBuf::from("rupost-junit.xml"),
-                    ReportFileFormat::Junit,
-                )
+                (PathBuf::from("rupost-junit.xml"), ReportFileFormat::Junit)
             } else {
                 return Ok(None);
             }

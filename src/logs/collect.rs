@@ -193,7 +193,13 @@ fn fetch_uri(
         spec.argv = Some(crate::logs::sources::cmd::split_command_line(&line));
         return fetch_named(spec, query, opts);
     }
-    if uri.starts_with("http://") || uri.starts_with("https://") {
+    if uri
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        || uri
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
         let mut spec = LogSourceSpec::named("cli");
         spec.url = Some(uri.to_string());
         return Ok(HttpLogSource::from_spec(spec)?.fetch(query));
@@ -688,5 +694,20 @@ mod tests {
         let q = build_query(Some("rid".to_string()), None, "GET", "http://h/x", None, 0);
         let err = collect_result(&opts, &q).unwrap_err();
         assert!(matches!(err, RupostError::LogSourceError(_)));
+    }
+
+    /// A3（2026-12-07 审计）：大写 `HTTP://` / `HTTPS://` scheme 不得被拒为未支持 scheme，
+    /// 须大小写无关路由至 HttpLogSource（反假守护：恢复大小写敏感 starts_with → 报未支持 scheme 变红）。
+    #[test]
+    fn uppercase_http_scheme_routes_to_http_source() {
+        let opts = LogCollectOptions::from_arg(
+            Some("HTTP://127.0.0.1:1/loki".to_string()),
+            5,
+            false,
+            false,
+        );
+        let q = build_query(Some("rid".to_string()), None, "GET", "http://h/x", None, 0);
+        let res = collect_result(&opts, &q).expect("HTTP:// 应路由至 HttpLogSource 并返回取证结果");
+        assert_ne!(res.status, LogFetchStatus::Matched);
     }
 }

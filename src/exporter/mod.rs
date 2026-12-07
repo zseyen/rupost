@@ -6,6 +6,7 @@ pub mod types;
 
 use crate::Result;
 use crate::RupostError;
+use std::path::PathBuf;
 pub use types::{ExportOptions, ExportRunOptions};
 
 /// 执行命令导出的机制层主逻辑
@@ -67,10 +68,8 @@ pub fn run_export(opts: ExportRunOptions) -> Result<()> {
 
     // 4. 加载 CookieStore (若指定了 cookie_file)
     let cookie_store = if let Some(ref cf) = opts.cookie_file {
-        let resolved = crate::middleware::resolve_cookie_path(
-            std::path::PathBuf::from(cf),
-            opts.env.as_deref(),
-        )?;
+        let resolved =
+            crate::middleware::resolve_cookie_path(PathBuf::from(cf), opts.env.as_deref())?;
         if resolved.exists() {
             let file = std::fs::File::open(&resolved)?;
             let reader = std::io::BufReader::new(file);

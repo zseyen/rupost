@@ -3,15 +3,16 @@
 //! （解耦提案 v2 Phase 2）；`V`/`M` 键委托 `tui::integrations` 为既有先例。
 
 use super::nav;
+use crate::tui::event::TuiEvent;
 use crate::tui::state::{AppState, InputMode};
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc;
 
 /// 处理编辑器面板按键（包括触发运行测试请求与 WS 交互会话）
 pub(super) async fn handle_editor_key(
     state: &mut AppState,
     key: KeyEvent,
-    event_tx: &mpsc::Sender<crate::tui::event::TuiEvent>,
+    event_tx: &mpsc::Sender<TuiEvent>,
 ) {
     if state.show_help {
         return;
@@ -35,17 +36,11 @@ pub(super) async fn handle_editor_key(
             }
             // R8：`X`/`Shift+X` 导出当前请求为 curl 命令（脱敏/原样）
             KeyCode::Char('X') => {
-                let redact = !key
-                    .modifiers
-                    .contains(crossterm::event::KeyModifiers::SHIFT);
+                let redact = !key.modifiers.contains(KeyModifiers::SHIFT);
                 super::actions::export::export_current_request(state, redact);
             }
             // R9：`Ctrl+S` 保存当前请求/响应快照（默认脱敏）
-            KeyCode::Char('s')
-                if key
-                    .modifiers
-                    .contains(crossterm::event::KeyModifiers::CONTROL) =>
-            {
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 super::actions::snapshot::save_current_snapshot(state);
             }
             // R10：`V` 重放最新快照

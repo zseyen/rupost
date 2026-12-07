@@ -1,6 +1,6 @@
 # RuPost 统一演进与冷启动执行计划（2026-12-05）
 
-> **状态**：`Proposed`（已收敛 `web-pitfalls-playbook`、`rupost-m1` 工作区 `m1-preflight-seed`、`doc-lifecyle`（`xtqwnzmn`）与 `lifecycle` 计划）
+> **状态**：`执行中`（2026-12-07 更新：Wave 0 与审计 Wave 1.5 AF-1…AF-6 已完成并经外部全功能走查复核（0 真实回归）；Wave 1（G26）待启动）——原始收敛来源：`web-pitfalls-playbook`、`rupost-m1` 工作区 `m1-preflight-seed`、`doc-lifecyle`（`xtqwnzmn`）与 `lifecycle` 计划
 > **日落条款**：Wave 0–Wave 2 若未于 `2026-12-31` 前完成落地，本计划文档自动归档至历史并重审。
 > **边界约定**：不修改已 `Accepted` 的 `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/` 核心文档；本文件承载跨源收敛后的统一执行序列、Bug 修复、冷启动促进包、M1/M2 收口、发版指引与 AI 模块解耦方案。
 
@@ -10,10 +10,10 @@
 
 | 来源 / 分支 | 当前状态（2026-12-05 实测） | 处置策略 |
 | :--- | :--- | :--- |
-| **`main`** (`qumuomzx` / `668e7fe8`) | M0-Pre / F1 / M0 + PR #21（N-1 走查与契约门禁）已合入 | 统一合流主干 |
-| **默认工作区** (`uvvusyzl` / `3704df0b`) | `refactor(cleanup)` 死代码清理提交 | 合入 `main` |
-| **`rupost-m1` 工作区** (`m1-preflight-seed`: `vvplqvyk` → `zyxooyvt`) | 已完成 **M1 C2-1**（11 场景红灯）与 **M1 C2-2**（`preflight` 6/6 全绿）；剩余 **M1 C2-3**（`@seed` 5 场景红灯） | Rebase 至 `main` 后收口 |
-| **`doc-lifecyle`** (`xtqwnzmn` / `10ecdf7d`) | 滞后于 `main`（基于 `v0.5.1`）；计划正文已全量进 `main`，唯一未合入资产为 `doc/competition/2026-12-03-lifecycle-competitor-differentiation.md`（+65 行） | **严禁直接 merge/rebase**；单文件提取该竞品文档至 `main`，随后删除旧 bookmark |
+| **`main`** | M0-Pre / F1 / M0 + PR #21（N-1 走查与契约门禁）+ PR #22（AF 审计批修 Wave 1.5）已合入；2026-12-07 @ `1053c84a`（发行准备文档批次整合提交，8 files +166/−16） | 统一合流主干 |
+| **默认工作区** (`uvvusyzl` / `3704df0b`) | `refactor(cleanup)` 死代码清理提交 | ✅ 已合入 `main`（随 PR #22 列车）；2026-12-07 发行准备文档批次 5 笔整合为 `1053c84a` rebase 合入 |
+| **`rupost-m1` 工作区** (`m1-preflight-seed`) | **M1 C2-1 / C2-2 / C2-3 代码面全部完成**（`preflight` 子命令 + `@seed` 三阶段执行机；`preflight_and_seed_test` 12/12 全绿 + 双变异探针） | 待 `--phase m1` 云电脑走查后合入 `main` |
+| **`doc-lifecyle`** (`xtqwnzmn` / `10ecdf7d`) | 滞后于 `main`（基于 `v0.5.1`）；计划正文已全量进 `main` | ✅ C0-1 已执行（2026-12-07）：竞品文档 `2026-12-03-lifecycle-competitor-differentiation.md` 已随整合批次落 `main`，过期 bookmark 已删除 |
 | **`web-pitfalls-playbook`** | 产出的工程需求：**G26**（多值 Header 合并提取）、**NEG-1**（`!contains` / `not contains` + 空满足观测 + Triage 签名 + DSL 治理上限）、**分发补齐**（`install.sh` 微调 + `binstall` + Docker）、**H4**（部署后持续外部探针） | 并入本计划 Wave 1 / Wave 2 / Wave 5 |
 
 ---

@@ -188,3 +188,20 @@
 *   **`file://` 目录/TOCTOU 边缘**（P3）：`src/logs/sources/file.rs` 读循环 `let Ok(lines) = … else { continue; }`——主路径是**目录**时 `metadata()` 通过、读取静默 continue → exit 1（未命中），与 N13「路径写错 → exit 2」意图边缘不一致；metadata 与读取之间的竞态同理。低频（主流错误是路径不存在，已被 N13 覆盖）；触发条件 = 出现「指向目录却报未命中」的真实误用反馈。
 *   **walkthrough W17 cmd 臂全量 readlines**（P4）：`run_walkthrough.py` W17 的 cmd 臂 `readlines()` 全量加载后取尾 50，宜改 `collections.deque(f, maxlen=50)` 内存有界；harness 规模日志（MB 级）下现状可接受，触发条件 = 走查日志体积进入百 MB 量级。
 *   **walkthrough 启动自检 while 祖先链**（P4）：手写 `while` 上溯可换 `Path(workdir).resolve().parents` 省约 5 行；纯风格，零行为差，随下次触碰该文件时顺带。
+
+---
+
+## 📌 2026-12-07 外部全功能走查复核登记（来源：v0.6.0→`2e7118a` 走查报告回流——官方 CI debug 包与本机 release 双包交叉验证，cargo 1506/0、e2e 235/0/2、`--phase all` 17/8/1 三连一致，**0 真实回归**；[审计修复计划 §四](2026-12-05-external-test-audit-bugfix-plan.md) 移交测试侧复测项结论回流）
+
+### K. 待处理 Bug（按优先级；均不阻塞 v0.6.1 发版，N4-partial 建议随发版批修）
+
+*   **N4-partial：incident 快照响应体回显凭据（中，安全，唯一安全类残留）**：AF-3b 后报告四格式已掩，但 incident bundle 的响应体快照仍含服务端回显的自身凭据（外部套件 xfail 维持红）。注意：`CHANGELOG.md` `[Unreleased]` AF-3b 行「incident 经单一管线继承」与该实测不符，修复时一并勘误。修复方向：快照 body 落盘前过同一 `RedactionPolicy` 管线（SSOT，严禁平行实现）；红灯 = 外部 xfail 反转或仓内回显靶场扩 incident 工件断言。
+*   **N6：响应体整体缓冲无上限（低-中，资源）**：64MB 响应峰值 RSS 134–153MB（debug/release 同形态）。§四 裁决「转 future_backlog P2」于此正式落位：流式上限属设计变更（影响 capture/断言/快照三面），独立设计批次，不塞 patch 批。
+*   **N8/N10/N11（低，契约/UX）**：2026-12-07 复测结论——N8 无子命令仍 exit 1 + 带时间戳 tracing ERROR（debug/release 一致，未证实修复）；N10/N11 未系统重测。按 §四「复测结论回来再决定」条款登记在案，若立项走低优 AF 批。
+
+### L. 优化与流程观察项（登记不阻塞发版）
+
+*   **debug 构建日志语义（非缺陷，文档指引）**：debug 包 stderr 默认多 DEBUG 行（`cfg!(debug_assertions)` → 缺省 `warn,rupost=debug`）；`RUST_LOG=off` 连 WARN/ERROR 一并吞掉（3 条依赖日志文案的 e2e 失败，release 同样）——文档应给「降噪用 `RUST_LOG=warn`」指引；`RUPOST_LOG` 环境变量不生效，如文档有宣传需澄清。
+*   **SIGPIPE exit 141 竞态（非缺陷，防误报）**：`| head` 管道竞态 debug 34/40、release 24/40 均现；登记防止未来走查误判为回归。
+*   **`--mode parallel` 按文件并行（预期管理/潜在改进）**：并行粒度是文件而非请求，单文件场景无加速（44ms/req 为本地 mock 延迟）；如对外宣传过请求级并行需澄清文档，或登记为产品改进项。
+*   **v0.6.1 发版前置清单（流程）**：① 版本 bump 一次性同步 Cargo.toml / `CHANGELOG.md` / e2e `RUPOST_EXPECT_VERSION` 锚点与 UA；② release workflow 须产出 musl 全平台资产（本轮 PR run 仅三平台 debug artifact）；③ musl 包到手后复验 N2/N13–N16 关键行为与 2 个 xfail（debug↔release↔musl 日志级别差异已证实存在，musl 未复验）；④ macOS/Windows 官方包至今仅做 sha256/`file` 校验未执行；⑤ 合入 `m1-preflight-seed` 前完成 `--phase m1` 云电脑走查。

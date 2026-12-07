@@ -104,9 +104,9 @@
 
 | 项 | 处置 |
 | :--- | :--- |
-| N6（响应体无上限） | 转 `future_backlog` P2——流式上限属设计变更（影响 capture/断言/快照三面），不塞进 patch 批 |
+| N6（响应体无上限） | 转 `future_backlog` P2——流式上限属设计变更（影响 capture/断言/快照三面），不塞进 patch 批（✅ 2026-12-07 已落位 [future_backlog](future_backlog.md) K 节） |
 | 特征化 B（完整性 ≠ 真实性） | 设计注记入 backlog：manifest 签名需外部信任根，当前威胁模型只防损坏 |
-| N8/N10/N11 | **移交测试侧复测**（本轮未重测），复测结论回来再决定是否立 AF 批次 |
+| N8/N10/N11 | **移交测试侧复测**（本轮未重测），复测结论回来再决定是否立 AF 批次（✅ 2026-12-07 复测回流：N8 无子命令仍 exit 1 未证实修复，N10/N11 未重测——结论与处置见 [future_backlog](future_backlog.md) K 节，不阻塞 v0.6.1） |
 | 草稿 05（walkthrough phase 进 CI / nightly 预期红报告 / 拆分冒烟测试） | **否决**——走查包定位是里程碑验收仪器而非 CI 内容；实测隔离 phase 对本批全部产品 bug 均为绿，CI 化无捕获收益；持续回归保护由 `cargo test --workspace` + `verify_features.sh` 承担（裁决依据见 AF-1 修订） |
 | 外部 e2e-v060 对抗用例（70 条）整包回收入库 | 转 backlog——AF-2…5 已为每项修复落红灯测试进 `cargo test`；整包回收属独立决策，不在本批 |
 | M1/M2 走查红灯 | 预期（未交付），归统一路线图 Wave 3/4，不在此修 |

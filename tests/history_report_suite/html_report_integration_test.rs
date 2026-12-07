@@ -252,6 +252,7 @@ fn test_offline_json_report_to_html_generation() {
         diagnose_report: None,
         response_body_snippet: None,
         masking: None,
+        absent_satisfied_count: None,
     };
 
     let file_report = JsonFileReport {

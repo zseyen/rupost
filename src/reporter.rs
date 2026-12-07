@@ -1,6 +1,20 @@
 use crate::runner::types::{TestResult, TestSummary};
 use crate::utils::{ResponseFormat, ResponseFormatter};
 use colored::Colorize;
+use std::io::Write;
+
+/// C2-CS-2：格式化否定断言空满足提示；仅当空满足条数 > 0 时返回 `Some(...)`
+pub fn format_empty_satisfaction_notice(
+    empty_satisfaction: usize,
+    negative_total: usize,
+) -> Option<String> {
+    if empty_satisfaction == 0 {
+        return None;
+    }
+    Some(format!(
+        "{empty_satisfaction}/{negative_total} 条否定断言为空满足（absent → pass）"
+    ))
+}
 
 /// 终端渲染器：测试结果/摘要/批量汇总的彩色打印（JSON 契约见 `crate::report::json`）
 pub struct TestReporter {
@@ -222,62 +236,81 @@ impl TestReporter {
 
     /// 打印测试摘要
     pub fn print_summary(&self, summary: &TestSummary) {
-        println!("\n{}", "━".repeat(50));
-        println!("{}", "Summary".bold());
-        println!("{}", "━".repeat(50));
+        let _ = self.write_summary(summary, &mut std::io::stdout());
+    }
+
+    /// 将测试摘要写入指定 writer（终端与测试共用同一输出形态）
+    pub fn write_summary(&self, summary: &TestSummary, w: &mut impl Write) -> std::io::Result<()> {
+        writeln!(w, "\n{}", "━".repeat(50))?;
+        writeln!(w, "{}", "Summary".bold())?;
+        writeln!(w, "{}", "━".repeat(50))?;
 
         if summary.skipped > 0 {
-            println!(
+            writeln!(
+                w,
                 "  {}: {} passed, {} failed, {} skipped, {} total",
                 "Tests".bold(),
                 summary.passed.to_string().green(),
                 summary.failed.to_string().red(),
                 summary.skipped.to_string().dimmed(),
                 summary.total
-            );
+            )?;
         } else if summary.failed == 0 {
-            println!(
+            writeln!(
+                w,
                 "  {}: {} passed, {} total",
                 "Tests".bold(),
                 summary.passed.to_string().green(),
                 summary.total
-            );
+            )?;
         } else {
-            println!(
+            writeln!(
+                w,
                 "  {}: {} passed, {} failed, {} total",
                 "Tests".bold(),
                 summary.passed.to_string().green(),
                 summary.failed.to_string().red(),
                 summary.total
-            );
+            )?;
         }
 
         // 显示断言统计
         if summary.total_assertions > 0 {
             if summary.failed_assertions == 0 {
-                println!(
+                writeln!(
+                    w,
                     "  {}: {} passed, {} total",
                     "Assertions".bold(),
                     summary.passed_assertions.to_string().green(),
                     summary.total_assertions
-                );
+                )?;
             } else {
-                println!(
+                writeln!(
+                    w,
                     "  {}: {} passed, {} failed, {} total",
                     "Assertions".bold(),
                     summary.passed_assertions.to_string().green(),
                     summary.failed_assertions.to_string().red(),
                     summary.total_assertions
-                );
+                )?;
             }
         }
 
-        println!(
+        if let Some(notice) = format_empty_satisfaction_notice(
+            summary.empty_satisfaction_assertions,
+            summary.negative_assertions,
+        ) {
+            writeln!(w, "  {}: {}", "Note".dimmed(), notice.yellow())?;
+        }
+
+        writeln!(
+            w,
             "  {}: {:.3}s",
             "Duration".bold(),
             summary.total_duration.as_secs_f64()
-        );
-        println!();
+        )?;
+        writeln!(w)?;
+        Ok(())
     }
 
     /// 打印批量测试汇总
@@ -285,6 +318,15 @@ impl TestReporter {
         results: &[(std::path::PathBuf, Vec<TestResult>)],
         duration: std::time::Duration,
     ) {
+        let _ = Self::write_batch_summary(results, duration, &mut std::io::stdout());
+    }
+
+    /// 将批量测试汇总写入指定 writer（终端与测试共用同一输出形态）
+    pub fn write_batch_summary(
+        results: &[(std::path::PathBuf, Vec<TestResult>)],
+        duration: std::time::Duration,
+        w: &mut impl Write,
+    ) -> std::io::Result<()> {
         let total_files = results.len();
         let mut passed_files = 0;
         let mut failed_files = 0;
@@ -292,6 +334,8 @@ impl TestReporter {
         let mut total_tests = 0;
         let mut passed_tests = 0;
         let mut failed_tests = 0;
+        let mut negative_assertions = 0;
+        let mut empty_satisfaction_assertions = 0;
 
         for (_, file_results) in results {
             let file_failed = file_results.iter().any(|r| !r.success);
@@ -300,6 +344,10 @@ impl TestReporter {
             } else {
                 passed_files += 1;
             }
+
+            let file_summary = TestSummary::from_results(file_results);
+            negative_assertions += file_summary.negative_assertions;
+            empty_satisfaction_assertions += file_summary.empty_satisfaction_assertions;
 
             for r in file_results {
                 total_tests += 1;
@@ -311,29 +359,133 @@ impl TestReporter {
             }
         }
 
-        println!("\n{}", "━".repeat(50).bold());
-        println!("{}", "Batch Test Summary".bold());
-        println!("{}", "━".repeat(50).bold());
+        writeln!(w, "\n{}", "━".repeat(50).bold())?;
+        writeln!(w, "{}", "Batch Test Summary".bold())?;
+        writeln!(w, "{}", "━".repeat(50).bold())?;
 
-        println!(
+        writeln!(
+            w,
             "  Files Ran: {} total ({} passed, {} failed)",
             total_files,
             passed_files.to_string().green(),
             failed_files.to_string().red()
-        );
-        println!(
+        )?;
+        writeln!(
+            w,
             "  Tests:     {} passed, {} failed, {} total",
             passed_tests.to_string().green(),
             failed_tests.to_string().red(),
             total_tests
-        );
-        println!("  Duration:  {:.3}s", duration.as_secs_f64());
-        println!();
+        )?;
+        if let Some(notice) =
+            format_empty_satisfaction_notice(empty_satisfaction_assertions, negative_assertions)
+        {
+            writeln!(w, "  Note:      {}", notice.yellow())?;
+        }
+        writeln!(w, "  Duration:  {:.3}s", duration.as_secs_f64())?;
+        writeln!(w)?;
+        Ok(())
     }
 }
 
 impl Default for TestReporter {
     fn default() -> Self {
         Self::new(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::types::AssertionResult;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    #[test]
+    fn test_terminal_summary_prints_empty_satisfaction_notice_only_when_nonzero() {
+        let mk_result = |assertions: Vec<AssertionResult>| {
+            let mut r = TestResult::error(
+                1,
+                Some("check".to_string()),
+                "GET".to_string(),
+                "http://example.com".to_string(),
+                String::new(),
+                Duration::from_millis(5),
+            );
+            r.success = true;
+            r.error = None;
+            r.assertions = assertions;
+            r
+        };
+
+        // 1. 0 条空满足（即使存在在场通过的否定断言）→ 不输出提示行
+        let no_empty = mk_result(vec![AssertionResult::success(
+            "body.msg !contains \"err\"".into(),
+            "\"ok\"".into(),
+            "!contains \"err\"".into(),
+        )]);
+        let reporter = TestReporter::new(false);
+        let summary_zero = TestSummary::from_results(std::slice::from_ref(&no_empty));
+        let mut buf_zero = Vec::new();
+        reporter
+            .write_summary(&summary_zero, &mut buf_zero)
+            .unwrap();
+        let text_zero = String::from_utf8(buf_zero).unwrap();
+        assert!(
+            !text_zero.contains("空满足"),
+            "unexpected notice: {text_zero}"
+        );
+
+        let batch_zero = vec![(PathBuf::from("a.http"), vec![no_empty])];
+        let mut batch_buf_zero = Vec::new();
+        TestReporter::write_batch_summary(
+            &batch_zero,
+            Duration::from_millis(5),
+            &mut batch_buf_zero,
+        )
+        .unwrap();
+        let batch_text_zero = String::from_utf8(batch_buf_zero).unwrap();
+        assert!(
+            !batch_text_zero.contains("空满足"),
+            "unexpected batch notice: {batch_text_zero}"
+        );
+
+        // 2. 2/3 条否定断言为空满足 → print_summary 与 print_batch_summary 均显式打印
+        let with_empty = mk_result(vec![
+            AssertionResult::success(
+                "body.err not exists".into(),
+                "not found".into(),
+                "not exists".into(),
+            ),
+            AssertionResult::success(
+                "body.warn !contains \"fatal\"".into(),
+                "not found".into(),
+                "!contains \"fatal\"".into(),
+            ),
+            AssertionResult::success(
+                "body.note !contains \"fatal\"".into(),
+                "\"fine\"".into(),
+                "!contains \"fatal\"".into(),
+            ),
+        ]);
+
+        let summary_hit = TestSummary::from_results(std::slice::from_ref(&with_empty));
+        let mut buf_hit = Vec::new();
+        reporter.write_summary(&summary_hit, &mut buf_hit).unwrap();
+        let text_hit = String::from_utf8(buf_hit).unwrap();
+        assert!(
+            text_hit.contains("2/3 条否定断言为空满足（absent → pass）"),
+            "missing summary notice: {text_hit}"
+        );
+
+        let batch_hit = vec![(PathBuf::from("a.http"), vec![with_empty])];
+        let mut batch_buf_hit = Vec::new();
+        TestReporter::write_batch_summary(&batch_hit, Duration::from_millis(5), &mut batch_buf_hit)
+            .unwrap();
+        let batch_text_hit = String::from_utf8(batch_buf_hit).unwrap();
+        assert!(
+            batch_text_hit.contains("2/3 条否定断言为空满足（absent → pass）"),
+            "missing batch notice: {batch_text_hit}"
+        );
     }
 }

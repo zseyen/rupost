@@ -316,6 +316,7 @@ mod tests {
             response_body_snippet: None,
             diagnose_report: None,
             masking: None,
+            absent_satisfied_count: None,
         }
     }
 

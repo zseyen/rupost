@@ -82,6 +82,7 @@ fn sample_failed_reports() -> Vec<rupost::report::JsonFileReport> {
                 diagnose_report: None,
                 response_body_snippet: Some(r#"{"error":"unauthorized"}"#.to_string()),
                 masking: None,
+                absent_satisfied_count: None,
             },
             rupost::report::JsonTestReport {
                 request_number: 2,
@@ -108,6 +109,7 @@ fn sample_failed_reports() -> Vec<rupost::report::JsonFileReport> {
                 diagnose_report: None,
                 response_body_snippet: Some(r#"{"error":"unauthorized"}"#.to_string()),
                 masking: None,
+                absent_satisfied_count: None,
             },
         ],
     }]

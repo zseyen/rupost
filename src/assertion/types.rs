@@ -43,6 +43,20 @@ pub enum AssertExpr {
     NotExists { path: ValuePath },
 }
 
+impl AssertExpr {
+    /// 是否为否定断言（`not exists` / `!exists` / `not contains` / `!contains`）
+    pub fn is_negative(&self) -> bool {
+        matches!(
+            self,
+            Self::NotExists { .. }
+                | Self::Compare {
+                    op: CompareOp::NotContains,
+                    ..
+                }
+        )
+    }
+}
+
 /// 值路径 - 用于从响应中提取值
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValuePath {
@@ -391,6 +405,20 @@ impl AssertionResult {
             stream_event_index: None,
         }
     }
+
+    /// 是否为否定断言（`not exists` / `!exists` / `not contains` / `!contains`）
+    pub fn is_negative(&self) -> bool {
+        match super::parser::parse_assertion(&self.raw) {
+            Ok(expr) => expr.is_negative(),
+            Err(_) => self.expected == "not exists" || self.expected.starts_with("!contains "),
+        }
+    }
+
+    /// 是否通过缺失空满足（`absent -> pass`）通过：否定断言、最终通过且实际值为缺失标记 `"not found"`
+    /// （注：真实响应字符串 `"not found"` 经 `AssertValue::Display` 渲染为带引号的 `"\"not found\""`，不会误判）
+    pub fn is_absent_satisfied(&self) -> bool {
+        self.passed && self.is_negative() && self.actual.as_deref() == Some("not found")
+    }
 }
 
 #[cfg(test)]
@@ -597,5 +625,71 @@ mod tests {
             ValuePath::StreamBody(vec!["choices".to_string(), "text".to_string()]).to_string(),
             "stream.body.choices.text"
         );
+    }
+
+    #[test]
+    fn test_assertion_result_absent_satisfied_decision_table() {
+        // 1. not exists / !exists 缺失通过 → is_negative + is_absent_satisfied
+        let ne_absent = AssertionResult::success(
+            "body.err not exists".to_string(),
+            "not found".to_string(),
+            "not exists".to_string(),
+        );
+        assert!(ne_absent.is_negative());
+        assert!(ne_absent.is_absent_satisfied());
+
+        let bang_exists_absent = AssertionResult::success(
+            "body.err !exists".to_string(),
+            "not found".to_string(),
+            "not exists".to_string(),
+        );
+        assert!(bang_exists_absent.is_negative());
+        assert!(bang_exists_absent.is_absent_satisfied());
+
+        // 2. !contains 缺失通过 → is_negative + is_absent_satisfied
+        let nc_absent = AssertionResult::success(
+            r#"body.msg !contains "fatal""#.to_string(),
+            "not found".to_string(),
+            r#"!contains "fatal""#.to_string(),
+        );
+        assert!(nc_absent.is_negative());
+        assert!(nc_absent.is_absent_satisfied());
+
+        // 3. !contains 在场通过（含字面字符串 "not found"）→ is_negative 但 NOT absent_satisfied
+        let nc_present = AssertionResult::success(
+            r#"body.msg !contains "fatal""#.to_string(),
+            r#""not found""#.to_string(),
+            r#"!contains "fatal""#.to_string(),
+        );
+        assert!(nc_present.is_negative());
+        assert!(!nc_present.is_absent_satisfied());
+
+        // 4. 否定断言失败 → is_negative 但 NOT absent_satisfied
+        let nc_failed = AssertionResult::failure(
+            r#"body.msg !contains "fatal""#.to_string(),
+            r#""fatal error""#.to_string(),
+            r#"!contains "fatal""#.to_string(),
+            "matched".to_string(),
+        );
+        assert!(nc_failed.is_negative());
+        assert!(!nc_failed.is_absent_satisfied());
+
+        // 5. 正向断言（即使右值含 "not exists" 字面量或 == None 缺失）→ 均非否定断言
+        let eq_literal = AssertionResult::success(
+            r#"body.msg == "not exists""#.to_string(),
+            r#""not exists""#.to_string(),
+            r#"== "not exists""#.to_string(),
+        );
+        assert!(!eq_literal.is_negative());
+        assert!(!eq_literal.is_absent_satisfied());
+
+        let exists_missing = AssertionResult::failure(
+            "body.token exists".to_string(),
+            "not found".to_string(),
+            "exists".to_string(),
+            "missing".to_string(),
+        );
+        assert!(!exists_missing.is_negative());
+        assert!(!exists_missing.is_absent_satisfied());
     }
 }

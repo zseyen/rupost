@@ -299,3 +299,68 @@ async fn test_batch_json_report_schema_failed_result_shape() {
     };
     assert_eq!(keys(assert_fail), keys(conn_fail));
 }
+
+/// C2-CS-2 端到端观测契约：真实执行含 `not exists` / `!contains` 的套件，
+/// 2 条路径缺失（absent -> pass）+ 1 条在场通过 → 终端汇总打印 `2/3 条否定断言为空满足（absent → pass）`，
+/// JSON 报告包含增量字段 `absent_satisfied_count: 2`。
+#[tokio::test]
+async fn test_absent_satisfied_observability_in_batch_summary_and_json_report() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/clean"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"note": "all good"})),
+        )
+        .mount(&server)
+        .await;
+
+    let temp = tempfile::TempDir::new().unwrap();
+    let file_a = temp.path().join("neg.http");
+    std::fs::write(
+        &file_a,
+        format!(
+            "### NegCheck\n@assert status == 200\n@assert body.err not exists\n@assert body.warn !contains \"fatal\"\n@assert body.note !contains \"fatal\"\nGET {}/clean\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let parsed_a = HttpFileParser::parse_file(&file_a).unwrap();
+
+    let mut files_map = HashMap::new();
+    files_map.insert(file_a.clone(), parsed_a);
+
+    let batch = BatchExecutor::new(TestExecutor::new());
+    let mut context = VariableContext::new();
+    let results = batch
+        .execute_batch(BatchRunRequest {
+            execution_order: vec![file_a],
+            dependencies: HashMap::new(),
+            files_map,
+            context: &mut context,
+            mode: BatchMode::Serial,
+            concurrency: 1,
+            fail_fast: false,
+        })
+        .await
+        .unwrap();
+
+    // 1. 终端批量汇总输出 `2/3 条否定断言为空满足（absent → pass）`
+    let mut term_buf = Vec::new();
+    rupost::reporter::TestReporter::write_batch_summary(
+        &results,
+        std::time::Duration::from_millis(10),
+        &mut term_buf,
+    )
+    .unwrap();
+    let term_text = String::from_utf8(term_buf).unwrap();
+    assert!(
+        term_text.contains("2/3 条否定断言为空满足（absent → pass）"),
+        "batch summary missing empty satisfaction notice: {term_text}"
+    );
+
+    // 2. JSON 报告记录增量字段 absent_satisfied_count == 2
+    let mut json_buf = Vec::new();
+    rupost::report::json::report_json(&results, &mut json_buf).unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&json_buf).unwrap();
+    assert_eq!(parsed[0]["results"][0]["absent_satisfied_count"], 2);
+}

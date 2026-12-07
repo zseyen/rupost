@@ -13,6 +13,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
   - **缺失空满足语义（`absent -> pass`）**：当提取路径触发 `AssertError::PathNotFound` 时返回通过（如正常响应省略 `body.err` 字段时 `body.err !contains "fatal"` 直接通过）；在场字符串命中子串失败、未命中通过；显式 `null`/数字类型/非法 JSON 仍严格失败。
   - **回归边界锁定**：`!=` 在 `PathNotFound` 时仍严格报错失败（`test_evaluate_not_contains_decision_table` 锁定）。
   - **DSL 治理上限固化**：在 `src/assertion/mod.rs` 与 `doc/dev/development_standards.md` §17 明确否定族封顶于 `exists` / `contains`，永久拒绝通用 `not(...)`，后续新运算符须同时满足「不可表达性证明」与「缺失语义显式定义」双门槛。
+- **空满足可观测化与 `PathNotFound-on-Compare` 分诊签名（Wave 2 C2-CS-2）**：
+  - **终端汇总与 JSON 报告可观测**：当存在否定断言（`not exists` / `!exists` / `not contains` / `!contains`）因路径缺失（`absent -> pass`）通过时，终端摘要（`TestReporter::print_summary` / `print_batch_summary`）显式输出 `N/M 条否定断言为空满足（absent → pass）`；`JsonTestReport` 新增增量可选字段 `absent_satisfied_count`（`#[serde(default, skip_serializing_if = "Option::is_none")]`，为 0 时省略以保持既有 JSON Schema 键集合 100% 向后兼容）。
+  - **AI 分诊与 `--explain` 新签名**：`src/ai/rules.rs` 识别因 `Path not found:` / `not found` 失败的比较断言（覆盖 `body.*` 与 `headers.*`），输出 `PathNotFound-on-Compare` 失败签名、归入 `SchemaDrift` 根因簇，并在 `!=` 失败时提示改用 `!contains` 或 `not exists`。
 
 ### Changed
 

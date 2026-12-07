@@ -107,6 +107,7 @@ fn adapt_entry_to_json_report(e: &ExecutionSnapshotEntry) -> JsonTestReport {
         diagnose_report: None,
         response_body_snippet,
         masking: Some("snapshot".to_string()),
+        absent_satisfied_count: None,
     }
 }
 

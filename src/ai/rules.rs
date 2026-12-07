@@ -1,4 +1,5 @@
 use crate::ai::core::{FailedAssertionInfo, FailureCategory, FailureContext, SignatureBucket};
+use crate::assertion::find_operator_span;
 use crate::report::{JsonFileReport, JsonTestReport};
 use crate::runner::ReplayEntryResult;
 use std::collections::BTreeMap;
@@ -88,6 +89,24 @@ pub fn context_from_replay_entry(e: &ReplayEntryResult) -> FailureContext {
     }
 }
 
+/// 判断单条失败断言是否为「比较断言因目标路径缺失（`Path not found:` / `not found`）报错」（C2-CS-2）
+fn is_path_not_found_on_compare(raw: &str, actual: Option<&str>, message: Option<&str>) -> bool {
+    actual.is_none()
+        && message.is_some_and(|m| {
+            m.starts_with("Path not found:") || m.eq_ignore_ascii_case("not found")
+        })
+        && find_operator_span(raw).is_some()
+}
+
+fn path_not_found_compare_fix(raw: &str) -> String {
+    let is_not_equal = find_operator_span(raw).is_some_and(|(_, _, op)| op == "!=");
+    if is_not_equal {
+        "比较断言 `!=` 要求路径必须存在（PathNotFound 视为失败）；若希望字段缺失时通过，请改用 `!contains` 或 `not exists`，否则请对照响应体核对字段路径（Schema Drift）".to_string()
+    } else {
+        "比较断言因目标路径缺失而失败，请对照响应体核对字段名/层级（Schema Drift）或补全上游返回字段".to_string()
+    }
+}
+
 /// E2 确定性原因推导表（B1 基线 & B2 降级兜底）
 pub fn infer_possible_causes(ctx: &FailureContext) -> Vec<String> {
     let mut causes = Vec::new();
@@ -158,7 +177,20 @@ pub fn infer_possible_causes(ctx: &FailureContext) -> Vec<String> {
 
     // 4. 断言不匹配特征
     for fa in &ctx.failed_assertions {
-        if fa.raw.contains("body.") || fa.raw.contains("jsonpath") {
+        if is_path_not_found_on_compare(&fa.raw, fa.actual.as_deref(), fa.message.as_deref()) {
+            let is_not_equal = find_operator_span(&fa.raw).is_some_and(|(_, _, op)| op == "!=");
+            if is_not_equal {
+                causes.push(format!(
+                    "[PathNotFound-on-Compare] 比较断言 `{}` 引用的响应路径不存在——`!=` 不具备空满足语义（路径缺失必败）；若期望缺失时通过请改用 `!contains` 或 `not exists`，否则请检查响应结构漂移 (Schema Drift)。",
+                    fa.raw
+                ));
+            } else {
+                causes.push(format!(
+                    "[PathNotFound-on-Compare] 比较断言 `{}` 引用的响应路径不存在——多为响应 JSON 结构漂移 (Schema Drift) 或路径/Header 名写错，请对照响应片段核对字段。",
+                    fa.raw
+                ));
+            }
+        } else if fa.raw.contains("body.") || fa.raw.contains("jsonpath") {
             if fa.actual.is_none() {
                 // KI-20：actual=None = 断言引用的路径在响应中不存在——
                 // 「期望 None，实际 None」零信息量，改为指路 + 引导对照兄弟字段
@@ -202,10 +234,16 @@ pub fn failure_signature(ctx: &FailureContext) -> String {
         .and_then(|e| e.lines().next())
         .map(crate::security::redact::mask_urls)
         .or_else(|| {
-            ctx.failed_assertions
-                .first()
-                .map(|a| a.raw.clone())
-                .filter(|raw| !raw.is_empty())
+            ctx.failed_assertions.first().and_then(|a| {
+                if a.raw.is_empty() {
+                    return None;
+                }
+                if is_path_not_found_on_compare(&a.raw, a.actual.as_deref(), a.message.as_deref()) {
+                    Some(format!("PathNotFound-on-Compare:{}", a.raw))
+                } else {
+                    Some(a.raw.clone())
+                }
+            })
         })
         .unwrap_or_else(|| "no-error".to_string());
     format!(
@@ -284,12 +322,28 @@ fn compute_bucket_key_and_category(
             "检查后端服务健康状态与服务端错误日志".to_string(),
         ),
         Some(status) => {
-            let first_assertion = r
-                .assertions
-                .iter()
-                .find(|a| !a.passed)
+            let first_failed = r.assertions.iter().find(|a| !a.passed);
+            let first_assertion = first_failed
                 .map(|a| a.raw.as_str())
                 .unwrap_or("status check");
+
+            if let Some(fa) = first_failed
+                && is_path_not_found_on_compare(
+                    &fa.raw,
+                    fa.actual.as_deref(),
+                    fa.message.as_deref(),
+                )
+            {
+                return (
+                    format!("PathNotFound-on-Compare [{first_assertion}] @ {path_pattern}"),
+                    FailureCategory::SchemaDrift,
+                    format!(
+                        "HTTP {status} 响应缺少比较断言 `{first_assertion}` 引用的路径（PathNotFound-on-Compare）"
+                    ),
+                    path_not_found_compare_fix(first_assertion),
+                );
+            }
+
             let category = if first_assertion.contains("body.")
                 && r.assertions
                     .iter()
@@ -453,6 +507,7 @@ mod tests {
             diagnose_report: None,
             response_body_snippet: None,
             masking: None,
+            absent_satisfied_count: None,
         }
     }
 
@@ -777,6 +832,109 @@ mod tests {
         assert_eq!(
             ctx.response_body_snippet.as_deref(),
             Some(r#"{"quota":999}"#)
+        );
+    }
+
+    /// C2-CS-2：`PathNotFound-on-Compare` 失败签名、SchemaDrift 归类与原因推导。
+    /// 反假守护：删除 `is_path_not_found_on_compare` 分支 → 签名退回裸断言文本、
+    /// 分桶错归 AssertionMismatch、headers 路径落入无用兜底，测试确定性变红。
+    #[test]
+    fn test_path_not_found_on_compare_signature_bucket_and_causes() {
+        let mk_report = |raw: &str, msg: &str| JsonTestReport {
+            request_number: 1,
+            source_line: None,
+            name: Some("CheckContract".to_string()),
+            method: "GET".to_string(),
+            url: "https://api.example.com/v1/orders/42".to_string(),
+            status: Some(200),
+            duration_ms: 12,
+            success: false,
+            error: None,
+            skipped: false,
+            degraded: false,
+            timing: None,
+            assertions: vec![JsonAssertionReport {
+                raw: raw.to_string(),
+                passed: false,
+                message: Some(msg.to_string()),
+                expected: None,
+                actual: None,
+                stream_event_index: None,
+            }],
+            warnings: vec![],
+            diagnose_report: None,
+            response_body_snippet: Some(r#"{"status":"ok"}"#.to_string()),
+            masking: None,
+            absent_satisfied_count: None,
+        };
+
+        // 1. `!=` 在路径缺失时失败 → PathNotFound-on-Compare + 引导 !contains / not exists
+        let ne_rep = mk_report(
+            r#"body.err != "fatal""#,
+            "Path not found: Path 'body.err' not found",
+        );
+        let ne_ctx = context_from_json_test_report(&ne_rep);
+        let ne_sig = failure_signature(&ne_ctx);
+        assert!(
+            ne_sig.contains("PathNotFound-on-Compare"),
+            "signature must tag PathNotFound-on-Compare: {ne_sig}"
+        );
+        let ne_causes = infer_possible_causes(&ne_ctx);
+        assert!(
+            ne_causes
+                .iter()
+                .any(|c| c.contains("PathNotFound-on-Compare") && c.contains("!contains")),
+            "!= missing path cause must guide toward !contains / not exists: {ne_causes:?}"
+        );
+
+        let buckets = build_signature_buckets(&[JsonFileReport {
+            file_path: "orders.http".to_string(),
+            results: vec![ne_rep],
+        }]);
+        assert_eq!(buckets.len(), 1);
+        assert!(
+            buckets[0].signature.contains("PathNotFound-on-Compare"),
+            "bucket signature must tag PathNotFound-on-Compare: {}",
+            buckets[0].signature
+        );
+        assert_eq!(buckets[0].default_category, FailureCategory::SchemaDrift);
+        assert!(
+            buckets[0].default_fix_suggestion.contains("!contains"),
+            "bucket fix must mention !contains for !=: {}",
+            buckets[0].default_fix_suggestion
+        );
+
+        // 2. headers.* 路径缺失比较（非 body. 前缀）同样命中 PathNotFound-on-Compare
+        let hdr_rep = mk_report(
+            r#"headers.x-trace contains "tr-""#,
+            "Path not found: Header 'x-trace' not found",
+        );
+        let hdr_ctx = context_from_json_test_report(&hdr_rep);
+        assert!(failure_signature(&hdr_ctx).contains("PathNotFound-on-Compare"));
+        let hdr_causes = infer_possible_causes(&hdr_ctx);
+        assert!(
+            hdr_causes
+                .iter()
+                .any(|c| c.contains("PathNotFound-on-Compare")),
+            "header PathNotFound-on-Compare must not fall back to generic cause: {hdr_causes:?}"
+        );
+
+        // 3. 对照组：普通值不匹配（actual 非 None）不得误标 PathNotFound-on-Compare
+        let mut mismatch_rep = mk_report(
+            r#"body.status == "done""#,
+            r#"Expected body.status to be == "done", but got "ok""#,
+        );
+        mismatch_rep.assertions[0].expected = Some(r#"== "done""#.to_string());
+        mismatch_rep.assertions[0].actual = Some(r#""ok""#.to_string());
+        let mismatch_ctx = context_from_json_test_report(&mismatch_rep);
+        assert!(!failure_signature(&mismatch_ctx).contains("PathNotFound-on-Compare"));
+        let mismatch_buckets = build_signature_buckets(&[JsonFileReport {
+            file_path: "orders.http".to_string(),
+            results: vec![mismatch_rep],
+        }]);
+        assert_eq!(
+            mismatch_buckets[0].default_category,
+            FailureCategory::AssertionMismatch
         );
     }
 }

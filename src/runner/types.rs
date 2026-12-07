@@ -1,4 +1,4 @@
-use crate::assertion::AssertionResult;
+pub use crate::assertion::AssertionResult;
 use crate::http::Response;
 use std::time::Duration;
 
@@ -243,6 +243,10 @@ pub struct TestSummary {
     pub total_assertions: usize,
     pub passed_assertions: usize,
     pub failed_assertions: usize,
+    /// C2-CS-2：否定断言总数（`not exists` / `!exists` / `not contains` / `!contains`）
+    pub negative_assertions: usize,
+    /// C2-CS-2：其中因目标路径缺失以空满足（`absent -> pass`）通过的条数
+    pub empty_satisfaction_assertions: usize,
 }
 
 impl TestSummary {
@@ -263,6 +267,16 @@ impl TestSummary {
             .flat_map(|r| &r.assertions)
             .filter(|a| !a.passed)
             .count();
+        let negative_assertions = results
+            .iter()
+            .flat_map(|r| &r.assertions)
+            .filter(|a| a.is_negative())
+            .count();
+        let empty_satisfaction_assertions = results
+            .iter()
+            .flat_map(|r| &r.assertions)
+            .filter(|a| a.is_absent_satisfied())
+            .count();
 
         Self {
             total: results.len(),
@@ -273,6 +287,8 @@ impl TestSummary {
             total_assertions,
             passed_assertions,
             failed_assertions,
+            negative_assertions,
+            empty_satisfaction_assertions,
         }
     }
 }
@@ -362,5 +378,48 @@ mod tests {
         assert_eq!(summary.passed, 0);
         assert_eq!(summary.failed, 2);
         assert_eq!(summary.total_duration, Duration::from_millis(300));
+    }
+
+    #[test]
+    fn test_summary_counts_negative_and_empty_satisfaction_assertions() {
+        let mut r = TestResult::error(
+            1,
+            None,
+            "GET".to_string(),
+            "http://example.com".to_string(),
+            "none".to_string(),
+            Duration::from_millis(10),
+        );
+        r.success = true;
+        r.error = None;
+        r.assertions = vec![
+            AssertionResult::success("status == 200".into(), "200".into(), "== 200".into()),
+            AssertionResult::success(
+                "body.a not exists".into(),
+                "not found".into(),
+                "not exists".into(),
+            ),
+            AssertionResult::success(
+                "body.b !contains \"err\"".into(),
+                "not found".into(),
+                "!contains \"err\"".into(),
+            ),
+            AssertionResult::success(
+                "body.c !contains \"err\"".into(),
+                "\"ok\"".into(),
+                "!contains \"err\"".into(),
+            ),
+            AssertionResult::failure(
+                "body.d not exists".into(),
+                "\"x\"".into(),
+                "not exists".into(),
+                "found".into(),
+            ),
+        ];
+
+        let summary = TestSummary::from_results(&[r]);
+        assert_eq!(summary.total_assertions, 5);
+        assert_eq!(summary.negative_assertions, 4);
+        assert_eq!(summary.empty_satisfaction_assertions, 2);
     }
 }

@@ -62,6 +62,9 @@ pub struct JsonTestReport {
     /// （项目 [export.redaction] / @sensitive 生效）；旧文件缺字段反序列化为 null
     #[serde(default)]
     pub masking: Option<String>,
+    /// C2-CS-2：通过缺失空满足（`absent -> pass`）通过的否定断言计数（仅 > 0 时序列化，保持既有报告 schema 稳定）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absent_satisfied_count: Option<usize>,
 }
 
 /// 单条断言的 JSON 报告（保留 expected/actual/stream_event_index 供 E2/E5 分诊）
@@ -216,6 +219,14 @@ pub fn build_json_reports_full(
                         }),
                         response_body_snippet,
                         masking: Some(masking_label),
+                        absent_satisfied_count: {
+                            let count = r
+                                .assertions
+                                .iter()
+                                .filter(|a| a.is_absent_satisfied())
+                                .count();
+                            (count > 0).then_some(count)
+                        },
                     }
                 })
                 .collect(),
@@ -375,6 +386,7 @@ mod tests {
         assert!(req.warnings.is_empty());
         assert!(req.diagnose_report.is_none());
         assert!(req.response_body_snippet.is_none());
+        assert!(req.absent_satisfied_count.is_none());
         assert!(req.assertions[0].expected.is_none());
         assert!(req.assertions[0].stream_event_index.is_none());
     }
@@ -481,6 +493,85 @@ mod tests {
         assert!(
             !r.url.contains("leaky_token_123"),
             "hard key `token` cannot be bypassed via @no-redact"
+        );
+    }
+
+    /// C2-CS-2：JSON 报告增量字段 `absent_satisfied_count`——仅空满足 > 0 时序列化，
+    /// 0 条时省略以保持既有 schema 契约稳定；旧报告缺字段反序列化为 None。
+    #[test]
+    fn test_json_report_absent_satisfied_count_incremental_field() {
+        use crate::assertion::AssertionResult;
+        use crate::http::Response;
+        use reqwest::header::HeaderMap;
+
+        let mk_ok = |assertions: Vec<AssertionResult>| {
+            let mut r = TestResult::success(
+                1,
+                Some("NegCheck".to_string()),
+                "GET".to_string(),
+                "https://api.example.com/ok".to_string(),
+                Response::new(
+                    200,
+                    HeaderMap::new(),
+                    "{}".to_string(),
+                    Duration::from_millis(5),
+                    Duration::from_millis(2),
+                    Duration::from_millis(3),
+                )
+                .unwrap(),
+            );
+            r.assertions = assertions;
+            r
+        };
+
+        // 1. 有 2 条空满足 + 1 条在场否定断言 → Some(2) 且显式序列化
+        let with_absent = mk_ok(vec![
+            AssertionResult::success(
+                "body.err not exists".into(),
+                "not found".into(),
+                "not exists".into(),
+            ),
+            AssertionResult::success(
+                r#"body.msg !contains "fatal""#.into(),
+                "not found".into(),
+                r#"!contains "fatal""#.into(),
+            ),
+            AssertionResult::success(
+                r#"body.warn !contains "fatal""#.into(),
+                r#""minor""#.into(),
+                r#"!contains "fatal""#.into(),
+            ),
+        ]);
+        let mut buf_hit = Vec::new();
+        report_json(
+            &[(std::path::PathBuf::from("a.http"), vec![with_absent])],
+            &mut buf_hit,
+        )
+        .unwrap();
+        let text_hit = String::from_utf8(buf_hit.clone()).unwrap();
+        assert!(
+            text_hit.contains("\"absent_satisfied_count\": 2"),
+            "missing absent_satisfied_count=2: {text_hit}"
+        );
+        let parsed: Vec<JsonFileReport> = serde_json::from_slice(&buf_hit).unwrap();
+        assert_eq!(parsed[0].results[0].absent_satisfied_count, Some(2));
+
+        // 2. 0 条空满足 → None 且跳过序列化（不破坏既有 schema 精确键集合）
+        let without_absent = mk_ok(vec![AssertionResult::success(
+            "status == 200".into(),
+            "200".into(),
+            "== 200".into(),
+        )]);
+        let mut buf_zero = Vec::new();
+        report_json(
+            &[(std::path::PathBuf::from("a.http"), vec![without_absent])],
+            &mut buf_zero,
+        )
+        .unwrap();
+        let text_zero = String::from_utf8(buf_zero).unwrap();
+        assert!(
+            !text_zero.contains("absent_satisfied_count"),
+            "0 条空满足时应省略字段: {text_zero}"
         );
     }
 }

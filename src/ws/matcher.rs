@@ -335,6 +335,28 @@ mod tests {
         );
         assert!(!matcher_contains_fail.matches(&frame, None));
 
+        // 3b. 测试 !contains / not contains 匹配（包含缺失空满足）
+        let matcher_not_contains = JsonPathMatcher::new(
+            vec!["message".to_string()],
+            Some("java".to_string()),
+            Some("!contains".to_string()),
+        );
+        assert!(matcher_not_contains.matches(&frame, None));
+
+        let matcher_not_contains_fail = JsonPathMatcher::new(
+            vec!["message".to_string()],
+            Some("world".to_string()),
+            Some("not contains".to_string()),
+        );
+        assert!(!matcher_not_contains_fail.matches(&frame, None));
+
+        let matcher_not_contains_missing = JsonPathMatcher::new(
+            vec!["nonexistent".to_string()],
+            Some("err".to_string()),
+            Some("!contains".to_string()),
+        );
+        assert!(matcher_not_contains_missing.matches(&frame, None));
+
         // 4. 测试无 expected_value 时节点存在即可
         let matcher_exist = JsonPathMatcher::new(vec!["event".to_string()], None, None);
         assert!(matcher_exist.matches(&frame, None));

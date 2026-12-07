@@ -1,19 +1,68 @@
 use crate::assertion::types::{AssertError, AssertExpr, AssertValue, CompareOp, ValuePath};
 
 /// 支持的比较运算符。按长度降序排列，使同一位置命中时最长者优先（`>=` 胜 `>`）。
+/// 注：`!contains` / `not contains` 需大小写无关与多空白容忍，在 [`find_operator_span`] 中前置匹配。
 const OPERATORS: [&str; 8] = ["contains", "matches", ">=", "<=", "==", "!=", ">", "<"];
 
-/// 在断言/匹配表达式中定位**最左侧**的运算符，返回 (字节位置, 运算符)。
+fn has_word_boundary(rest: &str, prev: Option<char>, op_len: usize) -> bool {
+    let before_ok = prev.is_none_or(|p| p.is_whitespace());
+    let after_ok = rest[op_len..]
+        .chars()
+        .next()
+        .is_none_or(|n| n.is_whitespace());
+    before_ok && after_ok
+}
+
+fn starts_with_ascii_ignore_case(s: &str, ascii_prefix: &str) -> bool {
+    s.as_bytes()
+        .get(..ascii_prefix.len())
+        .is_some_and(|b| b.eq_ignore_ascii_case(ascii_prefix.as_bytes()))
+}
+
+fn match_not_contains(rest: &str, prev: Option<char>) -> Option<usize> {
+    if !prev.is_none_or(|p| p.is_whitespace()) {
+        return None;
+    }
+    if starts_with_ascii_ignore_case(rest, "!contains")
+        && rest["!contains".len()..]
+            .chars()
+            .next()
+            .is_none_or(|n| n.is_whitespace())
+    {
+        return Some("!contains".len());
+    }
+    if starts_with_ascii_ignore_case(rest, "not") {
+        let after_not = &rest["not".len()..];
+        let ws_len = after_not
+            .char_indices()
+            .find(|&(_, ch)| !ch.is_whitespace())
+            .map(|(idx, _)| idx)
+            .unwrap_or(after_not.len());
+        if ws_len > 0 {
+            let after_ws = &after_not[ws_len..];
+            if starts_with_ascii_ignore_case(after_ws, "contains")
+                && after_ws["contains".len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|n| n.is_whitespace())
+            {
+                return Some("not".len() + ws_len + "contains".len());
+            }
+        }
+    }
+    None
+}
+
+/// 在断言/匹配表达式中定位**最左侧**的运算符，返回 `(起始字节, 结束字节, 规范运算符名)`。
 ///
 /// 规则：
 /// - 从左到右逐字符扫描，引号（`"` / `'`）内的内容整体跳过——否则
 ///   `body contains "<html>"` 会先命中引号内的 `<`，`contains "a==b"` 会命中 `==`；
 /// - 同一位置多个运算符可命中时取最长（`a >= b` 不会被切成 `a > "= b"`）；
-/// - `contains` 必须独立成词，避免 `body.contains_flag == 1` 中的路径名被当作运算符。
-///
-/// 此前实现按固定列表顺序对整串 `find`，取的是"列表里第一个在任意位置出现的运算符"，
-/// 而非最左运算符，断言会被切成与用户所写完全不同的表达式。
-pub fn find_operator(input: &str) -> Option<(usize, &'static str)> {
+/// - `contains` / `matches` / `!contains` / `not contains` 必须独立成词，避免路径名被误切；
+/// - `!contains` 与 `not contains` 大小写无关且容忍 `not` 与 `contains` 间任意空白，
+///   同时返回真实字节跨度 `[start..end]`，防止多空白切错右值。
+pub fn find_operator_span(input: &str) -> Option<(usize, usize, &'static str)> {
     let mut quote: Option<char> = None;
     let mut prev: Option<char> = None;
 
@@ -32,25 +81,26 @@ pub fn find_operator(input: &str) -> Option<(usize, &'static str)> {
         }
 
         let rest = &input[i..];
+        if let Some(end_offset) = match_not_contains(rest, prev) {
+            return Some((i, i + end_offset, "!contains"));
+        }
         for op in OPERATORS {
             if !rest.starts_with(op) {
                 continue;
             }
-            if op == "contains" || op == "matches" {
-                let before_ok = prev.is_none_or(|p| p.is_whitespace());
-                let after_ok = rest[op.len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(|n| n.is_whitespace());
-                if !(before_ok && after_ok) {
-                    continue;
-                }
+            if (op == "contains" || op == "matches") && !has_word_boundary(rest, prev, op.len()) {
+                continue;
             }
-            return Some((i, op));
+            return Some((i, i + op.len(), op));
         }
         prev = Some(c);
     }
     None
+}
+
+/// 在断言/匹配表达式中定位**最左侧**的运算符，返回 (字节位置, 运算符)。
+pub fn find_operator(input: &str) -> Option<(usize, &'static str)> {
+    find_operator_span(input).map(|(pos, _end, op)| (pos, op))
 }
 
 /// 解析断言表达式
@@ -83,7 +133,7 @@ pub fn parse_assertion(input: &str) -> Result<AssertExpr, AssertError> {
     }
 
     // 查找最左侧运算符（引号感知）
-    let (op_pos, op_str) = find_operator(input).ok_or_else(|| {
+    let (op_pos, op_end, op_str) = find_operator_span(input).ok_or_else(|| {
         AssertError::InvalidSyntax(format!("No valid operator found in assertion: {}", input))
     })?;
 
@@ -92,7 +142,7 @@ pub fn parse_assertion(input: &str) -> Result<AssertExpr, AssertError> {
 
     // 分割左值和右值
     let left_str = input[..op_pos].trim();
-    let right_str = input[op_pos + op_str.len()..].trim();
+    let right_str = input[op_end..].trim();
 
     if left_str.is_empty() {
         return Err(AssertError::InvalidSyntax(
@@ -248,13 +298,13 @@ pub fn parse_assert_value(input: &str) -> Result<AssertValue, AssertError> {
 /// - 与求值期共用同一切分（[`find_operator`] + [`parse_assert_value`]），同一
 ///   表达式不会「解析期过关、求值期另案」。
 pub fn validate_matches_pattern(assertion: &str) -> Result<(), AssertError> {
-    let Some((op_pos, op_str)) = find_operator(assertion) else {
+    let Some((_op_pos, op_end, op_str)) = find_operator_span(assertion) else {
         return Ok(());
     };
     if op_str != "matches" {
         return Ok(());
     }
-    let right = assertion[op_pos + op_str.len()..].trim();
+    let right = assertion[op_end..].trim();
     let pattern = match parse_assert_value(right) {
         Ok(AssertValue::String(p)) => p,
         // 数字/字面右值不是正则模式（求值期按类型不匹配报错）；切分失败同理由跳过
@@ -465,6 +515,90 @@ mod tests {
         // 裸 exists 不受影响
         let expr = parse_assertion("body.token exists").unwrap();
         assert!(matches!(expr, AssertExpr::Exists { .. }));
+    }
+
+    /// NEG-1（C2-CS-1）：`!contains` / `not contains` 两种拼写等价、大小写不敏感、
+    /// 多空白容忍、引号感知与词边界锁定（`body.not contains`、`body.not_flag contains`
+    /// 与 `body.x !contains_flag` 不得误切）。
+    #[test]
+    fn test_parse_not_contains_assertion_table() {
+        let valid_cases = [
+            r#"body.msg !contains "err""#,
+            r#"body.msg not contains "err""#,
+            r#"body.msg NOT CONTAINS "err""#,
+            r#"body.msg Not   Contains "err""#,
+            "body.msg not\tcontains \"err\"",
+            r#"body.msg !CONTAINS "err""#,
+        ];
+        for raw in valid_cases {
+            let expr = parse_assertion(raw).unwrap_or_else(|e| panic!("failed on {raw}: {e}"));
+            match expr {
+                AssertExpr::Compare { left, op, right } => {
+                    assert_eq!(left, ValuePath::Body(vec!["msg".to_string()]), "{raw}");
+                    assert_eq!(op, CompareOp::NotContains, "{raw}");
+                    assert_eq!(right, AssertValue::String("err".to_string()), "{raw}");
+                }
+                other => panic!("expected Compare for {raw}, got {other:?}"),
+            }
+        }
+
+        // 引号内含运算符字符不被撕裂
+        let expr = parse_assertion(r#"body.msg !contains "a==b""#).unwrap();
+        assert!(matches!(
+            expr,
+            AssertExpr::Compare {
+                op: CompareOp::NotContains,
+                right: AssertValue::String(ref s),
+                ..
+            } if s == "a==b"
+        ));
+
+        let expr = parse_assertion(r#"body.msg not   contains "a==b""#).unwrap();
+        assert!(matches!(
+            expr,
+            AssertExpr::Compare {
+                op: CompareOp::NotContains,
+                right: AssertValue::String(ref s),
+                ..
+            } if s == "a==b"
+        ));
+
+        // 词边界：路径中的 `not` / `not_flag` 不被误切为 `not contains`
+        let expr = parse_assertion(r#"body.not contains "err""#).unwrap();
+        assert!(matches!(
+            expr,
+            AssertExpr::Compare {
+                left: ValuePath::Body(ref segs),
+                op: CompareOp::Contains,
+                ..
+            } if segs == &["not"]
+        ));
+        let expr = parse_assertion(r#"body.not_flag contains "err""#).unwrap();
+        assert!(matches!(
+            expr,
+            AssertExpr::Compare {
+                left: ValuePath::Body(ref segs),
+                op: CompareOp::Contains,
+                ..
+            } if segs == &["not_flag"]
+        ));
+        assert_eq!(
+            find_operator(r#"body.x !contains_flag == "1""#),
+            Some((22, "=="))
+        );
+
+        // 缺左值/右值/空格拆开 `! contains` 均不解析为 NotContains
+        assert!(parse_assertion(r#"!contains "err""#).is_err());
+        assert!(parse_assertion("body.msg !contains").is_err());
+        assert!(parse_assertion("body.msg not contains").is_err());
+        assert!(parse_assertion(r#"status ! contains "err""#).is_err());
+        assert!(!matches!(
+            parse_assertion(r#"body.msg ! contains "err""#),
+            Ok(AssertExpr::Compare {
+                op: CompareOp::NotContains,
+                ..
+            })
+        ));
     }
 
     /// C-F1-1（KI-15/F1）：`matches` 解析端到端 + 词边界（反假守护：把

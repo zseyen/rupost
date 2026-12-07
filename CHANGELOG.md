@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- **否定包含断言 `!contains` / `not contains`（Wave 2 C2-CS-1 / NEG-1）**：
+  - 新增 `CompareOp::NotContains`，同时支持 `!contains` 与 `not contains`（大小写不敏感、容忍 `not` 与 `contains` 间任意空白、词边界与引号感知），覆盖 `@assert` 与 WebSocket `EXPECT` 条件匹配。
+  - **缺失空满足语义（`absent -> pass`）**：当提取路径触发 `AssertError::PathNotFound` 时返回通过（如正常响应省略 `body.err` 字段时 `body.err !contains "fatal"` 直接通过）；在场字符串命中子串失败、未命中通过；显式 `null`/数字类型/非法 JSON 仍严格失败。
+  - **回归边界锁定**：`!=` 在 `PathNotFound` 时仍严格报错失败（`test_evaluate_not_contains_decision_table` 锁定）。
+  - **DSL 治理上限固化**：在 `src/assertion/mod.rs` 与 `doc/dev/development_standards.md` §17 明确否定族封顶于 `exists` / `contains`，永久拒绝通用 `not(...)`，后续新运算符须同时满足「不可表达性证明」与「缺失语义显式定义」双门槛。
+
 ### Changed
 
 - **多值响应 Header 合并提取与三端对齐（G26，行为变更）**：`@assert header.<name>`、`@capture ... header.<name>` 与 TUI `[2] Headers` 此前均调用 `HeaderMap::get()`，面对重复 `Access-Control-Allow-Origin` 或多条 `Set-Cookie` 等同名多值响应头时静默丢失第二条及后续值，且断言端使用 `.to_str()` 对非 ASCII 头报错。现收敛至 SSOT（`http::extract_header_joined` / `http::collect_header_values`）：提取与捕获按 RFC 7230 §3.2.2 保持原序以 `", "` 合并并统一 UTF-8 lossy 解码，TUI 按原序逐条多行展示全部值。**迁移提示**：若原有精确相等断言 `header.X == "..."` 针对多值头且依赖旧的“仅取首值”行为，需更新期望值或改用 `contains`；`Set-Cookie` 等含日期逗号的头值合并后亦含外层 `", "` 分隔。

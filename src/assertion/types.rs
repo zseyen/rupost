@@ -110,7 +110,9 @@ pub enum CompareOp {
     GreaterOrEqual, // >=
     LessOrEqual,    // <=
     Contains,       // contains
-    Matches,        // matches（正则，右值为模式）
+    /// NEG-1：否定包含断言 `!contains` / `not contains`（缺失空满足 `absent -> pass`）
+    NotContains,
+    Matches, // matches（正则，右值为模式）
 }
 
 /// C-F1-1（KI-15/F1）：`matches` 正则模式长度上限（字节）。ReDoS 复杂度护栏
@@ -129,8 +131,22 @@ impl CompareOp {
             "<=" => Some(Self::LessOrEqual),
             "contains" => Some(Self::Contains),
             "matches" => Some(Self::Matches),
-            _ => None,
+            _ => Self::parse_not_contains(s),
         }
+    }
+
+    fn parse_not_contains(s: &str) -> Option<Self> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("!contains") {
+            return Some(Self::NotContains);
+        }
+        if let Some((head, tail)) = s.split_once(char::is_whitespace)
+            && head.eq_ignore_ascii_case("not")
+            && tail.trim().eq_ignore_ascii_case("contains")
+        {
+            return Some(Self::NotContains);
+        }
+        None
     }
 
     /// 转换为字符串表示
@@ -143,6 +159,7 @@ impl CompareOp {
             Self::GreaterOrEqual => ">=",
             Self::LessOrEqual => "<=",
             Self::Contains => "contains",
+            Self::NotContains => "!contains",
             Self::Matches => "matches",
         }
     }
@@ -193,7 +210,7 @@ impl AssertValue {
                 CompareOp::Less => a < b,
                 CompareOp::GreaterOrEqual => a >= b,
                 CompareOp::LessOrEqual => a <= b,
-                CompareOp::Contains | CompareOp::Matches => {
+                CompareOp::Contains | CompareOp::NotContains | CompareOp::Matches => {
                     return Err(AssertError::TypeMismatch {
                         expected: "string".to_string(),
                         actual: "number".to_string(),
@@ -206,6 +223,7 @@ impl AssertValue {
                 CompareOp::Equal => a == b,
                 CompareOp::NotEqual => a != b,
                 CompareOp::Contains => a.contains(b),
+                CompareOp::NotContains => !a.contains(b),
                 // C-F1-1（KI-15/F1）：正则匹配——右值为模式。空模式拒绝（防
                 // 「永远绿」假守护）；超长拒绝（体量护栏）；非法正则显式报错。
                 // 复杂度爆炸不可能：regex crate 为线性时间引擎。
@@ -411,7 +429,54 @@ mod tests {
         // C-F1-1（KI-15/F1）
         assert_eq!(CompareOp::parse("matches"), Some(CompareOp::Matches));
         assert_eq!(CompareOp::Matches.as_str(), "matches");
+        // NEG-1（C2-CS-1）
+        assert_eq!(CompareOp::parse("!contains"), Some(CompareOp::NotContains));
+        assert_eq!(
+            CompareOp::parse("not contains"),
+            Some(CompareOp::NotContains)
+        );
+        assert_eq!(
+            CompareOp::parse("NOT   CONTAINS"),
+            Some(CompareOp::NotContains)
+        );
+        assert_eq!(CompareOp::parse("!CONTAINS"), Some(CompareOp::NotContains));
+        assert_eq!(CompareOp::NotContains.as_str(), "!contains");
         assert_eq!(CompareOp::parse("invalid"), None);
+    }
+
+    /// NEG-1（C2-CS-1）`NotContains` 值比较决策表：子串命中→false / 不命中→true /
+    /// 数字与 null 左值→显式报错（不静默放行类型错误）。
+    #[test]
+    fn test_not_contains_compare_decision_table() {
+        let s = AssertValue::String("hello world".to_string());
+        assert!(
+            !s.compare(
+                CompareOp::NotContains,
+                &AssertValue::String("world".to_string())
+            )
+            .unwrap()
+        );
+        assert!(
+            s.compare(
+                CompareOp::NotContains,
+                &AssertValue::String("error".to_string())
+            )
+            .unwrap()
+        );
+        assert!(matches!(
+            AssertValue::Number(42.0).compare(
+                CompareOp::NotContains,
+                &AssertValue::String("42".to_string())
+            ),
+            Err(AssertError::TypeMismatch { .. })
+        ));
+        assert!(matches!(
+            AssertValue::Null.compare(
+                CompareOp::NotContains,
+                &AssertValue::String("err".to_string())
+            ),
+            Err(AssertError::InvalidOperator(_))
+        ));
     }
 
     /// C-F1-1（KI-15/F1）`matches` 决策表：命中/不命中/锚点量词/空模式/超长/

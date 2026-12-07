@@ -1,4 +1,4 @@
-use crate::assertion::find_operator;
+use crate::assertion::find_operator_span;
 use crate::parser::metadata::parse_duration;
 use crate::utils::jsonpath::parse_jsonpath_to_segments;
 use crate::variable::capture::VariableCapture;
@@ -179,9 +179,9 @@ fn precompile_jsonpath(condition: &str) -> (Option<Vec<String>>, Option<String>,
         // 与 @assert 共用最左运算符扫描（引号感知、支持 >= <= > < == != contains）。
         // 此前仅识别 == != contains 且按列表顺序 find：`$.price >= 100` 会被整串当作
         // jsonpath key 永远匹配不到，`contains "a==b"` 会在引号内误切。
-        if let Some((pos, op)) = find_operator(condition) {
+        if let Some((pos, end, op)) = find_operator_span(condition) {
             let path_part = condition[..pos].trim();
-            let val_part = condition[pos + op.len()..].trim();
+            let val_part = condition[end..].trim();
             let segments = parse_jsonpath_to_segments(path_part);
             if !segments.is_empty() {
                 return (

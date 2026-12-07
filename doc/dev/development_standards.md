@@ -372,3 +372,23 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 - **规则**：文件体积度量只统计**首个行首 `#[cfg(test)]` 之前的生产代码行数（`prod_lines`）**；单文件 `prod_lines > 650` 进入存量棘轮名单（`architecture_fitness_test::production_file_lines_ratchet`，只许降不许升），禁止新增超限文件。
 - **规则**：存量超限文件触碰重构时按「领域模型 / 纯策略计算 / I/O 适配」正交拆分（切分方案登记于审计手册 Card C2）。
 - **规则**：CLI `dispatch` 与 TUI `handlers` 只做路由与委托（`<= 100` 行），禁止内嵌协议拼装、文件读写或渲染细节（对齐 AGENTS.md §6/§8）。
+
+---
+
+## 17. 断言 DSL 演进与治理上限（2026-12-07 NEG-1 确立）
+
+> 来源：冷启动包 Wave 2 `C2-CS-1`（NEG-1：`!contains` / `not contains`）。本节冻结 `@assert` 表达式语言（`src/assertion/`）的扩展边界，防止运算符无限膨胀与布尔否定语义漂移。
+
+### 17.1 否定族封顶与通用 `not(...)` 永久禁止 ⚓
+***风险锚定（NEG-1 语义分界与 SQL 三值逻辑陷阱）**：API 响应断言天然存在「路径缺失（`PathNotFound`）」「显式 `null`」「类型不匹配」三种非布尔中间态。若引入通用前缀/包裹求反 `not(...)`，`not(body.x == 1)` 或 `not(body.x contains "err")` 在 `body.x` 缺失（或 JSONPath 拼错）时会把 `Error` / `UNKNOWN` 翻转或坍缩为 `TRUE`，重演 SQL 三值逻辑（`TRUE` / `FALSE` / `UNKNOWN`）泥潭，导致接口根本未返回字段却静默变绿（假守护）。*
+
+- **规则（否定族封顶）**：否定断言运算符**封顶于 `exists` 与 `contains` 两族**——即仅保留 `not exists` / `!exists` 与 `not contains` / `!contains`；**永久拒绝引入通用 `not(...)` 求反语法或任意二元运算符的通用否定包装**。
+- **规则（缺失语义正交表）**：
+  - `not exists` / `!exists`：结构性在场判定——`PathNotFound` → 通过，显式 `null` 或任意值在场 → 失败（`src/assertion/evaluator.rs`）。
+  - `not contains` / `!contains`：缺失空满足（`absent -> pass`）——`PathNotFound` → 通过；在场字符串命中 → 失败、未命中 → 通过；显式 `null` / 非字符串左值 / 非法 JSON → 显式报错失败（不放行类型错误）。
+  - `!=`：非空值回归边界——`PathNotFound` **继续报错失败**（仅右值显式为 `None` / `null` 时按泛化空值求值）。
+
+### 17.2 新运算符准入双门槛 ⚓
+***规则***：后续任何新增 `@assert` 运算符 PR/方案必须在设计文档与 `src/assertion/mod.rs` 同时给出以下两项硬证明，缺一不可：
+1. **不可表达性证明**：列出既有运算符组合（`==`/`!=`/`>`/`<`/`>=`/`<=`/`exists`/`!exists`/`contains`/`!contains`/`matches`）**无法表达的真实失败场景**（例：`!contains` 应对“正常响应体省略错误字段，仅异常体含错误子串”，`!=` 因缺失报错、`!exists` 因正常字段在场报错，三者互不可代）。
+2. **缺失语义定义**：逐行写明该运算符在「路径缺失 `PathNotFound`」「显式 `null`」「右值 `None`」「非目标类型」四种态下的确切真值或错误类型，并配表驱动决策测试与反假守护变异验证。

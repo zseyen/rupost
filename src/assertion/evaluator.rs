@@ -1,6 +1,8 @@
 #![allow(clippy::items_after_test_module)]
 use crate::assertion::extractor::extract_value;
-use crate::assertion::types::{AssertExpr, AssertTarget, AssertionResult};
+use crate::assertion::types::{
+    AssertError, AssertExpr, AssertTarget, AssertValue, AssertionResult, CompareOp,
+};
 
 /// 执行断言求值
 pub fn evaluate_assertion(assertion: &AssertExpr, target: &dyn AssertTarget) -> AssertionResult {
@@ -12,11 +14,19 @@ pub fn evaluate_assertion(assertion: &AssertExpr, target: &dyn AssertTarget) -> 
             let actual_value = match extract_value(target, left) {
                 Ok(v) => v,
                 Err(e) => {
-                    if let crate::assertion::types::AssertError::PathNotFound(_) = e {
-                        if right == &crate::assertion::types::AssertValue::None
-                            || right == &crate::assertion::types::AssertValue::Null
+                    if let AssertError::PathNotFound(_) = e {
+                        // NEG-1（C2-CS-1）：`!contains` / `not contains` 在路径缺失时按空满足通过
+                        // （absent -> pass）；`!=` 等其余比较运算符在路径缺失时仍必须报错（除非右值为 None/null）。
+                        if *op == CompareOp::NotContains
+                            && !matches!(right, AssertValue::None | AssertValue::Null)
                         {
-                            crate::assertion::types::AssertValue::None
+                            return AssertionResult::success(
+                                raw,
+                                "not found".to_string(),
+                                format!("{} {}", op, right),
+                            );
+                        } else if right == &AssertValue::None || right == &AssertValue::Null {
+                            AssertValue::None
                         } else {
                             return AssertionResult::error(raw, e);
                         }
@@ -407,6 +417,79 @@ mod tests {
         assert_eq!(
             evaluate_assertion(&a, &response_missing).passed,
             evaluate_assertion(&b, &response_missing).passed
+        );
+    }
+
+    /// NEG-1（C2-CS-1）`!contains` / `not contains` 决策表：
+    /// (a) 在场且命中子串 → 失败；
+    /// (b) 在场但不命中 → 通过；
+    /// (c) 路径缺失（PathNotFound）→ 通过（缺失空满足 absent → pass）；
+    /// (d) 回归边界：`body.msg != "err"` 在路径缺失时仍必须失败（不得漂移为通过）；
+    /// (e) 非法 JSON / 显式 null / 数字类型不得走空满足假绿。
+    #[test]
+    fn test_evaluate_not_contains_decision_table() {
+        let response_match = create_test_response(200, r#"{"msg": "fatal err occurred"}"#, 100);
+        let response_clean = create_test_response(200, r#"{"msg": "all good"}"#, 100);
+        let response_missing = create_test_response(200, r#"{}"#, 100);
+        let response_null = create_test_response(200, r#"{"msg": null}"#, 100);
+        let response_number = create_test_response(200, r#"{"msg": 123}"#, 100);
+        let response_invalid_json = create_test_response(200, "not-json", 100);
+
+        for assertion_str in [
+            r#"body.msg !contains "err""#,
+            r#"body.msg not contains "err""#,
+        ] {
+            let expr = parse_assertion(assertion_str).unwrap();
+
+            // (a) 在场且命中 → 失败
+            let res_match = evaluate_assertion(&expr, &response_match);
+            assert!(
+                !res_match.passed,
+                "{assertion_str} should fail when matched"
+            );
+            assert!(res_match.message.is_some());
+
+            // (b) 在场但不命中 → 通过
+            let res_clean = evaluate_assertion(&expr, &response_clean);
+            assert!(
+                res_clean.passed,
+                "{assertion_str} should pass when not matched"
+            );
+
+            // (c) 路径缺失（PathNotFound）→ 通过（absent -> pass）
+            let res_missing = evaluate_assertion(&expr, &response_missing);
+            assert!(
+                res_missing.passed,
+                "{assertion_str} should pass on PathNotFound (absent -> pass), got {:?}",
+                res_missing.message
+            );
+            assert_eq!(res_missing.actual.as_deref(), Some("not found"));
+
+            // (e) 显式 null / 数字 / 非法 JSON → 仍失败（仅 PathNotFound 走空满足）
+            assert!(
+                !evaluate_assertion(&expr, &response_null).passed,
+                "{assertion_str} must fail on explicit null"
+            );
+            assert!(
+                !evaluate_assertion(&expr, &response_number).passed,
+                "{assertion_str} must fail on number type mismatch"
+            );
+            assert!(
+                !evaluate_assertion(&expr, &response_invalid_json).passed,
+                "{assertion_str} must fail on invalid JSON"
+            );
+        }
+
+        // Header 缺失同样适用空满足
+        let header_expr = parse_assertion(r#"headers.x-error !contains "fail""#).unwrap();
+        assert!(evaluate_assertion(&header_expr, &response_missing).passed);
+
+        // (d) 回归边界：`!=` 面对路径缺失必须仍然失败！
+        let ne_expr = parse_assertion(r#"body.msg != "err""#).unwrap();
+        let ne_missing = evaluate_assertion(&ne_expr, &response_missing);
+        assert!(
+            !ne_missing.passed,
+            "body.msg != \"err\" MUST still fail when path is missing"
         );
     }
 

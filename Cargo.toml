@@ -25,6 +25,7 @@ exclude = [
     "doc/dev/**",
     "doc/tui/**",
     "tests_e2e/**",
+    "website/**",
 ]
 
 # cargo binstall：Release 产物为 taiki-e 实测命名（无版本中缀），默认模板

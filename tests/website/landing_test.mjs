@@ -12,19 +12,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 const websiteDir = path.join(repoRoot, 'website');
 
-function createMockLandingDom(initialTheme = 'dark') {
+function createMockLandingDom(initialTheme = 'dark', initialLang = 'en') {
   const elements = new Map();
   const tabButtons = {
     install: [],
     demo: [],
   };
+  const i18nNodes = [];
   let docTheme = initialTheme;
+  let docLang = initialLang;
   const storage = new Map();
   let copiedText = null;
 
   function makeEl(id, dataset = {}) {
     return {
       id,
+      href: '',
       textContent: '',
       innerHTML: '',
       dataset,
@@ -60,22 +63,26 @@ function createMockLandingDom(initialTheme = 'dark') {
     };
   }
 
-  for (const method of ['curl', 'binstall', 'cargo']) {
-    const btn = makeEl(`install-tab-${method}`, { installTab: method });
-    tabButtons.install.push(btn);
+  for (const method of ['curl', 'source']) {
+    tabButtons.install.push(makeEl(`install-tab-${method}`, { installTab: method }));
   }
   for (const scene of ['living', 'drift', 'incident']) {
-    const btn = makeEl(`demo-tab-${scene}`, { demoTab: scene });
-    tabButtons.demo.push(btn);
+    tabButtons.demo.push(makeEl(`demo-tab-${scene}`, { demoTab: scene }));
+  }
+  for (const key of ['nav.examples', 'hero.title', 'examples.title']) {
+    i18nNodes.push(makeEl(`i18n-${key}`, { i18n: key }));
   }
 
   const mockDocument = {
     documentElement: {
       getAttribute(k) {
-        return k === 'data-theme' ? docTheme : null;
+        if (k === 'data-theme') return docTheme;
+        if (k === 'lang') return docLang;
+        return null;
       },
       setAttribute(k, v) {
         if (k === 'data-theme') docTheme = String(v);
+        if (k === 'lang') docLang = String(v);
       },
     },
     getElementById(id) {
@@ -87,6 +94,7 @@ function createMockLandingDom(initialTheme = 'dark') {
     querySelectorAll(selector) {
       if (selector === '[data-install-tab]') return tabButtons.install;
       if (selector === '[data-demo-tab]') return tabButtons.demo;
+      if (selector === '[data-i18n]') return i18nNodes;
       return [];
     },
   };
@@ -97,6 +105,7 @@ function createMockLandingDom(initialTheme = 'dark') {
       setItem: (k, v) => storage.set(k, String(v)),
     },
     navigator: {
+      language: 'en-US',
       clipboard: {
         writeText: async (text) => {
           copiedText = text;
@@ -105,8 +114,10 @@ function createMockLandingDom(initialTheme = 'dark') {
     },
     getCopiedText: () => copiedText,
     getTheme: () => docTheme,
+    getLang: () => docLang,
     getStorage: () => storage,
     tabButtons,
+    i18nNodes,
   };
 
   return { mockDocument, mockWindow };
@@ -127,61 +138,72 @@ test('packaging & assets: Cargo.toml excludes website and files contain zero Emo
   }
 });
 
-test('index.html structure: includes pre-paint theme script, install bar, live demo, and compare matrix', () => {
+test('index.html structure: omits crates.io commands and includes i18n, theme, demo, and example links', () => {
   const html = fs.readFileSync(path.join(websiteDir, 'index.html'), 'utf8');
   assert.match(html, /localStorage\.getItem\('rupost-theme'\)/);
   assert.match(html, /id="install-command"/);
   assert.match(html, /id="demo-doc-code"/);
   assert.match(html, /id="demo-term-output"/);
+  assert.match(html, /id="demo-example-link"/);
   assert.match(html, /id="btn-theme-toggle"/);
-  assert.match(html, /--contract-baseline/);
-  assert.match(html, /--incident-out/);
+  assert.match(html, /id="btn-lang-toggle"/);
+  assert.match(html, /href="#examples"/);
+  assert.match(html, /https:\/\/github\.com\/zseyen\/rupost\/tree\/main\/examples/);
+  assert.match(html, /examples\/showcase\/httpbingo\.md/);
+  assert.match(html, /examples\/incident_bundle/);
+
+  // Must not advertise unpublished crates.io install commands
+  assert.equal(/cargo binstall/.test(html), false);
+  assert.equal(/cargo install rupost/.test(html), false);
 });
 
-test('install tabs: switches commands safely and avoids curl | sh anti-pattern', () => {
+test('install tabs: switches between curl and source build without crates.io commands', () => {
   const require = createRequire(import.meta.url);
   const landing = require('../../website/app.js');
-  const { mockDocument, mockWindow } = createMockLandingDom('dark');
+  const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
 
   landing.initLanding({ document: mockDocument, window: mockWindow });
 
   const curlCmd = mockDocument.getElementById('install-command').textContent;
   assert.match(curlCmd, /-o \/tmp\/rupost-install\.sh && sh \/tmp\/rupost-install\.sh/);
   assert.equal(/curl[^|\n]*\|\s*sh/.test(curlCmd), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(landing.INSTALL_COMMANDS, 'binstall'), false);
 
-  landing.selectInstallMethod('binstall', { document: mockDocument });
-  assert.equal(mockDocument.getElementById('install-command').textContent, 'cargo binstall rupost');
+  landing.selectInstallMethod('source', { document: mockDocument });
+  assert.match(
+    mockDocument.getElementById('install-command').textContent,
+    /git clone https:\/\/github\.com\/zseyen\/rupost\.git && cd rupost && cargo install --path \./
+  );
   assert.equal(mockWindow.tabButtons.install[1].classList.contains('active'), true);
   assert.equal(mockWindow.tabButtons.install[0].classList.contains('active'), false);
 
-  landing.selectInstallMethod('cargo', { document: mockDocument });
-  assert.equal(mockDocument.getElementById('install-command').textContent, 'cargo install rupost');
-
-  // Unknown method should keep current valid command without throwing
   landing.selectInstallMethod('unknown-method', { document: mockDocument });
-  assert.equal(mockDocument.getElementById('install-command').textContent, 'cargo install rupost');
+  assert.match(mockDocument.getElementById('install-command').textContent, /cargo install --path \./);
 });
 
 test('clipboard: copyInstallCommand writes active command and updates button label', async () => {
   const require = createRequire(import.meta.url);
   const landing = require('../../website/app.js');
-  const { mockDocument, mockWindow } = createMockLandingDom('dark');
+  const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
 
   landing.initLanding({ document: mockDocument, window: mockWindow });
-  landing.selectInstallMethod('binstall', { document: mockDocument });
+  landing.selectInstallMethod('source', { document: mockDocument });
 
   const ok = await landing.copyInstallCommand({ document: mockDocument, window: mockWindow });
   assert.equal(ok, true);
-  assert.equal(mockWindow.getCopiedText(), 'cargo binstall rupost');
+  assert.match(mockWindow.getCopiedText(), /cargo install --path \./);
   assert.equal(mockDocument.getElementById('btn-copy-install').textContent, '[COPIED]');
 });
 
-test('live demo: switches between living, drift, and incident scenarios', () => {
+test('live demo: switches scenarios and updates corresponding example link', () => {
   const require = createRequire(import.meta.url);
   const landing = require('../../website/app.js');
-  const { mockDocument, mockWindow } = createMockLandingDom('dark');
+  const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
 
   landing.initLanding({ document: mockDocument, window: mockWindow });
+
+  const livingLink = mockDocument.getElementById('demo-example-link').href;
+  assert.match(livingLink, /examples\/showcase\/httpbingo\.md/);
 
   landing.selectDemoTab('drift', { document: mockDocument });
   assert.match(mockDocument.getElementById('demo-term-title').textContent, /contract-baseline/);
@@ -190,13 +212,30 @@ test('live demo: switches between living, drift, and incident scenarios', () => 
   landing.selectDemoTab('incident', { document: mockDocument });
   assert.match(mockDocument.getElementById('demo-term-title').textContent, /--incident-out/);
   assert.match(mockDocument.getElementById('demo-term-output').textContent, /manifest\.json/);
-  assert.match(mockDocument.getElementById('demo-term-output').textContent, /repro\.http/);
+  assert.match(mockDocument.getElementById('demo-example-link').href, /httpbingo_failure_demo\.md/);
+});
+
+test('i18n toggle: switches en <-> zh, updates DOM text, html lang, and persists to localStorage', () => {
+  const require = createRequire(import.meta.url);
+  const landing = require('../../website/app.js');
+  const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
+
+  landing.initLanding({ document: mockDocument, window: mockWindow });
+  assert.equal(mockDocument.getElementById('btn-lang-toggle').textContent, '[LANG: EN]');
+  assert.equal(mockWindow.i18nNodes[0].textContent, 'Examples');
+
+  const nextLang = landing.toggleLang({ document: mockDocument, window: mockWindow });
+  assert.equal(nextLang, 'zh');
+  assert.equal(mockWindow.getLang(), 'zh');
+  assert.equal(mockWindow.getStorage().get('rupost-lang'), 'zh');
+  assert.equal(mockDocument.getElementById('btn-lang-toggle').textContent, '[LANG: ZH]');
+  assert.equal(mockWindow.i18nNodes[0].textContent, '示例集');
 });
 
 test('theme toggle: switches dark <-> light and persists to localStorage', () => {
   const require = createRequire(import.meta.url);
   const landing = require('../../website/app.js');
-  const { mockDocument, mockWindow } = createMockLandingDom('dark');
+  const { mockDocument, mockWindow } = createMockLandingDom('dark', 'en');
 
   landing.initLanding({ document: mockDocument, window: mockWindow });
   assert.equal(mockDocument.getElementById('btn-theme-toggle').textContent, '[THEME: DARK]');

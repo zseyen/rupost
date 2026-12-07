@@ -541,3 +541,53 @@ fn reqwest_blocking_confined_to_wrapped_log_source() {
         "reqwest blocking 命名空间逐文件存量 {counts:?} ≠ 合法清单 {allowed:?}——async 上下文直调 blocking IO 会在 runtime drop 窗口 panic rc=101（事故 360cd45c）；必须经 tokio::task::spawn_blocking 接线，新增合法点须同步本清单并登记调用方（standards §15.3）。注意：本守护消息不得包含被扫描的字面模式，否则自指计数必然变红（首版教训）"
     );
 }
+
+/// 生产代码体积棘轮（2026-12-07 全库审计提炼，standards §16.3 ⚓）：
+/// 只统计首个行首 `#[cfg(test)]` 之前的生产行数——防止单测覆盖高的文件被总行数误伤
+/// （实测先例：variable/config.rs 总 1186 行但生产代码仅 507 行）。
+const DEFAULT_MAX_PROD_LINES: usize = 650;
+
+/// 存量超限豁免名单（2026-12-07 实测校准，只许降不许升）：
+/// 拆分方案登记于 doc/plans/2026-12-07-flash-handoff-code-review-audit-and-rules.md Card C2，
+/// 每拆完一个文件把对应项从名单删除。
+const LEGACY_LARGE_PROD_FILES: &[(&str, usize)] = &[
+    ("src/plugin/registry.rs", 904),
+    ("src/runner/engine/replayer.rs", 818),
+    ("src/report/html.rs", 780),
+    ("src/plugin/driver.rs", 692),
+    ("src/runner/protocol/ws_runner.rs", 670),
+    ("src/plugin/pipeline.rs", 659),
+];
+
+/// 生产行数 = 首个行首 `#[cfg(test)]` 之前的全部行（含空行/注释，与存量校准口径一致）
+fn prod_lines(text: &str) -> usize {
+    text.lines()
+        .take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"))
+        .count()
+}
+
+/// **如何变红**：① 任何文件生产行数超过其上限（存量文件抬升名单数值、
+/// 新文件超过 650）即红；② 名单漏登记新超限文件即红。
+#[test]
+fn production_file_lines_ratchet() {
+    let legacy: BTreeMap<&str, usize> = LEGACY_LARGE_PROD_FILES.iter().copied().collect();
+    let mut violations = Vec::new();
+    for file in collect_rs_files() {
+        let key = display_posix(&file);
+        let limit = legacy
+            .get(key.as_str())
+            .copied()
+            .unwrap_or(DEFAULT_MAX_PROD_LINES);
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        let lines = prod_lines(&text);
+        if lines > limit {
+            violations.push(format!(
+                "{key}: 生产代码 {lines} 行 > 上限 {limit}（按领域模型/纯策略计算/IO 适配正交拆分）"
+            ));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "生产行数棘轮超限（standards §16.3 组件化拆分红线；存量拆分方案见审计手册 Card C2）:\n{violations:#?}"
+    );
+}

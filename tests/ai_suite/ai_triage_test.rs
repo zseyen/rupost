@@ -493,3 +493,60 @@ fn test_triage_invalid_format_rejected_with_exit_2() {
         "markdown fallback for legal value must stay rc=0"
     );
 }
+
+/// C2-CS-2 端到端契约：比较断言遇 `Path not found` 失败报告 → `ai triage --format json`
+/// 确定性归入 `PathNotFound-on-Compare` 签名与 `SchemaDrift` 根因簇。
+#[test]
+fn test_triage_path_not_found_on_compare_json_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let report_path = dir.path().join("path_not_found_report.json");
+    let reports = vec![rupost::report::JsonFileReport {
+        file_path: "schema_drift.http".to_string(),
+        results: vec![rupost::report::JsonTestReport {
+            request_number: 1,
+            source_line: None,
+            name: Some("CheckEmail".to_string()),
+            method: "GET".to_string(),
+            url: "http://127.0.0.1:18080/v1/profile".to_string(),
+            status: Some(200),
+            duration_ms: 4,
+            success: false,
+            error: None,
+            skipped: false,
+            degraded: false,
+            timing: None,
+            assertions: vec![rupost::report::JsonAssertionReport {
+                raw: r#"body.user.email != "a@b.com""#.to_string(),
+                passed: false,
+                message: Some("Path not found: body.user.email".to_string()),
+                expected: Some(r#""a@b.com""#.to_string()),
+                actual: None,
+                stream_event_index: None,
+            }],
+            warnings: vec![],
+            diagnose_report: None,
+            response_body_snippet: Some(r#"{"user":{}}"#.to_string()),
+            masking: None,
+            absent_satisfied_count: None,
+        }],
+    }];
+    std::fs::write(
+        &report_path,
+        serde_json::to_string_pretty(&reports).unwrap(),
+    )
+    .unwrap();
+
+    let (code, out) = run_rupost_clean_env(&[
+        "ai",
+        "triage",
+        report_path.to_str().unwrap(),
+        "--format",
+        "json",
+    ]);
+    assert_eq!(code, 0, "output: {out}");
+    assert!(
+        out.contains("PathNotFound-on-Compare"),
+        "应归入 PathNotFound-on-Compare 签名: {out}"
+    );
+    assert!(out.contains("SchemaDrift"), "应归入 SchemaDrift 簇: {out}");
+}

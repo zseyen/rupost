@@ -831,3 +831,19 @@ test('renderHeadersTab accepts legacy object shape defensively', () => {
   assert.match(container.innerHTML, /x-a/);
   assert.match(container.innerHTML, />1</);
 });
+
+test('renderHeadersTab preserves 4-byte Emoji surrogate pairs, CJK, and escapes HTML', () => {
+  const app = require('../../src/web/assets/app.js');
+  const container = { innerHTML: '' };
+  app.renderHeadersTab(
+    {
+      response_headers: [
+        { key: 'x-emoji', value: '🚀部署完成<script>alert(1)</script>' },
+      ],
+    },
+    container
+  );
+  assert.match(container.innerHTML, /🚀部署完成/);
+  assert.match(container.innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(container.innerHTML, /<script>/);
+});

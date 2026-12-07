@@ -156,6 +156,19 @@ jobs:
         run: bash tests/verify_features.sh
         env:
           RUPOST_TEST_PORT_BASE: 19000
+      - name: Verify install.sh syntax and offline checksum flow
+        run: |
+          sh -n install.sh
+          TMP_DIR=$(mktemp -d)
+          mkdir -p "$TMP_DIR/dist" "$TMP_DIR/bin"
+          TARGET=$(uname -m | sed 's/x86_64/x86_64-unknown-linux-musl/;s/aarch64/aarch64-unknown-linux-musl/')
+          printf '#!/bin/sh\necho "rupost 0.6.1"\n' > "$TMP_DIR/rupost"
+          chmod +x "$TMP_DIR/rupost"
+          tar -czf "$TMP_DIR/dist/rupost-0.6.1-${TARGET}.tar.gz" -C "$TMP_DIR" rupost
+          (cd "$TMP_DIR/dist" && sha256sum "rupost-0.6.1-${TARGET}.tar.gz" > "rupost-0.6.1-${TARGET}.tar.gz.sha256")
+          RUPOST_INSTALL_LOCAL="$TMP_DIR/dist" RUPOST_INSTALL_DIR="$TMP_DIR/bin" sh install.sh -v v0.6.1
+          "$TMP_DIR/bin/rupost" --version | grep -q "rupost 0.6.1"
+          rm -rf "$TMP_DIR"
 
   # Job: WP-T5 nextest 试点（optional——与主 test job 并行跑，红不算门禁失败）
   # 转正判据见 .config/nextest.toml 头注

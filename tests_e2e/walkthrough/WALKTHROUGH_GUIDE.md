@@ -125,3 +125,20 @@ python3 run_walkthrough.py --bin /path/to/rupost --phase m0 --only W17
 - **E02（脚手架 `init` 体验）**：在全新空目录执行 `rupost init`、`rupost init --list`，再次执行验证覆盖拒绝提示是否明确写出 `--force`。
 - **E03（边界与畸形输入）**：试喂空 `.http`、含中文 Header、超长 URL、非法 `--mode`/`--format`/`import curl notcurl`，确认无 Rust panic、退出码严守 `0/1/2`。
 - **E04（帮助与现实一致性）**：随机抽查 3 个 `--help` 中声明的旗标实际执行一次，记录任何“帮助写了但未生效”的漂移项。
+
+---
+
+## 五、已知噪声与特征化观察清单（防重复排查，2026-12-07 回流）
+
+> 走查中以下现象**已特征化为非缺陷或已登记观察**——复现时直接对照本表归档，不要每轮重新排查一遍成本。新噪声按同格式追加并注明日期与证据锚点。
+
+| 现象 | 结论 | 证据/锚点 |
+| :--- | :--- | :--- |
+| `\| head` 触发 exit 141（SIGPIPE） | 管道竞态非产品缺陷——debug 34/40、release 24/40 均现；产品侧已有 Broken pipe 守护（KI-4/§14.3），141 是 shell 层惯例 | 走查报告 2026-12-07 §9.5 |
+| debug 构建 stderr 多 `DEBUG` 行（`Logger initialized` 等） | `cfg!(debug_assertions)` → 缺省 `warn,rupost=debug`（logger.rs）；**归一化用 `RUST_LOG=warn`**；合并 stderr 解析的脚本须先归一 | 同上 §9.1 |
+| `RUST_LOG=off` 吞掉 WARN/ERROR | EnvFilter 语义——3 条依赖日志文案的 e2e 在 off 下失败（release 同样）；降噪永远用 `warn` 不要用 `off` | 同上 §9.2 |
+| `RUPOST_LOG` 环境变量无效 | 产品只认 `RUST_LOG`；文档/宣传面不得出现 `RUPOST_LOG` | 同上 §9.1 |
+| `plugin_pipeline_test` 并发偶发 SIG9 假红 | 已登记 backlog（I 节 2026-12-06 频率观测），串行 `--test-threads=1` 3/3 绿；复现时按 backlog 处方归档，勿当回归 | future_backlog I 节 |
+| `127.0.0.1:1` 在透明代理环境可连 | 环境敌意非缺陷——依赖「连不上」前提的契约测试先裸 connect 探测可连则 SKIP（先例 diagnose_integration_test） | tests/diagnose_integration_test.rs 注释 |
+| m1/m2 走查 RED | 预期（里程碑未交付/未合入）；交付后按 `--phase` 分段验收，勿在全量红里找产品回归 | 审计计划 §四 / 统一路线图 Wave 3/4 |
+| N6/N4-partial 类 xfail 维持红 | 与缺陷台账一一对应（future_backlog K 节）；修复后随批翻绿并更新台账，勿在其它轮次重复报告 | future_backlog K 节 |

@@ -322,3 +322,29 @@ cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 
 * 每条规则必须锚定至少一次真实事故（⚓ 标记）；无事故锚点的通用建议放 future_backlog。
 * 新事故提炼时增补对应章节；规则与 AGENTS.md 冲突时以 AGENTS.md 为准并回改本文件。
+
+## 15. 出口面枚举与跨文档断言纪律（2026-12-05 ~ 2026-12-07 外部审计批修提炼）
+
+> 来源：v0.6.0→`2e7118a` 外部全功能走查复核与同日 N4-partial/N6/N8/N10/N11 批修（台账见 [future_backlog K/L/M 节](../plans/future_backlog.md)，设计记录见 [交接复盘](../plans/2026-12-07-flash-handoff-remaining-bugs.md)）。核心教训：**修复面清单靠人脑枚举必漏**——AF-3b 的 grep 枚举法只用了报告面就漏了快照链路；**文字状态断言无锚点背书必漂移**——CHANGELOG 覆盖面声明失实存活一个发布周期、审计计划「转 backlog」三项悬空数周。
+
+### 15.1 脱敏/展示语义变更先枚举全部出口面（含非报告类工件）⚓
+***事故（N4-partial，2026-12-07）**：AF-3b 按值掩码通道 `own_credential_values` 只接了报告面出口，incident 复现包 `snapshot.json` 的响应体镜像被漏——服务端回显凭据在复现包明文落盘，外部走查 xfail 维持红到下一批才修（`a7906f6f`）。*
+
+- **规则**：任何掩码/截断/错误输出语义变更，动手前先 `grep` 枚举该数据的**全部**出口——报告四格式、终端、TUI、history、快照（`save_batch_snapshot`）、复现包（incident bundle）、日志取证、AI 上下文——清单写进提交描述；清单必须**显式包含非报告类工件**，因为它们不走报告管线（N4-partial 漏网正因枚举词典里没有「快照」）。
+- **规则**：出口修复必须 SSOT 一点覆盖多链路（先例：`a7906f6f` 一点接 incident 复现包 + 常规快照两链路），禁止在每条链路平行写掩码/截断逻辑（§11.1 同源）。
+
+### 15.2 跨文档状态断言必须同批落位且指向可验证锚点 ⚓
+***事故（三例，2026-12-07 查漏）**：①CHANGELOG AF-3b 行声称「junit/html/incident 经单一管线继承」而 incident 快照面实测未覆盖，失实存活一个发布周期；②审计计划 §四 三项「转 backlog」裁决（特征化 B/配置遮蔽 UX/对抗用例整包回收）悬空数周——backlog 无对应条目，M 节查漏才补齐；③一笔提交消息声称「交接文档 §3 已标记已执行」实际未改文件，自查后 squash 修正。*
+
+- **规则**：「已转 X」「已覆盖 Y」「已标记 Z」类跨文档断言，必须在**同一提交**内让 X/Y/Z 真实存在，断言处指向可点开的锚点（文件路径 / 测试名 / 提交哈希）；CHANGELOG 的覆盖面声明必须能指出「若声明失实会红的测试名」，指出不出的要么补测试要么改写为事实边界（§13.6 同源）。
+- **规则**：§1.3（提交信息与事实一致）同样约束「本提交顺带更新了某文档」类陈述——写消息前 `jj st`/`jj diff -r @` 复核变更清单。
+
+### 15.3 async 执行上下文禁止直调 blocking IO ⚓
+***事故（360cd45c 潜伏缺陷，2026-12-06）**：replay/test 日志源 fetch 在 async 上下文直调 `reqwest::blocking`（http.rs:55 处方从未接线）——loki wait_ms 重试窗内 runtime drop → tokio shutdown panic rc=101；v0.6.0 走查绿仅因 release musl 未落竞态窗，属「潜伏到概率窗口才爆」类。*
+
+- **规则**：async fn / async 调用链内禁止出现 `reqwest::blocking` 等阻塞调用；确需 blocking 语义一律 `tokio::task::spawn_blocking` 接线并注明调用方。守护：`architecture_fitness_test::reqwest_blocking_confined_to_wrapped_log_source`（合法点清单制——新增合法点必须同步清单并登记 spawn_blocking 接线位置）。
+
+### 15.4 测试与样例先读领域定义，禁止按记忆猜格式 ⚓
+***事故（2026-12-07 N10 实验搭建）**：为搭 SIGTERM 实验连猜 mock 配置 JSON 三次失败（`routes` 扁平 → `body` 字段名 → `response_body` + `headers` 必填），每次失败都是一次后台服务启动成本；`grep "pub struct MockVariant"` 30 秒即可锁定 `variants[].response_body` + `headers` 必填。同日 jj 环境三连坑（非交互 nano 失败 / `branch`→`bookmark` 改名 / log 时间序误当拓扑序）已沉淀 [jj-workflow skill](../../.agent/skills/jj-workflow/SKILL.md)。*
+
+- **规则**：写任何配置/JSON/DSL 样例前，先读领域 struct 定义（`#[derive(Deserialize)]` 的字段、必填项与 `#[serde(default)]`）或其权威文档；调用外部工具子命令前先 `--help` 确认存在性与参数形态，禁止凭记忆书写。

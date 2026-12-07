@@ -115,6 +115,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - [`rust-async-patterns`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/rust-async-patterns/SKILL.md)：Tokio 异步模型、并发与内存安全。
 - [`superpower`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/superpower/SKILL.md)：工作流编排与技能加载中枢。
 - [`tui-design-guidelines`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/tui-design-guidelines/SKILL.md)：TUI M-V-VM 架构、Ratatui 离屏验证与无 Emoji 约束。
+- [`jj-workflow`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/jj-workflow/SKILL.md)：jj 非交互操作规约（-m 铁律/bookmark 改名/revset 拓扑）与原子提交模式。
 
 ## 协作流程与规则
 

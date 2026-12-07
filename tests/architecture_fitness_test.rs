@@ -518,3 +518,26 @@ fn header_value_to_str_silent_loss_patterns_ratchet() {
         "HeaderMap→HashMap 收集签名 {p4b:?} ≠ 登记存量 {HEADERMAP_TO_HASHMAP_INVENTORY:?}——同名多值在收集处被折叠，改 pairs/Vec 收集 + lossy（先例 response_headers_to_pairs）"
     );
 }
+
+/// N 类（2026-12-07 复盘，standards §15.3）：async 执行上下文禁直调 blocking IO ⚓
+/// 事故（360cd45c）：replay/test 日志源 fetch 在 async 上下文直调 `reqwest::blocking`
+/// ——loki wait_ms 重试窗内 runtime drop → tokio shutdown panic rc=101；
+/// v0.6.0 走查绿仅因 release musl 未落竞态窗（潜伏到概率窗口才爆）。
+/// 现存唯一合法点 `src/logs/sources/http.rs`（调用方已全部经 spawn_blocking 接线：
+/// cli/dispatch.rs、replayer、web run.rs——接线注释见各调用点）。
+/// **如何变红**：在合法点之外的任何 src/crates 文件引入 `reqwest::blocking`
+/// 代码引用（注释行自动豁免），即确定性变红。
+#[test]
+fn reqwest_blocking_confined_to_wrapped_log_source() {
+    let counts = per_file_pattern_counts(r"reqwest::blocking");
+    let allowed: BTreeMap<String, usize> = [(
+        "src/logs/sources/http.rs".to_string(),
+        1, // reqwest::blocking::Client::builder()——唯一合法点，调用方 spawn_blocking 接线
+    )]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        counts, allowed,
+        "reqwest blocking 命名空间逐文件存量 {counts:?} ≠ 合法清单 {allowed:?}——async 上下文直调 blocking IO 会在 runtime drop 窗口 panic rc=101（事故 360cd45c）；必须经 tokio::task::spawn_blocking 接线，新增合法点须同步本清单并登记调用方（standards §15.3）。注意：本守护消息不得包含被扫描的字面模式，否则自指计数必然变红（首版教训）"
+    );
+}

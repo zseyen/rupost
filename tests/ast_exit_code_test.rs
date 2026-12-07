@@ -124,3 +124,28 @@ fn test_ast_reports_invalid_assertion_syntax() {
         "诊断必须指名 @assert 所在真实行号（3）: {diag}"
     );
 }
+
+/// N8（外部走查 2026-12-07 回流）：无子命令 = 用法错误——契约家族归位
+/// exit 2（N1 `--concurrency 0` / N13 缺文件 / N2 非法断言同型）+ 干净
+/// stderr 文案，不再是带时间戳/模块路径的 tracing 诊断行
+/// （旧行为 `ERROR rupost::cli::dispatch: No command provided` + exit 1；
+/// 外部 e2e `test_no_args_is_error_exit1` 锁旧行为，合流时需重基线）。
+#[test]
+fn test_no_subcommand_is_usage_error_exit2() {
+    let out = Command::new(env!("CARGO_BIN_EXE_rupost")).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "无子命令是用法错误，必须 exit 2，实际 {:?}，stderr:\n{stderr}",
+        out.status.code(),
+    );
+    assert!(
+        stderr.contains("未提供子命令"),
+        "stderr 必须是用户可读文案: {stderr}"
+    );
+    assert!(
+        !stderr.contains("rupost::cli::dispatch"),
+        "不得再以 tracing 诊断行输出（带时间戳/模块路径）: {stderr}"
+    );
+}

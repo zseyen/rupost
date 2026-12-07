@@ -537,8 +537,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         None => {
             if cli.args.is_empty() {
-                tracing::error!("No command provided");
-                std::process::exit(1);
+                // N8（外部走查 2026-12-07 回流）：无子命令 = 用法错误——契约家族
+                // 归位 exit 2（N1/N13/N2 同型），干净 stderr 文案替代 tracing 诊断行
+                eprintln!("error: 未提供子命令；请运行 rupost --help 查看可用命令");
+                std::process::exit(2);
             } else {
                 // 03-plugin-spi-and-degradation.md §6.1 双模路由裁决序：内置 > 插件 > HTTP 方法 > 未知 exit 2。
                 // 先从 cli.args 剥离 rupost 路由旗标再查表，确保前置/后置均可达插件命令。

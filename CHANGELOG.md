@@ -19,6 +19,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
   - **N13（行为变更）**：`file://` 日志源主路径缺件/不可读从「未命中 exit 1」改「来源错误 exit 2 并指名路径」——Agent 不再混淆「路径写错」与「没有事件」；轮转候选缺失保持静默补读。
   - **04（行为变更）**：`logs query --path` 缺省由 `/` 改为空——空值或 `/` 均不再当全匹配通配（旧默认使级 2 几乎全命中、200 行预算按时间正序耗尽，尾部 ERROR 必被截断）；超预算窗口**错误事件优先保留**（选中子集按时间序回排）；截断时新增丢弃计数提示（含错误标记条数），`LogFetchResult` 增 additive 字段 `dropped_error_events`。
 - **校验先行（外部审计 N2，AF-5）**：全部 `@assert` 运算符语法在套件载入期严检——语法错误 exit 2、0 请求（此前请求已发出后才在求值期失败）；`rupost ast` 同步输出诊断并对非法断言 exit 2（原静默 exit 0）；错误信息指名断言所在真实行号（原误报 line 0）。
+- **无子命令退出码契约归位（外部走查 N8，行为变更）**：`rupost` 不带子命令从「tracing 诊断行（带时间戳/模块路径）+ exit 1」改为干净 stderr 文案 + **exit 2**——与用法错误家族对齐（`--concurrency 0`→2、缺 file 源→2、非法 `@assert`→2）；执行失败仍 exit 1（`test_execution_failure_still_exits_1` 对照组守护保持绿）。外部 e2e `test_no_args_is_error_exit1` 锁旧行为，需重基线。
 
 
 - **`cmd://` 日志源 stdout 超过 64KiB 管道缓冲死锁（外部审计 N15）**：`StdCommandRunner` 的 stdout/stderr 改为读线程与 `try_wait` 轮询**并发**——修复前「先 wait 后读」会让写满 64KiB 缓冲的子进程阻塞在 `write()` 永不退出，只能等 10s 超时组杀（`kubectl logs`/`docker logs` 等大输出场景必现）；读侧超 2MiB 上限后继续 drain 丢弃（子进程可自然退出、退出码真实，截断语义不变）；超时错误信息附带已读取字节数（区分「没输出」与「读不动」）；预设源（docker/k8s/journalctl…）超时（`code: None`）不再静默按空结果处理，统一按退出码 -1 报来源错误。

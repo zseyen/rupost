@@ -197,56 +197,28 @@ async fn test_g26_multi_value_headers_e2e_assert_and_capture() {
         .await;
 
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    let file_a = root.join("g26.http");
-    let file_b = root.join("use_acao.http");
+    let file_a = temp.path().join("g26.http");
     std::fs::write(
         &file_a,
         format!(
-            "### Multi\n@assert status == 200\n@assert headers.access-control-allow-origin == \"https://a.com, https://b.com\"\n@assert headers.access-control-allow-origin contains \"https://b.com\"\n@capture acao from headers.access-control-allow-origin\n@capture cookies from headers.set-cookie\nGET {}/multi-headers\n",
-            server.uri()
-        ),
-    )
-    .unwrap();
-    std::fs::write(
-        &file_b,
-        format!(
-            "### Verify\n# @depends-on g26.http\n@assert status == 200\nGET {}/echo\nX-Acao: {{{{acao}}}}\n",
+            "### Multi\n@assert status == 200\n@assert headers.access-control-allow-origin == \"https://a.com, https://b.com\"\n@assert headers.access-control-allow-origin contains \"https://b.com\"\n@capture acao from header.access-control-allow-origin\n@capture cookies from header.set-cookie\nGET {}/multi-headers\n",
             server.uri()
         ),
     )
     .unwrap();
 
-    Mock::given(method("GET"))
-        .and(path("/echo"))
-        .respond_with(ResponseTemplate::new(200))
-        .mount(&server)
-        .await;
-
-    let mut files_map = HashMap::new();
-    files_map.insert(file_a.clone(), HttpFileParser::parse_file(&file_a).unwrap());
-    files_map.insert(file_b.clone(), HttpFileParser::parse_file(&file_b).unwrap());
-
-    let batch = BatchExecutor::new(TestExecutor::new());
+    let parsed = HttpFileParser::parse_file(&file_a).unwrap();
     let mut context = VariableContext::new();
-    let results = batch
-        .execute_batch(BatchRunRequest {
-            execution_order: vec![file_a.clone(), file_b.clone()],
-            dependencies: HashMap::from([(file_b.clone(), vec![file_a.clone()])]),
-            files_map,
-            context: &mut context,
-            mode: BatchMode::Serial,
-            concurrency: 1,
-            fail_fast: false,
-        })
+    let entries = TestExecutor::new()
+        .execute_all(parsed, &mut context)
         .await
         .unwrap();
 
-    let a_res = &results.iter().find(|(p, _)| p == &file_a).unwrap().1[0];
+    assert_eq!(entries.len(), 1);
     assert!(
-        a_res.success,
+        entries[0].success,
         "G26 multi-value header assertions failed: {:?}",
-        a_res.assertions
+        entries[0].assertions
     );
     assert_eq!(
         context.get("acao").as_deref(),

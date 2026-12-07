@@ -24,6 +24,7 @@
 
 - **验收口径**：`preflight_and_seed_test` **14/14**（11 原契约 + M1-0 套件相邻预检腿 + 2 条 F-09 守护腿）；lib 884；fitness 5/5；`verify_features.sh` 15 步 PASS；fmt/clippy `-D warnings` 零告警；三变异探针（拆屏障 / Site 严检失效 / F-09 失效）均确定性红。
 - **default 工作区**：用户并行推进 `v0.6.1` 发版准备（LICENSE / binstall manifest / README badges）+ Wave 0 清尾落笔（竞品文档提取 `11414443` / checkpoint 回填 `089a8673`）。
+- **2026-12-07 晚间更新（用户并行会话）**：`--phase m1` 云电脑走查**已执行**，3 断点修复（`45b77a08`：endpoints 变量渲染 / `t --site-file` / 夹具注释）；收口笔（`d8c8388d`：preflight spawn_blocking 隔离 + `--seed-filter` 守护测试 + 测试归组 `tests/runner_suite/`，125/0）；全链连同 TUI 批（z 面板全屏 / w 软换行）**已入本地 `main`**（`0b984e0f`），bookmark `m1-preflight-seed` 同步推进。审计登记的两个缺口（preflight spawn_blocking、`--seed-filter` 守护）均已在此轮闭合。
 
 ---
 
@@ -68,9 +69,9 @@
 
 | # | 事项 | 入口 / 前置 | 状态 |
 |---|---|---|---|
-| 1 | **`m1-preflight-seed` 推送 + PR** | 外发动作，等用户确认；命令：`jj git push -b m1-preflight-seed` + `gh pr create`（描述文稿待回填 14/14 与审计修复笔） | ⏸ 等决策 |
-| 2 | **`--phase m1` 云电脑走查**（W09–W12/W20/W23 验收） | 按惯例由测试代理执行；走查同时补 `--seed-filter` / ensure 探测的专项验证面 | ⏸ 等决策 |
-| 3 | **M1 合入 main**（Wave 3 收口） | 依赖 1+2 | ⏸ |
+| 1 | **`m1-preflight-seed` 推送 + PR**（bookmark 已推进至含收口/走查修复/TUI 的 main tip） | 用户已下达推送指令；`jj git push --allow-new -b m1-preflight-seed` + `gh pr create` | 🔄 执行中 |
+| 2 | **`--phase m1` 云电脑走查**（W09–W12/W20/W23 验收） | ✅ 已由用户执行；3 断点修复（`45b77a08`：endpoints 变量渲染 / `t --site-file` / 夹具注释）；`--seed-filter` 守护测试随收口笔落盘 | ✅ 完成 |
+| 3 | **M1 合入 main**（Wave 3 收口） | ✅ 本地 `main` 已含全链（`0b984e0f`）；远端合入随 PR | ✅ 本地完成 |
 | 4 | **Wave 1 · G26 多值 Header 开工** | 完整讲解与 TDD 计划见 §五；路线图验收原文锁死（双 ACAO 用例删合并逻辑必红） | 📝 讲解已交付，待开工 |
 | 5 | **Wave 2 冷启动包 → v0.6.1** | NEG-1 `!contains` / 空满足可观测 / install.sh+binstall+Docker（CA 坑位）/ 冷启动模板；用户已并行启动 LICENSE/binstall/README badges 部分 | ⏳ |
 | 6 | **Wave 4 M2 → v0.7.0** | C4-M2-1 红灯 → C4-M2-2 复现包 v2 + Cookie/CSRF（**直接复用 G26 的 SSOT 底座**）→ C4-M2-3 | ⏳ |

@@ -1,6 +1,6 @@
 # 04 - MVP 具体执行计划与验收门禁
 
-- **状态**：`In Progress`（Phase 0 / F0 / M0-Pre / F1 / M0 已完成并随 `v0.6.0` 合入 `main`；**Stage 3 / M1 C2-1/C2-2/C2-3 代码面全部完成（`m1-preflight-seed` 工作区 12/12 全绿），当前焦点：`--phase m1` 云电脑走查验收 + 合入 main → M2**）
+- **状态**：`In Progress`（Phase 0 / F0 / M0-Pre / F1 / M0 已完成并随 `v0.6.0` 合入 `main`；**Stage 3 / M1 全量完成——C2-1→C2-3 + 审计修复 + `--phase m1` 走查执行（3 断点已修 `45b77a08`）+ 收口笔（`d8c8388d`）+ TUI 批，全链已入本地 `main`；当前焦点：远端推送 + PR 合并 → M2**）
 - **日期**：2026-12-03（2026-12-06 M1 同步基线至 `v0.6.0`）
 - **总周期估算**：**约 3.5–4 周（22–23 个工作日，单人开发；含安全前置加固与 06 号走查新增项）**，切分为 **Phase 0（测试先行）→ Stage 1（M0-Pre 安全加固）→ Stage 2（M0 发布取证）→ Stage 3（M1 部署预检与初始化）→ Stage 4（M2 复现包与 Cookie/CSRF 闭环）** 五段可独立交付与止损的里程碑，另附 **Stage 5（P1 浏览器态与录制加速包）**。
 - **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [难点与疑惑点](./05-risks-open-questions-and-gaps.md) · **[07 统一执行手册](./07-m0-flash-execution-handbook.md)**（F0/F1 + lifecycle 编码逐步说明书） · [外部审计账本](../2026-12-03-external-audit-synthesis-and-fix-plan.md)
@@ -69,7 +69,7 @@
 | :--- | :--- | :---: | :--- |
 | **C2-1** | ✅ **已完成**（`a96cff5d`）：先行编写 M1 自动化测试（`tests/preflight_and_seed_test.rs`，11 个场景覆盖 preflight 与 A–G 七类数据正向/拦截/重跑幂等/并行广播/清理、大小写诊断提示与 `--dry-run`） | R6, R7, R14 | 11 用例落盘；6 项 preflight 契约随 C2-2 转绿，5 项 `@seed`/`--dry-run` 用例保留红灯待 C2-3 |
 | **C2-2** | ✅ **已完成**（`ef775206`）：实现 `src/preflight/` + `rupost preflight` 子命令（合并变量严格区分大小写 + 近似大小写诊断提示、`[preflight.env.*]`、正则、文件 SHA-256、证书有效期、HTTP/TCP 探活、`--site-file`、`--format json` `PreflightReport` → 失败 exit 2）+ `RupostError::PreflightFailed` + `t --preflight` 短路 | R6 | `cargo test --lib preflight`（7/7 绿）+ `tests/preflight_and_seed_test` 6 项 preflight 契约全绿；`rupost t --preflight` 失败短路 exit 2 |
-| **C2-3** | ✅ **代码面已完成**（`60a1020d` parser/阶段模型 + `01ee4abc` 执行机/CLI；前置 M1-0 `b5ab9cfb` rebase 对齐含 preflight `config_base` 贯穿）：四型 SeedKind 解析（装配点校验互斥与 ensure 方法规则）、`ExecutionPhase` 三态、Seed Barrier 串行 + 冻结广播、`Site` 预渲染 `SeedInputError` exit 2、`Secret` 捕获产物入脱敏集、`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`、F-09 静态依赖载入拒绝、契约基线按 `phase != Main` 排除 | R7, R14 | `preflight_and_seed_test` **12/12 全绿**（含 M1-0 套件相邻预检腿）；双变异探针（拆屏障 / Site 严检失效）确定性红；`verify_features.sh` PASS；**待办：`--phase m1` 云电脑走查（W09–W12, W20, W23）+ 合入 main** |
+| **C2-3** | ✅ **代码面已完成**（`60a1020d` parser/阶段模型 + `01ee4abc` 执行机/CLI；前置 M1-0 `b5ab9cfb` rebase 对齐含 preflight `config_base` 贯穿）：四型 SeedKind 解析（装配点校验互斥与 ensure 方法规则）、`ExecutionPhase` 三态、Seed Barrier 串行 + 冻结广播、`Site` 预渲染 `SeedInputError` exit 2、`Secret` 捕获产物入脱敏集、`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`、F-09 静态依赖载入拒绝、契约基线按 `phase != Main` 排除 | R7, R14 | 契约套件 **14/14 全绿**（含 M1-0 邻腿 + F-09 两守护腿）；三变异探针确定性红；`verify_features.sh` PASS；**`--phase m1` 走查已执行**（W09–W12/W20/W23，3 断点修复 `45b77a08`）；收口笔归组 `tests/runner_suite/` 后 **125/0**、fitness **7/0**；**待办：远端推送 + PR 合并** |
 
 **M1 DoD**：A–G 数据全矩阵测试绿 + 反假守护变异实证（删 `site` `SeedInputError` 必红、删并行广播必红）+ 云电脑走查 **W01–W12 & W15–W23** 全绿。  
 **顺路消债锚点**（详见 [`architecture_review_2026-11.md` §10.1](../../architecture/architecture_review_2026-11.md#101-中长期技术债嵌入功能迭代排期2026-12-07-补录)）：M1 新增配置加载禁止再扩 `ConfigLoader` 独立入口（#17），新增错误一律用结构化变体（N1）；若本阶段修改 `Runner::run` 签名，同步触发 G2（`__default_scheme` 显式化）。

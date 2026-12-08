@@ -12,7 +12,7 @@ RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时
 **两件核心能力**（自证实况见 [examples/showcase/](examples/showcase/)——RuPost 用自己的活文档测真实 API，失败即复现包，夜间 CI 持续跑）：
 
 1. **活文档验收**：`.md` 文档在 PR 里同时被审"文案与断言"；`--contract-baseline` 契约漂移门禁拦截"改了实现没改文档"。
-2. **失败可移交**：`--incident-out` 一键产出复现包（manifest + 脱敏快照 + 失败报告，digest 验真），`rupost replay` 原样重放，`ai triage` 聚类归因。
+2. **失败可移交**：`--incident-out` 一键产出复现包（manifest + 脱敏快照 + 失败报告 + 可执行脱敏 `repro.http` + `logs/`，digest 验真），`rupost replay` 做基线 Diff，`rupost t <dir>/repro.http` 一键验修，`ai triage` 聚类归因。
 
 > 初次使用？推荐先阅读 **[5 分钟新手快速上手指南](doc/guides/quickstart.md)** · **[部署后门禁冷启动指南](doc/guides/post_deploy_gate.md)**。
 
@@ -181,11 +181,14 @@ rupost t api.http --contract-baseline baseline.json
 失败不只是一行红字，而是脱敏、可重放、可归因的**复现包**：
 
 ```bash
-# 仅失败时产出复现包：manifest.json + report.json + snapshot.json（digest 验真，绝不覆盖已有目录）
+# 仅失败时产出复现包：manifest.json + report.json + snapshot.json + 脱敏可执行 repro.http + logs/（digest 验真，绝不覆盖已有目录）
 rupost t suite/ --incident-out ./incident-01 --explain
 
-# 原样重放到另一环境，逐条定位响应体差异
+# 快照基线 Diff：对比 snapshot baseline 与目标环境的响应差异
 rupost replay incident-01/snapshot.json --target http://staging.example.com
+
+# 验证修复：直接运行复现包内的脱敏可执行用例（自动处理 Cookie Jar 与 XSRF-TOKEN → X-CSRF-Token 联动）
+rupost t incident-01/repro.http
 
 # 对 CI 失败 JSON 报告或故障快照做根因聚类分诊（无 Key 自动降级为确定性分组）
 rupost ai triage report.json
@@ -199,7 +202,7 @@ rupost ai triage report.json
 
 以下能力处于维持区（只修正确性缺陷，不再扩面），完整语义见[用户手册](doc/guides/user_guide.md)与各专题指南：
 
-- **文档测试与执行控制**：`--only` / `路径#片段` 单请求精选，`--with-deps` 自动按 `@depends-on` 拓扑序先跑前置；`--var-state` 变量跨运行延续、`--cookie-file` Cookie 持久化、`--strict-vars` / `--strict-plugins` / `--no-history` 严格校验与无痕执行；内置断言运算符（`==` / `contains` / `exists` 等，覆盖 `status` / `headers.*` / `body.*` / `response.time`）与 `{{$uuid}}` 等动态宏。
+- **文档测试与执行控制**：`--only` / `路径#片段` 单请求精选，`--with-deps` 自动按 `@depends-on` 拓扑序先跑前置；`--var-state` 变量跨运行延续、`--cookie-file` Cookie 持久化、`--strict-vars` / `--strict-plugins` / `--no-history` 严格校验与无痕执行；内置断言运算符（`==` / `contains` / `!contains` / `exists` / `!exists` / `matches`，其中 `contains`/`!contains` 同时支持字符串子串与 JSON 数组精确元素成员匹配，如 `@assert body.roles contains "admin"`）与 `{{$uuid}}` 等动态宏。
 - **批量与并发**：`rupost t dir/ --mode parallel --concurrency 4`——DAG 拓扑调度、并行状态克隆与 Fail-Fast。
 - **网络诊断与快照**：`rupost diagnose <url>` 分阶段拆解 DNS / TCP / TLS / HTTP 耗时与证书健康度；`--save-snapshot` 录制快照。
 - **本地 Mock**：`rupost mock config.json --port 9000`——Trie 路径参数捕获与多变体条件响应。

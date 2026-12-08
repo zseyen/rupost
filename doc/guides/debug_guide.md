@@ -182,8 +182,8 @@ rupost replay snap.json -t http://127.0.0.1:8080 -v   # -v 显示响应体详情
 * **`--target` 覆写**：只改写协议/主机/端口，Path 与 Query 原样保留；
 * **失败定位到条**：汇总后输出 `Failed entries` 清单（序号 1-based，与逐条打印的 `#N` 一致；mismatch 显示 expected/got，网络错误显示 error 原因）；
 * **CI 门禁语义**：任一条目失败进程 **exit 1**，全部成功 exit 0（快照文件损坏/无法解析同样非零）；
-* **比对语义（T4 Smart Diff）**：状态码精确相等 **+ body JSON 深比较**（默认排除 `timestamp`/`uuid`/`token` 等 14 个动态键，业务字段漂移会被抓）。`--ignore-fields <KEY,...>` 追加排除键，`--status-only` 停用 body 比对（恢复仅状态码语义）。**盲区提示**：被排除键上的真实回归会被掩盖（假通过面）——排查字段级内容问题时应收窄排除集。
-* **外发前脱敏（`--mask-secrets`，opt-in）**：快照原样保存凭据头与 PII——把快照发给他人前，录制/导出时加该旗标，headers 凭据与 body 敏感键/PII（手机号/银行卡/邮箱）会被打码，schema 不变仍可重放加载。**默认关**：掩码快照与真实响应必然失配，会破坏 body 比对——分享面才开启。
+* **比对语义（快照基线 Diff，#26）**：`replay` 专注对比 **`snapshot baseline` vs `target`**（状态码精确相等 + body JSON 深比较，默认排除 `timestamp`/`uuid`/`token` 等 14 个动态键）。`--ignore-fields <KEY,...>` 追加排除键，`--status-only` 停用 body 比对。若重放的是含 `repro.http` 的复现包，末尾会引导使用 `rupost t <dir>/repro.http` 验证修复。
+* **快照脱敏策略（`--save-snapshot` 对齐 `[history] mode`，#30）**：`rupost t --save-snapshot` 默认跟随 `rupost.toml` 的 `[history] mode`，支持 `--mask-secrets`（强制脱敏）与 `--no-mask-secrets`（强制明文）双向覆盖；统一 `0600` 权限落盘，明文落盘时向 `stderr` 输出告警。对外分享前务必开启 `--mask-secrets`（`--incident-out` 则强制脱敏不可关闭）。
 * **失败就地归因**：`rupost replay snap.json --explain`——失败条目下方输出规则版 `[Possible Causes]`（配 AI 后追加根因段，无 Key 自动降级），exit 码仍由比对结果决定。
 
 ---
@@ -200,7 +200,7 @@ rupost history export -o snap.json             # 缺省最近 1 条
 * `--last N` = 最近 N 条**历史条目**（导出顺序为旧→新，即重放执行序）；
 * 旧条目无响应体（`body=None`）时**占位导出**（body 为 `Old snapshot: body not recorded`），条目不丢失、可追溯；
 * 空历史：黄色警告 + 不写文件 + exit 0；
-* 输出文件已存在时静默覆盖；导出文件**不脱敏**（与测试时 `--save-snapshot` 同一暴露面，请勿分享给不可信方）。
+* 输出文件已存在时默认拒绝覆盖（需显式加 `--force`）；导出文件默认**不脱敏**（对外分享请加 `--mask-secrets`）。
 
 ### 7.2 供给链闭环：历史 → 快照 → 重放
 
@@ -223,22 +223,30 @@ rupost t payments.http --env staging \
   --incident-out artifacts/payment-failure \
   --mask-secret-value "$PAYMENT_TOKEN"
 
+# 1) 验证修复：直接运行复现包内生成的脱敏可执行用例
+rupost t artifacts/payment-failure/repro.http
+
+# 2) 快照基线 Diff：对比录制快照基线与目标环境响应差异
 rupost replay artifacts/payment-failure/snapshot.json --target http://staging.example.com
+
+# 3) 根因分诊
 rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 ```
 
-目录契约（三文件）：
+目录契约（全部文件纳入 `artifact_digests` SHA-256 校验）：
 
-* `manifest.json` — Incident schema 1.0：来源路径、环境、通过/失败/跳过计数、工件清单与脱敏声明；
+* `manifest.json` — Incident schema 1.0：来源路径、环境、通过/失败/跳过计数、工件清单与 `artifact_digests`；
 * `report.json` — JSON 报告（与 `--report json` 同契约，可直接 `ai triage`）；
-* `snapshot.json` — 执行快照 Schema v1.0，**强制** `masking: "secrets"`（键名 + 显式值双重掩码）。
+* `snapshot.json` — 执行快照 Schema v1.0，**强制** `masking: "secrets"`（键名 + 显式值双重掩码）；
+* `repro.http` — 基于内存原值脱敏生成的可执行复现文件（#32）：包含前置请求、`@depends-on` 上游非 teardown 依赖与 `# Variables:` 契约头；当上游存在 `Set-Cookie` 时自动剥离下游写死的旧 `Cookie:` 头改走 Cookie Jar，并自动联动 `XSRF-TOKEN` → `X-CSRF-Token`；
+* `logs/<file_seq>-<req_seq>-<src>.log` — 配合 `--log-source` 抓取的 1-based 脱敏服务端日志归档（未开启日志取证时不生成）。
 
 安全语义与边界：
 
 * **仅失败时创建**：全绿运行即使给了 `--incident-out` 也不建目录（stderr 一条说明）；
 * **绝不覆盖**：目标目录必须不存在，已存在或为符号链接一律拒绝（exit 2）；
 * **绝不写原始凭据**：`--mask-secret-value` 的显式值全表面替换为 `[REDACTED]`，无关闭脱敏的开关；
-* **不复制源 `.http`/`.md`**（避免文档内字面凭据二次落盘），重放所需一切都在 `snapshot.json`；
+* **不复制源 `.http`/`.md`**（避免文档内字面凭据二次落盘），可执行复现由 `repro.http` 脱敏承载，基线比对由 `snapshot.json` 承载；
 * 快照包含整套非 teardown 交互（登录等上游依赖是重放的必要上下文），不只摘失败请求；
 * 掩码后 body diff/验签类结论按"数据不完整"降级（`replay` 加载时会明示警告）；
 * 退出码契约：全绿 0 / 测试失败 1 / 工件创建失败 2（工件 I/O 故障不掩盖测试结果）。
@@ -414,12 +422,21 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 | 报告落盘 | `rupost t ... --report-file report.json` |
 | JUnit CI 报告 | `rupost t ... --report junit --report-file report.xml` |
 | 成果沉淀 | `rupost ai bootstrap --from history -o regression.http` |
+| 录制常规快照 | `rupost t ... --save-snapshot snap.json [--mask-secrets \| --no-mask-secrets]` |
 | 失败产出复现包 | `rupost t ... --incident-out <DIR> --mask-secret-value <VAL>` |
-| 消费复现包 | `rupost replay <DIR>/snapshot.json -t <url>` ／ `rupost ai triage --snapshot <DIR>/snapshot.json` |
+| 消费复现包 | `rupost t <DIR>/repro.http`（验修） ／ `rupost replay <DIR>/snapshot.json -t <url>`（基线 Diff） ／ `rupost ai triage --snapshot <DIR>/snapshot.json` |
 
 ---
 
-## 12. v0.6.1 行为变更迁移与已知边界
+## 12. v0.7.0 / v0.6.1 行为变更迁移与已知边界
+
+升级至 `v0.7.0` 时的主要契约更新：
+
+* **复现包 `repro.http` 与 `replay` 分工（#32 / #26）**：`--incident-out` 自动生成可执行脱敏 `repro.http` 与 1-based `logs/`；验证修复统一走 `rupost t <DIR>/repro.http`，`rupost replay` 专注 `snapshot baseline` vs `target` 响应 Diff。
+* **`--save-snapshot` 对齐 `[history] mode`（#30）**：常规快照默认继承 `[history] mode`（支持 `--mask-secrets` / `--no-mask-secrets` 覆盖），明文落盘统一 `0600` 权限并向 `stderr` 告警。
+* **JSON 数组成员断言（#29）**：HTTP `@assert` 与 WebSocket `EXPECT` 的 `contains` / `!contains` 支持 JSON 数组精确元素成员匹配（如 `@assert body.roles contains "admin"`），标量按严格类型相等判定。
+
+以下为 `v0.6.1` 起生效的基础边界：
 
 升级至 `v0.6.1` 时请注意以下行为变更与设计边界：
 

@@ -70,6 +70,7 @@ impl HttpGenerator {
                 .collect();
             output.push_str(&Self::format_entry(
                 entry,
+                i,
                 templatize_host,
                 &mut variables,
                 &mut used_names,
@@ -102,6 +103,7 @@ impl HttpGenerator {
     #[allow(clippy::too_many_arguments)] // E-3：keep_credentials 沿既有链路透传，重构签名超出本批范围
     fn format_entry(
         entry: &HistoryEntry,
+        entry_idx: usize,
         templatize_host: bool,
         variables: &mut BTreeSet<String>,
         used_names: &mut HashMap<String, usize>,
@@ -118,13 +120,16 @@ impl HttpGenerator {
         block.push_str(&format!("### {title}\n"));
         block.push_str(&format!("# @name {name}\n"));
 
-        // 1.2 T2：本条上游产出的 capture 指令（现行 parser 语法 body.<path>/header.<name>）
+        // 1.2 T2：本条上游产出的 capture 指令（body.<path>/header.<name>/cookie.<name>，同源去重）
         if let Some(links) = captures {
+            let mut emitted_captures = BTreeSet::new();
             for l in links {
-                block.push_str(&format!(
-                    "# @capture {} from {}\n",
-                    l.capture_name, l.capture_source
-                ));
+                if emitted_captures.insert((&l.capture_name, &l.capture_source)) {
+                    block.push_str(&format!(
+                        "# @capture {} from {}\n",
+                        l.capture_name, l.capture_source
+                    ));
+                }
             }
         }
 
@@ -162,15 +167,21 @@ impl HttpGenerator {
             }
             // lossy 读回：非 ASCII（obs-text）值无损渲染——旧 to_str() 使其被静默跳过不渲染
             let val_str = String::from_utf8_lossy(value.as_bytes()).into_owned();
-            // T2 Cookie 链删头：Cookie 头命中上游 Set-Cookie 名 → 省略（AutoPersist 靠罐接续）
+            // T2/G15 Cookie 链删头：剥离上游 Set-Cookie 已接管的旧 Cookie（改走 Cookie Jar）；
+            // 若整条 Cookie 头清空则省略，若残留非上游 Cookie 则仅保留残留部分
             if key_str.eq_ignore_ascii_case("cookie")
                 && let Some(plan) = traced
-                && plan
-                    .upstream_cookie_names
-                    .iter()
-                    .any(|n| val_str.contains(n.as_str()))
             {
-                continue;
+                match plan.strip_upstream_cookies(entry_idx, &val_str) {
+                    None => continue,
+                    Some(stripped) if stripped != val_str => {
+                        let rendered = super::dynamic::template_value(&stripped)
+                            .unwrap_or_else(|| stripped.clone());
+                        block.push_str(&format!("{key_str}: {rendered}\n"));
+                        continue;
+                    }
+                    Some(_) => {}
+                }
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——
             // `Bearer <token>` 还原为 `Bearer {{token}}`（保留 scheme 前缀）
@@ -667,5 +678,89 @@ mod tests {
         assert!(!out_g.contains("sec-implicit-999"));
         assert!(!out_f.contains("sec1"));
         assert!(!out_f.contains("sec2"));
+    }
+
+    #[test]
+    fn test_generate_cookie_strip_and_xsrf_csrf_linkage() {
+        use crate::history::model::{HistoryEntry, RequestSnapshot, ResponseMeta};
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut login_resp_headers = HeaderMap::new();
+        login_resp_headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("sid=sess-1111; HttpOnly; Path=/"),
+        );
+        login_resp_headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("XSRF-TOKEN=csrf-day1-8888; Path=/"),
+        );
+
+        let login = HistoryEntry {
+            id: "1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 12,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "https://api.example.com/login".to_string(),
+                headers: HeaderMap::new(),
+                body: None,
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 200,
+                headers: login_resp_headers,
+                body: None,
+            },
+        };
+
+        let mut order_req_headers = HeaderMap::new();
+        order_req_headers.insert(
+            HeaderName::from_static("cookie"),
+            HeaderValue::from_static("sid=sess-1111; XSRF-TOKEN=csrf-day1-8888"),
+        );
+        order_req_headers.insert(
+            HeaderName::from_static("x-csrf-token"),
+            HeaderValue::from_static("csrf-day1-8888"),
+        );
+
+        let order = HistoryEntry {
+            id: "2".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 15,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "https://api.example.com/orders".to_string(),
+                headers: order_req_headers,
+                body: None,
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 201,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let (generated, _vars) =
+            HttpGenerator::generate_with_policy(&[login, order], false, None, false).unwrap();
+
+        assert!(
+            generated.contains("# @capture xsrf_token from cookie.XSRF-TOKEN"),
+            "上游应自动生成 XSRF-TOKEN cookie capture:\n{generated}"
+        );
+        assert!(
+            generated.contains("x-csrf-token: {{xsrf_token}}"),
+            "下游 X-CSRF-Token 应联动为 {{{{xsrf_token}}}}:\n{generated}"
+        );
+        assert!(
+            !generated.to_ascii_lowercase().contains("cookie:"),
+            "上游 Set-Cookie 接管后下游旧 Cookie 头应剥离:\n{generated}"
+        );
+        assert!(!generated.contains("sess-1111"));
+        assert!(!generated.contains("csrf-day1-8888"));
     }
 }

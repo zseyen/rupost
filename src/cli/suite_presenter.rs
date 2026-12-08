@@ -315,9 +315,16 @@ fn build_redacted_repro_http(
     config_base: Option<&Path>,
 ) -> Option<String> {
     // 定位最后一个包含失败请求的文件（拓扑序中其前置文件均为 @depends-on 上游依赖）
-    let last_failed_file_idx = batch_results
+    let Some(last_failed_file_idx) = batch_results
         .iter()
-        .rposition(|(_, results)| results.iter().any(|r| !r.success && !r.skipped))?;
+        .rposition(|(_, results)| results.iter().any(|r| !r.success && !r.skipped))
+    else {
+        tracing::debug!(
+            files = batch_results.len(),
+            "skipping repro.http: no failed request found"
+        );
+        return None;
+    };
 
     let policy =
         rupost::variable::ConfigLoader::find_and_load_redaction_policy_with_base(config_base);
@@ -375,11 +382,33 @@ fn build_redacted_repro_http(
     }
 
     if entries.is_empty() {
+        tracing::debug!(
+            last_failed_file_idx,
+            "skipping repro.http: no non-teardown requests with captured snapshots"
+        );
         return None;
     }
 
-    let (generated, _vars) =
-        HttpGenerator::generate_with_policy(&entries, true, Some(&policy), false).ok()?;
+    let (generated, vars) =
+        match HttpGenerator::generate_with_policy(&entries, true, Some(&policy), false) {
+            Ok(res) => res,
+            Err(e) => {
+                tracing::debug!(
+                    last_failed_file_idx,
+                    entries = entries.len(),
+                    error = %e,
+                    "failed to generate redacted repro.http"
+                );
+                return None;
+            }
+        };
+
+    tracing::debug!(
+        last_failed_file_idx,
+        entries = entries.len(),
+        vars = vars.len(),
+        "generated redacted repro.http"
+    );
 
     // 纵深兜底：对显式与自身凭据值再扫一遍，确保即便 Request Body 携带明文凭据也绝不落盘
     Some(redact_explicit_secrets(&generated, &secret_values))

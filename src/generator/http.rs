@@ -175,8 +175,22 @@ impl HttpGenerator {
                 && let Some(plan) = traced
             {
                 match plan.strip_upstream_cookies(entry_idx, &val_str) {
-                    None => continue,
-                    Some(stripped) => val_str = stripped,
+                    None => {
+                        tracing::debug!(
+                            entry_idx,
+                            "omitted Cookie header managed by upstream Set-Cookie"
+                        );
+                        continue;
+                    }
+                    Some(stripped) => {
+                        if stripped != val_str {
+                            tracing::debug!(
+                                entry_idx,
+                                "stripped upstream-managed cookies from Cookie header"
+                            );
+                        }
+                        val_str = stripped;
+                    }
                 }
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——

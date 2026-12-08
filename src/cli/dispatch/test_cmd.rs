@@ -126,6 +126,18 @@ pub(super) async fn run_test_cmd(
         no_mask_secrets,
         config_history_redacted,
     );
+    if save_snapshot.is_some() {
+        let source = if no_mask_secrets {
+            "cli:--no-mask-secrets"
+        } else if mask_secrets {
+            "cli:--mask-secrets"
+        } else if config_history_redacted {
+            "config:[history].mode"
+        } else {
+            "default:unmasked"
+        };
+        tracing::debug!(mask_snapshot, source, "resolved snapshot masking mode");
+    }
 
     let options = TestSuiteOptions {
         config_base: suite_base.clone(),

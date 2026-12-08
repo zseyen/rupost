@@ -253,6 +253,11 @@ pub fn create_incident_bundle_with_extras(
         let mut repro_file = None;
         let mut log_artifacts = Vec::new();
         if let Some(extra) = extras {
+            tracing::debug!(
+                has_repro = extra.repro_http.is_some(),
+                log_count = extra.logs.len(),
+                "writing incident bundle extras"
+            );
             if let Some(repro_content) = &extra.repro_http {
                 let bytes = repro_content.as_bytes();
                 write_private_file_atomic(&staging.join(IncidentArtifactNames::REPRO), bytes)?;
@@ -292,6 +297,13 @@ pub fn create_incident_bundle_with_extras(
                     } else {
                         format!("{}-{count}", artifact.file)
                     };
+                    if *count > 1 {
+                        tracing::debug!(
+                            original = %artifact.file,
+                            disambiguated = %unique_rel,
+                            "disambiguated colliding incident log archive path"
+                        );
+                    }
                     let mut stored_artifact = artifact.clone();
                     stored_artifact.file = unique_rel.clone();
                     let bytes = content.as_bytes();

@@ -263,6 +263,13 @@ pub fn build_trace_plan_with_policy(
                         csrf_cookies_seen.iter().rev().find(|(_, u)| *u < idx)
                 {
                     let source = format!("cookie.{cookie_name}");
+                    tracing::debug!(
+                        entry_idx = idx,
+                        upstream_idx = *up_idx,
+                        header = name.as_str(),
+                        capture_source = %source,
+                        "linked CSRF header to upstream cookie"
+                    );
                     plan.links.push(TracedLink {
                         value: core,
                         upstream_idx: *up_idx,
@@ -316,6 +323,14 @@ pub fn build_trace_plan_with_policy(
         }
         // 2) 本条转为上游：产出值入池
         upstream_values(entry, idx, &mut upstream);
+    }
+    if !plan.links.is_empty() || !plan.upstream_cookie_names.is_empty() {
+        tracing::debug!(
+            entries = entries.len(),
+            links = plan.links.len(),
+            upstream_cookies = ?plan.upstream_cookie_names,
+            "built trace plan"
+        );
     }
     plan
 }

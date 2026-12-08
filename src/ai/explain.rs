@@ -1,5 +1,6 @@
 use crate::ai::core::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
 use crate::ai::rules::{failure_signature, infer_possible_causes};
+use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::runner::TestResult;
 use crate::runner::on_failure::extract_trace_id;
 use crate::security::redact::{
@@ -172,9 +173,15 @@ impl ExplainSession {
         }
 
         let Some(client) = client else {
-            // PRD US1 And：未配置 AI 时只置位一次性标记。友好提示由 CLI 表现层打印
-            // （核心层禁止裸 eprintln；tracing::warn! 会带上时间戳噪声）。
-            self.no_key_warned = true;
+            // PRD US1 And：未配置 AI 时输出一次性友好提示（无 tracing 时间戳噪声；经 WarningSink 走统一告警总线）
+            if !self.no_key_warned {
+                StderrWarningSink.emit(
+                    WarningSeverity::Warn,
+                    "ai_explain",
+                    "AI 归因已跳过（未检测到可用 AI 配置）",
+                );
+                self.no_key_warned = true;
+            }
             return;
         };
 

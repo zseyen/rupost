@@ -23,6 +23,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify tag matches Cargo.toml and CHANGELOG
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CARGO_VER=$(grep -m1 '^version' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          if [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "::error::Tag version ($TAG_VER) != Cargo.toml version ($CARGO_VER)"
+            exit 1
+          fi
+          if ! grep -q "^## \[${CARGO_VER}\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md is missing '## [${CARGO_VER}]' section"
+            exit 1
+          fi
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/create-gh-release-action@v1

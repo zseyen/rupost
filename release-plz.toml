@@ -1,0 +1,13 @@
+# release-plz 配置（自动维护 Release PR 与版本号）
+# 详见 .github/workflows/release-plz.yml
+
+[workspace]
+# 暂不自动发布至 crates.io（待配置 CARGO_REGISTRY_TOKEN 后可按需开启）
+publish = false
+# 保留现有手写中文 CHANGELOG.md 风格，不在 PR 中自动覆盖重写；合并 Release PR 前人工补充中文段即可
+changelog_update = false
+# 由 .github/workflows/release.yml 统一负责创建 GitHub Release 与上传全平台/Docker 产物
+git_release_enable = false
+git_tag_enable = true
+dependencies_update = false
+pr_labels = ["release"]

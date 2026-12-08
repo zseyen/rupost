@@ -19,6 +19,7 @@ exclude = [
     ".agent/**",
     ".agents/**",
     ".jj/**",
+    "release-plz.toml",
     "doc/plans/**",
     "doc/architecture/**",
     "doc/competition/**",

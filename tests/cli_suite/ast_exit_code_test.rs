@@ -91,8 +91,11 @@ fn test_invalid_assertion_syntax_exits_2_before_send() {
     // Issue #28：status === 200 / !== 200 同样必须在载入期 exit 2 拒收
     for expr in ["status === 200", "status !== 200"] {
         let bad_eq = dir.path().join("bad-triple-eq.http");
-        std::fs::write(&bad_eq, format!("GET http://127.0.0.1:1/x\n\n# @assert {expr}\n"))
-            .unwrap();
+        std::fs::write(
+            &bad_eq,
+            format!("GET http://127.0.0.1:1/x\n\n# @assert {expr}\n"),
+        )
+        .unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_rupost"))
             .args(["test", bad_eq.to_str().unwrap(), "--no-history"])
             .output()

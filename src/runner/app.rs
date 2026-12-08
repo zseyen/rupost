@@ -333,7 +333,7 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
                     .collect();
                 if !hit.is_empty() {
                     return Err(crate::RupostError::ParseError(format!(
-                        "F-09 静态依赖违规：{}:{} 的 @seed 引用了主阶段 @capture 变量 {}——seed 先于主测试执行，请改为 seed 内 @capture 或前置 seed",
+                        "@seed 静态依赖校验失败：{}:{} 的 @seed 引用了主阶段 @capture 变量 {}——seed 先于主测试执行，请改为 seed 内 @capture 或前置 seed",
                         path.display(),
                         r.metadata
                             .source_line

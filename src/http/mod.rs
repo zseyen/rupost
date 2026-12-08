@@ -1,5 +1,6 @@
 pub mod client;
 pub mod diagnose;
+mod diagnose_render;
 pub mod headers;
 pub mod llm_adapter;
 pub mod mock;

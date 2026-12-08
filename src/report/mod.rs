@@ -1,5 +1,6 @@
 pub mod contract;
 pub mod html;
+mod html_style;
 pub mod json;
 pub mod junit;
 pub mod types;

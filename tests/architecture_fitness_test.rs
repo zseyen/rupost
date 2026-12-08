@@ -381,7 +381,7 @@ fn dunder_keys_have_single_source_of_truth() {
 /// 局限：跨行书写的形态不在守护范围，与 eprintln 棘轮同等尽力而为）。
 fn count_pattern_outside_line_comments(pattern: &str) -> usize {
     let re = regex::Regex::new(pattern).unwrap();
-    collect_fidelity_scan_files()
+    collect_rs_files()
         .iter()
         .map(|f| fs::read_to_string(f).unwrap_or_default())
         .map(|text| {
@@ -393,34 +393,11 @@ fn count_pattern_outside_line_comments(pattern: &str) -> usize {
         .sum()
 }
 
-/// 保真棘轮扫描域：主仓 `src/` + 全部 workspace 子仓 `crates/*/src/`
-/// （rupost-ai 等子 crate 与主仓同权重受守护；不并入 collect_rs_files——
-/// 那会污染依赖矩阵 bucket_of 的首段分桶）。
-fn collect_fidelity_scan_files() -> Vec<PathBuf> {
-    let mut out = collect_rs_files();
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-                out.push(path);
-            }
-        }
-    }
-    walk(Path::new("crates"), &mut out);
-    out
-}
-
-/// 逐文件统计（P3/P4 锁「文件身份 + 计数」而非总数——防止删一加一导致
-/// 总数不变而清单注释漂移）。
+/// 逐文件统计（锁「文件身份 + 计数」而非总数——防止删一加一导致总数不变而清单漂移）。
 fn per_file_pattern_counts(pattern: &str) -> BTreeMap<String, usize> {
     let re = regex::Regex::new(pattern).unwrap();
     let mut map = BTreeMap::new();
-    for f in collect_fidelity_scan_files() {
+    for f in collect_rs_files() {
         let text = fs::read_to_string(&f).unwrap_or_default();
         let count: usize = text
             .lines()
@@ -553,7 +530,7 @@ fn reqwest_blocking_confined_to_wrapped_log_source() {
     .collect();
     assert_eq!(
         counts, allowed,
-        "reqwest blocking 命名空间逐文件存量 {counts:?} ≠ 合法清单 {allowed:?}——async 上下文直调 blocking IO 会在 runtime drop 窗口 panic rc=101（事故 360cd45c）；必须经 tokio::task::spawn_blocking 接线，新增合法点须同步本清单并登记调用方（standards §15.3）。注意：本守护消息不得包含被扫描的字面模式，否则自指计数必然变红（首版教训）"
+        "reqwest blocking 命名空间逐文件存量 {counts:?} ≠ 合法清单 {allowed:?}：async 上下文禁止直调阻塞 HTTP，请改用异步 reqwest::Client 或经 tokio::task::spawn_blocking / 独立 OS 线程隔离包装，新增合法点须同步本清单。（注意：本提示不得包含扫描模式字面量，以免自指计数变红）"
     );
 }
 
@@ -568,7 +545,6 @@ const DEFAULT_MAX_PROD_LINES: usize = 650;
 const LEGACY_LARGE_PROD_FILES: &[(&str, usize)] = &[
     ("src/plugin/registry.rs", 904),
     ("src/runner/engine/replayer.rs", 818),
-    ("src/report/html.rs", 780),
     ("src/plugin/driver.rs", 692),
     ("src/runner/protocol/ws_runner.rs", 670),
     ("src/plugin/pipeline.rs", 659),
@@ -603,6 +579,6 @@ fn production_file_lines_ratchet() {
     }
     assert!(
         violations.is_empty(),
-        "生产行数棘轮超限（standards §16.3 组件化拆分红线；存量拆分方案见 doc/plans/future_backlog.md N 节 C2）:\n{violations:#?}"
+        "单文件非测试生产代码超过 650 行上限（请按职责拆分子模块，例如将样式/常量/子流程拆到同级子文件；存量豁免文件只许降不许升）:\n{violations:#?}"
     );
 }

@@ -39,8 +39,70 @@ impl IncidentArtifactNames {
     pub const MANIFEST: &'static str = "manifest.json";
     pub const REPORT: &'static str = "report.json";
     pub const SNAPSHOT: &'static str = "snapshot.json";
-    /// 发布顺序无关；manifest 列出的固定数组（外部消费者据此校验完整性）
+    /// M2（F-03/F-15）：脱敏可执行复现用例文件
+    pub const REPRO: &'static str = "repro.http";
+    /// 发布顺序无关；manifest 列出的固定核心数组（外部消费者据此校验完整性）
     pub const ALL: [&'static str; 3] = [Self::MANIFEST, Self::REPORT, Self::SNAPSHOT];
+}
+
+/// M2（F-15/Q15-A）：复现包归档日志工件元数据（Incident schema 1.0 追加字段）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LogArtifact {
+    /// 包内相对 POSIX 路径，格式 `logs/<file_seq>-<req_seq>-<sanitized_src>.log`（1-based）
+    pub file: String,
+    /// 对应来源测试文件的规整路径
+    pub file_path: String,
+    /// 对应请求在文件内的 1-based 序号
+    pub request_number: usize,
+    /// 日志源名称
+    pub source_name: String,
+    /// 抓取状态（matched / no_match / source_error）
+    pub status: String,
+    /// 匹配模式（exact_correlation_id / time_window / raw_window）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_mode: Option<String>,
+    /// 是否被预算或体积上限截断
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// M2（F-15）：复现包 v2 扩展产物参数对象（由外层 `cli/suite_presenter` 注入，保持 DAG 零环）
+#[derive(Debug, Clone, Default)]
+pub struct IncidentExtras {
+    /// 脱敏后的 `repro.http` 正文（含 `# Variables:` 头，绝不含明文凭据）
+    pub repro_http: Option<String>,
+    /// 待归档的日志工件列表 `(元数据, 已脱敏正文)`
+    pub logs: Vec<(LogArtifact, String)>,
+}
+
+/// Q15-A：生成 1-based 归档日志相对路径 `logs/<file_seq>-<req_seq>-<sanitized_src>.log`。
+/// 源名仅保留 `[A-Za-z0-9_-]`，其余字符归一为 `_`（空串回退 `log`）。
+pub fn format_log_artifact_rel_path(
+    file_seq: usize,
+    request_number: usize,
+    source_name: &str,
+) -> String {
+    let mut sanitized = String::with_capacity(source_name.len());
+    let mut prev_underscore = false;
+    for c in source_name.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            sanitized.push(c);
+            prev_underscore = false;
+        } else if !prev_underscore {
+            sanitized.push('_');
+            prev_underscore = true;
+        }
+    }
+    let trimmed = sanitized.trim_matches('_');
+    let src = if trimmed.is_empty() { "log" } else { trimmed };
+    format!("logs/{file_seq}-{request_number}-{src}.log")
+}
+
+fn is_safe_bundle_rel_path(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.contains('\\')
+        && !rel.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
 }
 
 /// 复现包清单（Incident schema 1.0）：文件名、时间、来源、计数与脱敏声明。
@@ -69,10 +131,15 @@ pub struct IncidentManifest {
     pub masking: MaskingMode,
     /// 快照响应体录入上限（字节）
     pub max_snapshot_body_bytes: u64,
-    /// WP-R6：工件完整性摘要（report/snapshot 两文件；manifest 自身无法自含——
-    /// 消费方语义：两工件摘要匹配 + manifest 存在即完整）
+    /// WP-R6：工件完整性摘要（report/snapshot/repro.http/logs/*.log 全量登记；manifest 自身无法自含）
     #[serde(default)]
     pub artifact_digests: Vec<ArtifactDigest>,
+    /// M2（F-03/F-15）：包内可执行脱敏复现用例文件名（通常为 `"repro.http"`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repro_file: Option<String>,
+    /// M2（F-15）：归档日志工件元数据列表
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log_artifacts: Vec<LogArtifact>,
 }
 
 /// WP-R6：sha256 → 64 位小写 hex（NIST 向量单测锚定编码，防"实现与测试同错互证"）
@@ -126,6 +193,28 @@ pub fn create_incident_bundle(
     max_snapshot_body_bytes: usize,
     target_dir: &Path,
 ) -> Result<()> {
+    create_incident_bundle_with_extras(
+        batch_results,
+        resolved_paths,
+        environment,
+        secret_values,
+        max_snapshot_body_bytes,
+        target_dir,
+        None,
+    )
+}
+
+/// M2（F-15）：支持注入脱敏 `repro.http` 与 `logs/<file_seq>-<req_seq>-<src>.log` 归档的复现包创建入口。
+/// 所有扩展工件均经 `write_private_file_atomic` 落盘，并全量写入 `manifest.artifact_digests`。
+pub fn create_incident_bundle_with_extras(
+    batch_results: &[(PathBuf, Vec<TestResult>)],
+    resolved_paths: &[String],
+    environment: Option<&str>,
+    secret_values: &[String],
+    max_snapshot_body_bytes: usize,
+    target_dir: &Path,
+    extras: Option<&IncidentExtras>,
+) -> Result<()> {
     let (total, failed, skipped) = failure_counts(batch_results);
     publish_private_dir_atomically(target_dir, |staging| {
         // 1. snapshot.json：复用既有黑匣子写入链路，强制掩码（Schema v1.0 不变）
@@ -158,6 +247,49 @@ pub fn create_incident_bundle(
             });
         }
 
+        // 2.5 M2（F-15）：扩展产物（repro.http + logs/*.log）全量原子落盘并纳入 artifact_digests
+        let mut repro_file = None;
+        let mut log_artifacts = Vec::new();
+        if let Some(extra) = extras {
+            if let Some(repro_content) = &extra.repro_http {
+                let bytes = repro_content.as_bytes();
+                write_private_file_atomic(&staging.join(IncidentArtifactNames::REPRO), bytes)?;
+                digests.push(ArtifactDigest {
+                    file: IncidentArtifactNames::REPRO.to_string(),
+                    sha256: sha256_hex(bytes),
+                    bytes: bytes.len() as u64,
+                });
+                repro_file = Some(IncidentArtifactNames::REPRO.to_string());
+            }
+            if !extra.logs.is_empty() {
+                let logs_dir = staging.join("logs");
+                fs::create_dir_all(&logs_dir)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o700))?;
+                }
+                for (artifact, content) in &extra.logs {
+                    if !is_safe_bundle_rel_path(&artifact.file)
+                        || !artifact.file.starts_with("logs/")
+                    {
+                        return Err(crate::RupostError::SecurityViolation(format!(
+                            "非法日志归档相对路径: {}",
+                            artifact.file
+                        )));
+                    }
+                    let bytes = content.as_bytes();
+                    write_private_file_atomic(&staging.join(&artifact.file), bytes)?;
+                    digests.push(ArtifactDigest {
+                        file: artifact.file.clone(),
+                        sha256: sha256_hex(bytes),
+                        bytes: bytes.len() as u64,
+                    });
+                    log_artifacts.push(artifact.clone());
+                }
+            }
+        }
+
         // 3. manifest.json 最后写（完整性声明以全部工件已落盘为前提）
         let manifest = IncidentManifest {
             schema_version: INCIDENT_SCHEMA_VERSION.to_string(),
@@ -174,6 +306,8 @@ pub fn create_incident_bundle(
             masking: MaskingMode::Secrets,
             max_snapshot_body_bytes: max_snapshot_body_bytes as u64,
             artifact_digests: digests,
+            repro_file,
+            log_artifacts,
         };
         let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
         write_private_file_atomic(
@@ -240,6 +374,12 @@ pub fn open_incident_bundle(dir: &std::path::Path) -> crate::Result<std::path::P
     for digest in &manifest.artifact_digests {
         if digest.file == IncidentArtifactNames::SNAPSHOT {
             continue; // 已验
+        }
+        if !is_safe_bundle_rel_path(&digest.file) {
+            return Err(RupostError::IncidentBundleError(format!(
+                "复现包 manifest 包含非法工件路径: {}",
+                digest.file
+            )));
         }
         let path = dir.join(&digest.file);
         // 审查 R1：登记产物缺件/不可读 = 证据灭失，与篡改同级指名拦截——绝不静默跳过
@@ -476,6 +616,8 @@ mod tests {
                 sha256: "ab".repeat(32),
                 bytes: 128,
             }],
+            repro_file: None,
+            log_artifacts: Vec::new(),
         };
         let v: serde_json::Value = serde_json::to_value(&manifest).unwrap();
         let expected_keys = [
@@ -621,5 +763,88 @@ mod tests {
         for name in IncidentArtifactNames::ALL {
             assert!(!target.join(name).exists(), "no artifact may be written");
         }
+    }
+
+    /// Q15-A 契约：1-based 日志归档路径与源名字符清洗
+    #[test]
+    fn test_format_log_artifact_rel_path_contract() {
+        assert_eq!(
+            format_log_artifact_rel_path(1, 2, "app.log"),
+            "logs/1-2-app_log.log"
+        );
+        assert_eq!(
+            format_log_artifact_rel_path(2, 3, "svc/api"),
+            "logs/2-3-svc_api.log"
+        );
+        assert_eq!(
+            format_log_artifact_rel_path(1, 1, "---"),
+            "logs/1-1----.log"
+        );
+    }
+
+    /// M2（F-15/Q15-A）：复现包 v2 注入 repro.http + logs/*.log，全量入 artifact_digests，
+    /// open_incident_bundle 放行完整包并拦截 logs/*.log 篡改
+    #[test]
+    fn test_create_incident_bundle_with_extras_digests_and_tamper_gate() {
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().join("inc_v2");
+
+        let failing = TestResult::error(
+            2,
+            Some("ship".into()),
+            "POST".into(),
+            "http://example.invalid/orders/ship".into(),
+            "500 internal error".into(),
+            Duration::from_millis(8),
+        );
+        let batch = vec![(PathBuf::from("orders.http"), vec![failing])];
+
+        let log_rel = format_log_artifact_rel_path(1, 2, "order-svc");
+        let extras = IncidentExtras {
+            repro_http: Some(
+                "# Variables: base_url\n\n### POST /orders/ship\nPOST {{base_url}}/orders/ship\n"
+                    .to_string(),
+            ),
+            logs: vec![(
+                LogArtifact {
+                    file: log_rel.clone(),
+                    file_path: "orders.http".to_string(),
+                    request_number: 2,
+                    source_name: "order-svc".to_string(),
+                    status: "matched".to_string(),
+                    match_mode: Some("exact_correlation_id".to_string()),
+                    truncated: false,
+                },
+                "[logs] source=order-svc\nERROR failure\n".to_string(),
+            )],
+        };
+
+        create_incident_bundle_with_extras(
+            &batch,
+            &["orders.http".to_string()],
+            Some("staging"),
+            &[],
+            4096,
+            &target,
+            Some(&extras),
+        )
+        .unwrap();
+
+        assert!(target.join("repro.http").is_file());
+        assert!(target.join(&log_rel).is_file());
+
+        let manifest: IncidentManifest =
+            serde_json::from_slice(&fs::read(target.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest.repro_file.as_deref(), Some("repro.http"));
+        assert_eq!(manifest.log_artifacts.len(), 1);
+        assert_eq!(manifest.log_artifacts[0].file, log_rel);
+        assert!(manifest.artifact_digests.iter().any(|d| d.file == "repro.http"));
+        assert!(manifest.artifact_digests.iter().any(|d| d.file == log_rel));
+        assert!(open_incident_bundle(&target).is_ok());
+
+        fs::write(target.join(&log_rel), "tampered log").unwrap();
+        let err = open_incident_bundle(&target).unwrap_err();
+        assert!(err.to_string().contains(&log_rel), "{err}");
+        assert!(err.to_string().contains("sha256"), "{err}");
     }
 }

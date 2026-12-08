@@ -22,6 +22,7 @@ pub mod gc;
 pub mod incident;
 pub use gc::{perform_clear, perform_prune};
 pub use incident::{
-    INCIDENT_SCHEMA_VERSION, IncidentArtifactNames, IncidentManifest, create_incident_bundle,
-    failure_counts, open_incident_bundle,
+    INCIDENT_SCHEMA_VERSION, IncidentArtifactNames, IncidentExtras, IncidentManifest, LogArtifact,
+    create_incident_bundle, create_incident_bundle_with_extras, failure_counts,
+    format_log_artifact_rel_path, open_incident_bundle,
 };

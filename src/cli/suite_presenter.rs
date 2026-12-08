@@ -2,18 +2,23 @@
 
 use colored::Colorize;
 use rupost::ai::triage::run_inline_triage;
-use rupost::history::model::DEFAULT_MAX_SNAPSHOT_BODY_BYTES;
-use rupost::history::{create_incident_bundle, save_batch_snapshot};
+use rupost::generator::HttpGenerator;
+use rupost::history::model::{DEFAULT_MAX_SNAPSHOT_BODY_BYTES, HistoryEntry, ResponseMeta};
+use rupost::history::{
+    IncidentExtras, LogArtifact, create_incident_bundle_with_extras, save_batch_snapshot,
+};
 use rupost::report::ReportFileFormat;
 use rupost::report::contract::{
     build_contract_summary, diff_contracts, load_baseline, save_baseline,
 };
 use rupost::reporter::TestReporter;
 use rupost::runner::app::SuiteNotice;
+use rupost::runner::types::TestResult;
 use rupost::runner::{TestSuiteOptions, TestSuiteOutcome};
+use rupost::security::redact::redact_explicit_secrets;
 use rupost::utils::path_guard::normalize_posix_path;
 use rupost::{Result, RupostError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// 渲染测试套件执行结果并按需落盘快照/报告文件。
 /// 呈现套件结果；返回 `true` 表示 **strict 契约门禁拦截**（`--contract-strict`
@@ -21,6 +26,7 @@ use std::path::Path;
 pub async fn present_suite_outcome(
     options: &TestSuiteOptions,
     outcome: &TestSuiteOutcome,
+    log_artifacts: &[(LogArtifact, String)],
 ) -> Result<bool> {
     let is_json = options.report.eq_ignore_ascii_case("json");
     for notice in &outcome.notices {
@@ -240,12 +246,20 @@ pub async fn present_suite_outcome(
         }
     }
 
-    // WP-4 故障复现包（在报告与普通快照呈现之后）：仅失败时创建；
+    // WP-4 / M2 故障复现包 v2（在报告与普通快照呈现之后）：仅失败时创建；
     // 强制脱敏、目标必须不存在；成功全绿不写目录只说明。
-    // 工件 I/O 失败经专用错误变体 exit 2，不掩盖测试本身的 exit 1 结果。
+    // 经 IncidentExtras 依赖倒置注入脱敏 repro.http 与 logs/*.log（零循环依赖）。
     if let Some(incident_out) = &options.incident_out {
         if outcome.has_failure {
-            create_incident_bundle(
+            let repro_http = build_redacted_repro_http(
+                &outcome.batch_results,
+                &options.mask_secret_values,
+            );
+            let extras = IncidentExtras {
+                repro_http,
+                logs: log_artifacts.to_vec(),
+            };
+            create_incident_bundle_with_extras(
                 &outcome.batch_results,
                 &outcome.resolved_paths,
                 options.env.as_deref(),
@@ -254,10 +268,11 @@ pub async fn present_suite_outcome(
                     .max_snapshot_body_bytes
                     .unwrap_or(DEFAULT_MAX_SNAPSHOT_BODY_BYTES),
                 Path::new(incident_out),
+                Some(&extras),
             )
             .map_err(|e| RupostError::IncidentBundleError(e.to_user_friendly_string()))?;
             eprintln!(
-                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost replay {incident_out}/snapshot.json --target <URL>` 重放，`rupost ai triage --snapshot {incident_out}/snapshot.json` 分诊）"
+                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost t {incident_out}/repro.http -e <env> --var-state` 跨环境复现，或 `rupost replay {incident_out} --target <URL>` 对照快照 Diff）"
             );
         } else {
             eprintln!(
@@ -272,4 +287,81 @@ pub async fn present_suite_outcome(
     }
 
     Ok(strict_blocked)
+}
+
+/// M2（F-05/Q9-A）：从内存中未脱敏 `TestResult` 构造文件前缀闭包 + `@depends-on` 上游非 teardown 请求，
+/// 经 `HttpGenerator::generate_with_policy(..., templatize_host=true, keep_credentials=false)` 脱敏生成
+/// 带 `# Variables:` 头的 `repro.http`（绝不拷贝原始 `.http`/`.md` 源码，绝不落盘明文字面凭据）。
+fn build_redacted_repro_http(
+    batch_results: &[(PathBuf, Vec<TestResult>)],
+    explicit_secret_values: &[String],
+) -> Option<String> {
+    // 定位最后一个包含失败请求的文件（拓扑序中其前置文件均为 @depends-on 上游依赖）
+    let last_failed_file_idx = batch_results
+        .iter()
+        .rposition(|(_, results)| results.iter().any(|r| !r.success && !r.skipped))?;
+
+    let mut entries = Vec::new();
+    let mut secret_values: Vec<String> = explicit_secret_values.to_vec();
+
+    for (file_idx, (_, results)) in batch_results.iter().enumerate() {
+        if file_idx > last_failed_file_idx {
+            break;
+        }
+        // 文件前缀闭包：若本文件有失败，则截断到最后一个失败条目；若为纯前置依赖文件，则收录全部非 teardown 请求
+        let end_idx = results
+            .iter()
+            .rposition(|r| !r.success && !r.skipped)
+            .unwrap_or_else(|| results.len().saturating_sub(1));
+
+        for r in results.iter().take(end_idx + 1) {
+            if r.is_teardown || r.skipped {
+                continue;
+            }
+            let Some(req) = r.request.as_ref() else {
+                continue;
+            };
+            secret_values.extend(r.own_credential_values());
+            let (status, resp_headers, resp_body) = match &r.response {
+                Some(resp) => (
+                    resp.status.code(),
+                    resp.headers.clone(),
+                    Some(resp.body.clone()),
+                ),
+                None => (
+                    r.status.unwrap_or(0),
+                    reqwest::header::HeaderMap::new(),
+                    None,
+                ),
+            };
+            entries.push(HistoryEntry {
+                id: format!("repro-{}", entries.len() + 1),
+                timestamp: chrono::Utc::now(),
+                duration_ms: r.duration.as_millis() as u64,
+                request: req.clone(),
+                source: None,
+                response: ResponseMeta {
+                    status,
+                    headers: resp_headers,
+                    body: resp_body,
+                },
+            });
+        }
+    }
+
+    if entries.is_empty() {
+        return None;
+    }
+
+    let policy = rupost::variable::ConfigLoader::find_and_load_redaction_policy();
+    let (generated, _vars) = HttpGenerator::generate_with_policy(
+        &entries,
+        true,
+        Some(&policy),
+        false,
+    )
+    .ok()?;
+
+    // 纵深兜底：对显式与自身凭据值再扫一遍，确保即便 Request Body 携带明文凭据也绝不落盘
+    Some(redact_explicit_secrets(&generated, &secret_values))
 }

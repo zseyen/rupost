@@ -1,10 +1,14 @@
-//! `rupost replay`（别名 r）：快照重放参数。
+//! `rupost replay`（别名 r）：快照基线重放与 Diff 参数。
+//!
+//! 定位说明（Issue #26）：`replay` 以快照录制的响应作为基线对比目标服务响应
+//! （`baseline(snapshot)` vs `target`）；若要验证 Bug 已修复（按原断言判绿），
+//! 请运行复现包中的 `rupost t <incident_dir>/repro.http`。
 
 use clap::Parser;
 
 #[derive(Parser, Debug)]
 pub struct ReplayArgs {
-    /// Path to the snapshot JSON file to replay
+    /// Path to the snapshot JSON file or incident bundle directory to diff against target
     #[arg(required = true, value_name = "FILE")]
     pub file: String,
 

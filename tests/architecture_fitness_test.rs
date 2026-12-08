@@ -544,7 +544,6 @@ const DEFAULT_MAX_PROD_LINES: usize = 650;
 /// 每拆完一个文件把对应项从名单删除。
 const LEGACY_LARGE_PROD_FILES: &[(&str, usize)] = &[
     ("src/plugin/registry.rs", 904),
-    ("src/runner/engine/replayer.rs", 818),
     ("src/plugin/driver.rs", 692),
     ("src/runner/protocol/ws_runner.rs", 670),
     ("src/plugin/pipeline.rs", 659),

@@ -47,6 +47,7 @@ RuPost 会自动构建有向无环图（DAG），并利用 **Kahn 拓扑排序�
 rupost t examples/batch/ --mode parallel --concurrency 4
 ```
 
+* **并发粒度说明**：`--mode parallel` 的并行粒度为**文件级**（多个无依赖的 `.http`/`.md` 文件并发执行），**单个文件内部的多个请求仍严格按声明顺序串行执行**，以保证文件内 `@capture` 变量级联与 Cookie 时序的确定性。
 * **状态单向克隆 (State Cloning)**：
   在并行运行时，如果两个用例之间存在 DAG 依赖关系，RuPost 会从前置父节点向子节点克隆并合并 Context 变量增量与序列化后的 Cookie。这彻底消除了并行运行下的“数据孤岛”问题，确保鉴权 Token 与 Cookie 能顺利级联；而对于没有依赖关系的分支，则依然维持安全的数据隔离，防止发生并发状态竞争。
 

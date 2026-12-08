@@ -1,7 +1,7 @@
 # 已执行方案结论存档（Executed Plans Digest）
 
 > **定位**：本文件是文档治理的**萃取存档**——被删除的已完成执行文档（PRD/实施计划/评估报告/化石层规划件）中仍具长期价值的**架构决策、需求要点、规范纪律、经验教训与未落地设想**在此沉淀；原文一律以 git 历史为准（本文撰写前的任意提交均可找回）。
-> **批次**：2026-11-19 首批约 130 份（plans 根/archive/dev/architecture 化石层）；2026-11-23 第二批 12 份（§11 安全审计清单+手册 2 份、active/ 复审 10 份，见 §8/§9）；2026-12-02 第三批 4 份（契约门禁闭环 PRD×2、User Story 走查、KI-1~KI-18 批修方案，见 §10）。
+> **批次**：2026-11-19 首批约 130 份（plans 根/archive/dev/architecture 化石层）；2026-11-23 第二批 12 份（§11 安全审计清单+手册 2 份、active/ 复审 10 份，见 §8/§9）；2026-12-02 第三批 4 份（契约门禁闭环 PRD×2、User Story 走查、KI-1~KI-18 批修方案，见 §10）；2026-12-08 第四批 6 份（v0.5.0 发布收尾、v0.5.1/v0.6.0 外部审计方案×2、M1 实施纪要、lifecycle `07`/`08` 执行手册，见 §11）。
 > **不承载**：进度（→ [progress_summary.md](../plans/progress_summary.md)）、未排期待办（→ [future_backlog.md](../plans/future_backlog.md)）、现行架构事实（→ [directory_structure.md](directory_structure.md) 与 [features/](features/)）、审查跟踪（→ [architecture_review_2026-11.md](architecture_review_2026-11.md)）。
 
 ---
@@ -134,5 +134,20 @@
 - **v0.5.0 外部实测问题批修（KI-1~KI-18）**（`2026-12-02-ki-batch-fix.md`，Done，全量门禁 84 套件 1397/0 绿）：
   - **五簇技术裁决**：①**安装链（P0）**：`install.sh` 提 `BASE` 为全局、远程 `fetch()` 补拼 `$BASE/v$VERSION/$1`，README 一键命令改「先下载后执行」防进程替换吞 404（KI-16/17/18）；②**文档-实现漂移**：`@name` 解析归一四形态 + 空名显式报错（KI-1/1c）、`rupost.toml` 顶层 `default_env` 落 `VariableConfig` 并在 `build_context` 单点回退（显式 `-e` 优先，全入口 SSOT，KI-2）、`print_timing_waterfall` 自 `TestReporter` 抽为公共自由函数供内联 `--debug` 与批量报告复用（KI-3）；③**退出码与管道**：`install_broken_pipe_guard` 在 panic 钩子截获 EPIPE 静默 exit 141（JSON 路径保留 `Result` 错误链，KI-4）、内联失败照常渲染状态行与响应体（KI-5）、空扫描 exit 2 裁决落 CLI dispatch 层不污染 `run_test_suite` 领域语义（KI-6）、`--mode`/`--report` 非法值显式拒绝 exit 2（KI-7）、`history show`/`export` 未命中改新 `NotFound` 变体非 0（KI-8/9）；④**覆盖契约统一**：`generate`/`history export` 补 `--force` 默认以新 `FileExists` 变体拒绝覆盖（KI-10，同时守住 `RupostError::Other` 基线 59 与 `generator` 无直接 `error` 依赖边）；⑤**体验与文档收尾**：UA 绑定 `CARGO_PKG_VERSION`（KI-11）、`suggestion()` 按上下文分流（KI-12）、六系统目录按字面 + usrmerge symlink 双重判定静默不可信告警噪声（KI-13）、quickstart 写明 `--var-state` 落盘范围、架构文档断言运算符对齐实现（删未实现 `matches`，KI-14/15）。
   - **规律提炼**：发布脚本双路径、文档示例契约、CLI 边界契约与错误变体治理四条纪律已固化入 [development_standards §14](../dev/development_standards.md)。
-  - **遗留与观察项**：`plugin_pipeline_test` 全量并发下偶发 SIG9（265µs 击杀、对照未复现，疑似进程组击杀与结果判定竞态）与文档示例契约化进 CI / `install.sh` 发布自证已转登记 [future_backlog.md](../plans/future_backlog.md) 第三批；v0.5.0 sidecar 补传与在线冒烟继续由 [2026-11-30-release-followup.md](../plans/2026-11-30-release-followup.md) 承载。
+  - **遗留与观察项**：`plugin_pipeline_test` 全量并发下偶发 SIG9（265µs 击杀、对照未复现，疑似进程组击杀与结果判定竞态）与文档示例契约化进 CI / `install.sh` 发布自证已转登记 [future_backlog.md](../plans/future_backlog.md) 第三批；v0.5.0 sidecar 补传与在线冒烟后续由 v0.6.1 多通道发布替代（见 §11）。
 - 原文找回：git 历史（2026-12-02 第三批治理之前任意提交，`doc/plans/2026-11-29-*.md` 与 `doc/plans/2026-12-02-ki-batch-fix.md`）。
+
+## 11. v0.6.0–v0.6.1 外部审计修复、M0/M1 交付与发布收尾结论（6 份，2026-12-08 第四批治理归档）
+
+本批归档文档：`2026-11-30-release-followup.md`、`2026-12-03-external-audit-synthesis-and-fix-plan.md`、`2026-12-05-external-test-audit-bugfix-plan.md`、`2026-12-07-m1-implementation-log-and-pending.md`、`lifecycle/07-m0-flash-execution-handbook.md`（因 `src/logs/{mod,collect}.rs` 注释引用保留路径锚点）、`lifecycle/08-m1-bot-findings-flash-handbook.md`。全部未执行尾项已统一收敛至 [`2026-12-08-unexecuted-work-master-inventory.md`](../plans/2026-12-08-unexecuted-work-master-inventory.md)。
+
+- **v0.5.0 发布收尾（`2026-11-30-release-followup.md`）**：
+  - 实测暴露并修复了发布链三处失实（taiki-e action 无 checksum 参数需独立 upload-checksums job、`install.sh` 产物名双形态探测、仓库引用硬编码 `zsyzzx`→`zseyen`）；现版本已迭代至 `v0.6.1`（`release-plz` 联动自动发版），原 v0.5.0 补传动作由 `v0.6.1` 三通道实证替代，中期巡检 7 项均已转入 `future_backlog.md` 与总纲 CAT-4。
+- **v0.5.1 / v0.6.0 外部审计与红队裁决（`2026-12-03-external-audit-synthesis-and-fix-plan.md` + `2026-12-05-external-test-audit-bugfix-plan.md`）**：
+  - **红队方案 C（R0 薄 CLI 契约）**：明确否决厚 Agent 平台（plan/apply、通用策略文件、Landlock、半 sysexits、MCP×10），严格维持 `0/1/2` 退出码；剩余 R0-D1/D3/D4/D5 仅在出现真实 Agent 消费信号时解锁。
+  - **AF-1 走查包定位裁决**：`tests_e2e/walkthrough/` 定位为里程碑验收仪器而非 CI 必跑内容（实测隔离 phase 在含全量 bug 的 v0.6.0 上仍全绿，真回归门禁由 `cargo test --workspace` + `verify_features.sh` 承担）。
+  - **AF-2…AF-6 全部落地**：并发读消除 `cmd://` 64KiB 管道死锁（N15）；`mask_inline_secrets` 分档引入高特异值形态规则（N14）、断言失败路径统一接入 `RedactionPolicy` 与自身凭据值通道（N4）、无 hints `[REDACTED]` 重放 fail-closed exit 2（N16）、`open_incident_bundle` 校验全部 `artifact_digests`；`logs query` 去默认 `/` 通配且超预算错误优先（04/N13）；全 `@assert` 运算符载入期预检（N2）；走查包隔离 `data/` 拷贝防仓库根 `rupost.toml` 遮蔽。
+- **M0 / M1 交付与 PR #24 审查收口（`2026-12-07-m1-implementation-log-and-pending.md` + `07` + `08`）**：
+  - **M0 流水线全闭环**：F0 → Phase 0 → M0-Pre → F1（`matches`/`!exists`）→ M0（三层日志源 + Q1-A 按需注入 + `logs query`）全部合入 `main`。
+  - **M1 核心不变量与 PR #24（S1/B1–B5）**：`preflight` 失败 detail 统一经 `mask_preflight_detail` 脱敏、相对文件路径以 `rupost.toml` 父目录为基点、SHA mismatch 切片先 `trim()`；`@seed` 三阶段执行机严守「预检用渲染副本、执行用原始克隆」防双渲染，`ensure` 探活继承原请求 headers/plugins/timeout，并行调度器接收 seed 导出的 `initial_cookie_state` 冻结快照，串行 fail-fast 补插完整报告形状并独立追踪 `serial_started` 防误触发 `@teardown`。
+  - **工程教训沉淀**：①报告/快照新增 additive 字段必须加 `#[serde(default)]` 保旧 JSON 向后兼容；②含反引号或 glob 元字符的 `jj` 提交描述须用 heredoc + `--stdin` 防 shell 展开；③G26 多值 Header 收敛至 `src/http/` SSOT（`variable→http` 边预登记 `ALLOWED_EDGES`），全链路统一 `from_utf8_lossy`。

@@ -1,5 +1,6 @@
 # v0.5.0 发布收尾清单（Release Followup, 2026-11-30）
 
+> **状态**：`Archived`（2026-12-08 第四批文档治理：版本已演进至 `v0.6.1`，本清单核心结论已萃取至 [`executed_plans_digest.md` §11](../architecture/executed_plans_digest.md)，发布验证与中期巡检项已转入 [`2026-12-08-unexecuted-work-master-inventory.md`](./2026-12-08-unexecuted-work-master-inventory.md) CAT-3/CAT-4；本文件可按需删除，原文留 git 历史）
 > **定位**：发布执行后的剩余工作唯一清单——每项附精确命令与阻塞原因，完成后勾销并移入 [progress_summary](progress_summary.md)。
 > **发布态**：main `00c85ee1` 已推送；tag `v0.5.0` 已推送并触发 [Release 产物流水线](https://github.com/zseyen/rupost/actions/runs/46284555242)（success，五平台产物已上 [Release 页](https://github.com/zseyen/rupost/releases/tag/v0.5.0)）；CI main 最新跑全绿（含 Windows 修复 `623a57a2`）。
 > **本轮实测暴露的 P3 台账三处失实**（均已修复或入清单）：①"每产物 .sha256"实际从未生成（taiki-e action 无 checksum 参数）；②install.sh"产物名双形态探测"漏掉 taiki-e 真实命名（`rupost-<target>.tar.gz` 无版本中缀）；③install.sh/README/config.yml 仓库引用硬编码 `zsyzzx/rupost`（实际 `zseyen/rupost`）——均已修正（`install.sh` 三冒烟通过）。

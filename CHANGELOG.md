@@ -11,6 +11,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **`rupost preflight` 子命令与 `rupost t --preflight` 短路门控**（M1 C2-2，R6）：支持基于 `[preflight.env.*]`、`--site-file` 叠加的变量严格区分大小写校验（含近似大小写诊断提示）、正则格式校验、文件存在性与 SHA-256 校验、TLS 证书有效期检查及 HTTP/TCP 探活；支持 `--format json` 输出结构化 `PreflightReport`，预检失败统一返回 `PreflightFailed`（exit 2，零业务请求外发）。
 - **`# @seed` 三阶段执行机**（M1 C2-3，W11/W12/W20/W23）：`# @seed [env | site | secret | ensure [<probe-url>]]` 四型解析（裸 `@seed` 缺省 env；与 `@teardown` 互斥、POST ensure 必须显式 probe-url——载入期 exit 2）；Stage 1 串行屏障先于主测试（Site 缺变量执行前拦截 exit 2、0 脏请求；secret 捕获产物进脱敏集；ensure 2xx 跳写/404 写入）；seed 产物与 Cookie 会话冻结广播给主测试；任一 seed 失败熔断主测试、teardown 清理权保留；`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`（0 外发 exit 0）；JSON 报告与快照条目新增 `phase` 三态字段（恒序列化、旧文件缺省 main 向后兼容）；契约基线按 `phase != Main` 排除；静态依赖校验（@seed 引用主阶段 @capture 变量即载入拒绝）。
 
+### Fixed（M1 PR #24 审查收口 · S1/B1–B5）
+
+- **Preflight 失败详情脱敏（S1）**：`mask_preflight_detail` / `mask_var_pattern_actual` 接入 `RedactionPolicy` 与上下文敏感值按值擦除，阻断 `var_patterns` 与 HTTP 探活失败路径回显明文凭据。
+- **`@seed ensure` 探活身份继承与并行 Cookie 广播（B1/B2）**：`ensure` 探活请求继承原请求的 headers / plugins / timeout；并行调度器接收 seed 阶段导出的冻结 Cookie 快照（`initial_cookie_state`），确保无显式依赖的并行根文件继承 seed 会话 Cookie。
+- **fail-fast 报告形状与文件路径基点修复（B3/B4/B5）**：串行 `--fail-fast` 下补插 seed 结果时合成完整请求列表形状并独立追踪 `serial_started`（防止未启动文件误触发 `@teardown`）；`[preflight].files` 相对路径改为相对 `rupost.toml` 所在目录解析；SHA-256 mismatch 截断切片改用 `trim()` 后长度防越界 panic。
+
 ## [0.6.1] - 2026-12-07
 
 ### Added

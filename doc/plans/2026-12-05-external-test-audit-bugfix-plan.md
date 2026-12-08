@@ -1,6 +1,6 @@
 # 外部实测审计（v0.6.0）Bug 修复计划（2026-12-05）
 
-> **状态**：`Executed`（AF-1…AF-6 全部落地；外部复测移交项见 §五）
+> **状态**：`Archived / Executed`（2026-12-08 第四批文档治理：AF-1…AF-6 全部落地，核心结论已萃取至 [`executed_plans_digest.md` §11](../architecture/executed_plans_digest.md)，遗留项已转入 `future_backlog.md` 与 [`2026-12-08-unexecuted-work-master-inventory.md`](./2026-12-08-unexecuted-work-master-inventory.md)；本文件可按需删除，原文留 git 历史）
 > **执行进度**（2026-12-06 更新）：
 > - ✅ **AF-1** 走查包定位裁决（`wzppsvvr` 文档记录，无建设）
 > - ✅ **AF-2 N15 管道死锁**（`vnykqpqr`，并发读 + 增量捕获；code review 二轮自纠 2 P1；progress 台账已登记）

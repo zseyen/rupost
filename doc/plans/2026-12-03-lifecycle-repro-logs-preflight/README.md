@@ -1,23 +1,19 @@
 # 全生命周期闭环（调试复现 / 部署初始化 / 发布取证）需求与执行总纲
 
 - **任务代号**：`lifecycle-repro-logs-preflight`
-- **状态**：`In Progress`（Q1–Q14 已冻结；Phase 0 / F0 / M0-Pre / F1 / M0 已随 `v0.6.0` 合入 `main`；**当前进入 Stage 3 / M1：C2-1/C2-2 已完成，待推进 C2-3**）
-- **创建日期**：2026-12-03
-- **适用基线**：RuPost `v0.6.0`（`main` @ `668e7fe8`）
-- **事实源分工**：本目录承载需求定义、技术选型、接口冻结、全层级测试方案、执行计划与难点追踪，**不记录开发进度**——进度唯一事实源为 [`doc/plans/progress_summary.md`](../progress_summary.md)。
+- **状态**：`In Progress`（Q1–Q14 已冻结；Phase 0 / F0 / M0-Pre / F1 / M0 / **Stage 3 M1〔含 PR #24 Bot S1/B1–B5 修复〕均已合入 `main`**；**当前进入 Stage 4 / M2：调试复现包 v2 + Cookie/CSRF 联动**）
+- **创建日期**：2026-12-03（2026-12-08 状态同步）
+- **适用基线**：RuPost `v0.6.1`（`main` @ `1b6f1e92`）
+- **事实源分工**：本目录承载需求定义、技术选型、接口冻结、全层级测试方案、执行计划与难点追踪，**不记录开发进度**——进度唯一事实源为 [`doc/plans/progress_summary.md`](../progress_summary.md)，未执行工作总纲见 [`2026-12-08-unexecuted-work-master-inventory.md`](../2026-12-08-unexecuted-work-master-inventory.md)。
 
 ---
 
-## 0. 现在就开工（统一流水线）
+## 0. 当前阶段入口（Stage 4 / M2）
 
-接手 Agent（含 flash 级）**只读这一本操作手册**即可开跑，遇到契约冲突再回查 01/02/03/05；KI/N 账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)：
-
-→ **[`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md)**  
-顺序：`F0(C-F0-*) → C0-1…3 → C1-0a/b → F1(C-F1-*) → C1-1…4`（补丁 → 测试先行 → 脱敏卫生 → 断言短尾 → 日志取证）
-
-**M1 / PR #24 bot 查漏补缺（当前热路径）**：只读  
-→ **[`08-m1-bot-findings-flash-handbook.md`](./08-m1-bot-findings-flash-handbook.md)**  
-顺序：`B5 → B4 → S1核对 → B1 → B2 → B3`（切片/路径 → 脱敏回归 → ensure 继承 → Cookie 广播 → fail-fast 形状）
+- **当前主线**：直接按 [`04-mvp-execution-plan.md`](./04-mvp-execution-plan.md) §Stage 4（M2）推进 `C3-1 → C3-2 → C3-3`（开工前先拍板 `05` §6.3 的 **Q15/Q16**）。
+- **历史已完成执行手册**（均已归档至 [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md)）：
+  - [`07-m0-flash-execution-handbook.md`](./07-m0-flash-execution-handbook.md)（`Archived / Done`，保留作为 `src/logs/` 代码注释引用锚点）
+  - [`08-m1-bot-findings-flash-handbook.md`](./08-m1-bot-findings-flash-handbook.md)（`Archived / Done`，PR #24 S1/B1–B5 已合入 `main`）
 
 ---
 

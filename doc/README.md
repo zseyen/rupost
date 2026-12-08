@@ -71,13 +71,15 @@ doc/
 │   └── github_actions.md          # CI 自动化流水线
 ├── competition/                   # 竞品分析与行业战略
 ├── templates/                     # 模版库 (prd-template.md 由 Makefile 动态引用)
-└── plans/                         # 演进规划中枢（已完成执行文档经三批治理萃取入 digest，原文归 git）
+└── plans/                         # 演进规划中枢（已完成执行文档经四批治理萃取入 digest，原文归 git）
     ├── README.md                  # 演进主线总纲与交叉引用索引
+    ├── 2026-12-08-unexecuted-work-master-inventory.md  # 当前未执行工作全景盘点与分类管理总纲
+    ├── 2026-12-05-unified-roadmap-coldstart-m1-m2.md   # 统一演进计划（当前游标：Wave 4 / M2）
     ├── 2026-11-25-wedge-first-refocus.md  # 现行战略与开发重心 SSOT
-    ├── 2026-11-30-release-followup.md     # v0.5.0 发布收尾待办清单
     ├── progress_summary.md        # 唯一开发进度事实来源 (SSOT)
     ├── future_backlog.md          # 统一未来待办需求池
-    └── 2026-11-10-cross-scenario-engine-and-plugins/  # 插件/快照契约规范系列（代码引用锚点）
+    ├── 2026-11-10-cross-scenario-engine-and-plugins/   # 插件/快照契约规范系列（代码引用锚点）
+    └── 2026-12-03-lifecycle-repro-logs-preflight/      # 全生命周期闭环包（当前：Stage 4 / M2）
 ```
 
 ### 文档维护契约

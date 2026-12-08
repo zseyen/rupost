@@ -35,7 +35,8 @@ rupost t examples/batch/ --mode parallel --concurrency 4
 ### 1.2 观察结果
 
 * **终端高亮输出**：逐请求展示状态码、断言与捕获结果，批量运行附汇总面板；
-* **机器可读报告**：`rupost t suite/ --report json`（stdout）或 `--report-file target/report.json`（落盘，含断言 expected/actual 与脱敏响应片段，供 §4 的 `ai triage` 消费）。
+* **机器可读报告**：`rupost t suite/ --report json`（stdout）或 `--report-file target/report.json`（落盘，含断言 expected/actual 与脱敏响应片段，供 §4 的 `ai triage` 消费）；
+* **日志级别降噪**：Debug 构建默认输出 `DEBUG` 级别诊断日志；需要精简 stderr 噪音时请设置 `RUST_LOG=warn`（不建议设为 `RUST_LOG=off`，否则会一并抑制关键告警）。注意：日志过滤仅识别标准环境变量 `RUST_LOG`，`RUPOST_LOG` 不会生效。
 
 ### 1.3 单请求重跑（修复验证的最小回路）
 

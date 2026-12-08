@@ -1,6 +1,6 @@
 # 外部实测审计汇总与修复计划（v0.5.1 基线）
 
-- **状态**：`Accepted`（执行顺序已并入 [`lifecycle…/07-m0-flash-execution-handbook.md`](./2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md) 统一流水线：F0→Phase0→M0-Pre→F1→M0）
+- **状态**：`Archived`（2026-12-08 第四批文档治理：Wave A/B/C/E 全部交付 `main`，红队方案 C 裁决已萃取至 [`executed_plans_digest.md` §11](../architecture/executed_plans_digest.md)，余项 Wave D Agent R0 与 Wave F 已并入 [`2026-12-08-unexecuted-work-master-inventory.md`](./2026-12-08-unexecuted-work-master-inventory.md)；本文件可按需删除，原文留 git 历史）
 - **日期**：2026-12-03
 - **执行入口**：日常编码只跟 **07 手册**；本文件保留账本与砍掉清单，避免双头步骤。
 - **来源**（只读汇总，原文在测试机 `/Users/zsyzzx/Downloads/rupost-test/`）：

@@ -1,6 +1,6 @@
 # 07 - M0 Flash 执行手册（含 v0.5.1 补丁 + 基础功能 + 日志取证）
 
-- **状态**：`Executed`（流水线 F0→Phase0→M0-Pre→F1→M0 **全部完成**，2026-12-04 终态 `main` @ `742d4eca`；workspace 回归 86 套件 1492/0；`--phase m0` 黑盒走查按用户裁决归 rupost-test-plan workspace 测试代理执行——下一步规划见 §17；契约以 01/02/03/05 为准，外部审计账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)）
+- **状态**：`Archived / Executed`（2026-12-08 第四批文档治理：流水线 F0→Phase0→M0-Pre→F1→M0 **全部完成**，结论已萃取至 [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md)；**因 `src/logs/{mod,collect}.rs` 源码注释引用本路径，文件保留作只读锚点**）
 - **日期**：2026-12-03 制定 / 2026-12-04 收口
 - **适用读者**：flash / 小上下文模型、人类接手者、并行子 Agent
 - **基线**：RuPost `main` @ `747f467b`（= v0.5.1）→ 终态 `main` @ `742d4eca`；计划包 bookmark `docs/lifecycle-repro-logs-preflight`

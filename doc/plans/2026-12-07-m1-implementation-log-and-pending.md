@@ -1,5 +1,6 @@
 # M1 C2-3 实现纪要与未竟事项（2026-12-07）
 
+> **状态**：`Archived / Done`（2026-12-08 第四批文档治理：M1 与 G26 均已合入 `main`，工程教训已萃取至 [`executed_plans_digest.md` §11](../architecture/executed_plans_digest.md)，未执行项已统一并入 [`2026-12-08-unexecuted-work-master-inventory.md`](./2026-12-08-unexecuted-work-master-inventory.md)；本文件可按需删除，原文留 git 历史）
 > **定位**：`m1-preflight-seed` 分支的实现过程留痕——实现中遇到的问题与解法、设计裁决、未执行清单与思考、以及 Wave 1（G26 多值 Header）开工前的完整讲解。供后续会话或他人接手时免于重挖。
 > **阅读入口**：接手者先读 §一（现状）与 §五（未执行），再按需下钻。
 

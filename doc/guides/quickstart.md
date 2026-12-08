@@ -246,6 +246,8 @@ rupost web --readonly
    # 未解析的 {{var}} 立即报错拦截；插件降级视为失败；不写入本地 history.jsonl
    rupost --no-history t api.http --strict-vars --strict-plugins
    ```
+6. **日志输出降噪（Debug 构建）**：
+   Debug 构建默认输出 `DEBUG` 级别追踪日志；若需精简 stderr 输出，请使用 `RUST_LOG=warn`（不建议设为 `RUST_LOG=off` 以免隐藏告警；`RUPOST_LOG` 不生效）。
 
 ---
 

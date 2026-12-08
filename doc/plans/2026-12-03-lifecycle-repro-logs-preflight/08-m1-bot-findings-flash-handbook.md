@@ -1,6 +1,6 @@
 # 08 - M1 Bot 查漏补缺 Flash 执行手册（PR #24）
 
-- **状态**：`Implemented`（2026-12-08；S1/B1–B5 本地已修，待原子提交与 PR 回复）
+> **状态**：`Archived / Done`（2026-12-08 第四批文档治理：PR #24 的 S1/B1–B5 修复已全部合入 `main`，核心结论已萃取至 [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md)；后续未执行工作见 [`2026-12-08-unexecuted-work-master-inventory.md`](../2026-12-08-unexecuted-work-master-inventory.md)）
 - **适用读者**：flash / 小上下文模型、并行子 Agent、人类接手者
 - **来源**：GitHub [PR #24](https://github.com/zseyen/rupost/pull/24) — Cursor Security Reviewer（1）+ Bugbot（5）
 - **契约 SSOT**：本手册管「怎么改」；业务/接口冲突以 [`02`](./02-architecture-and-tech-choices.md) §3.1–3.2（含本次补丁条款）为准
@@ -284,8 +284,8 @@ TDD：先写红灯测试，再最小改生产代码。
 
 ## 10. 完成定义（DoD）
 
-- [ ] B5/B4/B1/B2/B3 各有反假测试且绿
-- [ ] S1 测试仍绿（回归）
-- [ ] `02` 条款与代码一致（无「文档说了代码无」新缝）
-- [ ] clippy `-D warnings` 通过
+- [x] B5/B4/B1/B2/B3 各有反假测试且绿（已合入 `main`）
+- [x] S1 测试仍绿（回归）
+- [x] `02` 条款与代码一致（无「文档说了代码无」新缝）
+- [x] clippy `-D warnings` 通过
 - [ ] PR #24 上对应 bot 评论可回复「fixed by \<sha\>」

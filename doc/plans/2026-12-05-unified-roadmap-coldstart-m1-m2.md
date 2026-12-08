@@ -1,20 +1,20 @@
 # RuPost 统一演进与冷启动执行计划（2026-12-05）
 
-> **状态**：`执行中`（2026-12-07 更新：Wave 0、Wave 1.5 AF-1…AF-6、单包+测试合并、Wave 1 G26 与 Wave 2 C2-CS-1…4 全部完成并通过全量门禁，正在执行 Phase A `v0.6.1` 发版；随后进入 Phase B 修复 `rupost-m1` `--phase m1` 走查 3 断点〔`endpoints[].url` 渲染、`test --site-file`、夹具注释误触〕与 Phase C Wave 3 合流）——原始收敛来源：`web-pitfalls-playbook`、`rupost-m1` 工作区 `m1-preflight-seed`、`doc-lifecyle`（`xtqwnzmn`）与 `lifecycle` 计划
-> **日落条款**：Wave 0–Wave 2 若未于 `2026-12-31` 前完成落地，本计划文档自动归档至历史并重审。
+> **状态**：`进行中`（2026-12-08 更新：Wave 0、Wave 1.5 AF-1…AF-6、单包+测试合并、Wave 1 G26、Wave 2 `C2-CS-1…4`、`v0.6.1` 发版以及 Wave 3 / M1〔含 `--phase m1` 走查修复与 PR #24 Bot S1/B1–B5 修复〕均已 `Done` 并合入 `main` @ `1b6f1e92`；**当前游标推进至 Wave 4 / M2 → `v0.7.0`**）——未执行总纲见 [`2026-12-08-unexecuted-work-master-inventory.md`](./2026-12-08-unexecuted-work-master-inventory.md)
+> **日落条款**：Wave 0–Wave 2 已于 `2026-12-07` 按期完成（日落条款解除）。
 > **边界约定**：不修改已 `Accepted` 的 `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/` 核心文档；本文件承载跨源收敛后的统一执行序列、Bug 修复、冷启动促进包、M1/M2 收口、发版指引与 AI 模块解耦方案。
 
 ---
 
 ## 一、实测基线与分支现状
 
-| 来源 / 分支 | 当前状态（2026-12-05 实测） | 处置策略 |
+| 来源 / 分支 | 当前状态（2026-12-08 实测） | 处置策略 |
 | :--- | :--- | :--- |
-| **`main`** | M0-Pre / F1 / M0 + PR #21（N-1 走查与契约门禁）+ PR #22（AF 审计批修 Wave 1.5）已合入；2026-12-07 @ `1053c84a`（发行准备文档批次整合提交，8 files +166/−16） | 统一合流主干 |
-| **默认工作区** (`uvvusyzl` / `3704df0b`) | `refactor(cleanup)` 死代码清理提交 | ✅ 已合入 `main`（随 PR #22 列车）；2026-12-07 发行准备文档批次 5 笔整合为 `1053c84a` rebase 合入 |
-| **`rupost-m1` 工作区** (`m1-preflight-seed`) | **M1 C2-1 / C2-2 / C2-3 代码面全部完成**（`preflight` 子命令 + `@seed` 三阶段执行机；`preflight_and_seed_test` 12/12 全绿 + 双变异探针） | 待 `--phase m1` 云电脑走查后合入 `main` |
-| **`doc-lifecyle`** (`xtqwnzmn` / `10ecdf7d`) | 滞后于 `main`（基于 `v0.5.1`）；计划正文已全量进 `main` | ✅ C0-1 已执行（2026-12-07）：竞品文档 `2026-12-03-lifecycle-competitor-differentiation.md` 已随整合批次落 `main`，过期 bookmark 已删除 |
-| **`web-pitfalls-playbook`** | 产出的工程需求：**G26**（多值 Header 合并提取）、**NEG-1**（`!contains` / `not contains` + 空满足观测 + Triage 签名 + DSL 治理上限）、**分发补齐**（`install.sh` 微调 + `binstall` + Docker）、**H4**（部署后持续外部探针） | 并入本计划 Wave 1 / Wave 2 / Wave 5 |
+| **`main`** | 已打 `v0.6.1` tag（`1b6f1e92`）；Wave 0 / 1 / 1.5 / 2 / 3（M1 + PR #24 Bot S1/B1–B5）与单包合并全部合流 | 唯一活动主干，下一阶段推进 Wave 4 (M2) |
+| **默认工作区** (`wmqrrvpm`) | 工作区干净 | 日常开发主工作区 |
+| **`m1-preflight-seed`** | M1 全部代码与修复已合入 `main` | 历史书签暂保留不动（见总纲 CAT-6） |
+| **`doc-lifecyle`** (`xtqwnzmn` / `10ecdf7d`) | 滞后于 `main`（基于 `v0.5.1`）；计划正文已全量进 `main` | ✅ C0-1 已执行（2026-12-07）：竞品文档已落 `main` |
+| **`web-pitfalls-playbook`** | G26（Wave 1）、NEG-1 与多通道分发（Wave 2）均已交付 `v0.6.1`；余 **H4**（部署后持续外部探针）待试点信号评估 | H4 保留于 Wave 5 |
 
 ---
 

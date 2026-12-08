@@ -50,4 +50,4 @@ cargo test --test architecture_fitness_test
 ## 4. 两个核心文档入口（最小必读）
 
 - **架构决策总库（ADR-001 ~ ADR-014）**：[`doc/adr/README.md`](doc/adr/README.md)
-- **物理目录与模块职责映射**：[`doc/architecture/directory_structure.md`](doc/architecture/directory_structure.md)
+- **开发规范与工程红线（事故锚定）**：[`doc/dev/development_standards.md`](doc/dev/development_standards.md)

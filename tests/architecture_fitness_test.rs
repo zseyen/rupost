@@ -1,9 +1,7 @@
 //! 架构适应度测试（fitness functions）
 //!
-//! 把《架构审查与改进项跟踪》(doc/architecture/architecture_review_2026-11.md) §1 的
-//! 依赖矩阵从"人肉维护的文档"变成可执行守护：
-//! - **边全集冻结**：新出现的 `crate::` 引用边必须先入登记簿，否则此处变红
-//!   （同时终结 §11 的"矩阵时效"问题——矩阵即代码，不存在过期）
+//! 把模块依赖矩阵、错误棘轮与编码红线直接固化为可执行守护（矩阵即代码，零文档漂移）：
+//! - **边全集冻结**：新出现的 `crate::` 引用边必须先在下方 `ALLOWED_EDGES` 登记，否则此处变红
 //! - **门控边文件级锁定**：登记簿 G1/G4 的触发条件（"第三个消费者出现"）
 //!   由 `gated_edges_stay_within_registered_files` 机械检测
 //! - **错误体系棘轮**（登记簿 N1）：`RupostError::Other` 与 `Result<_, String>` 只减不增
@@ -317,7 +315,7 @@ fn no_dependency_edges_outside_allowed_set() {
         .collect();
     assert!(
         unknown.is_empty(),
-        "出现登记簿之外的依赖边（先入 doc/architecture/architecture_review_2026-11.md §10 再改代码）:\n{unknown:?}"
+        "出现 ALLOWED_EDGES 之外的依赖边（确认符合 Clean Architecture 后登记到 ALLOWED_EDGES，必要时追加 doc/adr/README.md）:\n{unknown:?}"
     );
 }
 
@@ -418,7 +416,7 @@ fn per_file_pattern_counts(pattern: &str) -> BTreeMap<String, usize> {
 /// - `src/runner/protocol/http_runner.rs` Content-Type 嗅探（非保真面，误判仅影响 SSE 分流）
 /// - `src/tui/handlers/actions/execution.rs` 测试代码（非生产路径）
 ///
-/// 登记理由全文见 future_backlog「2026-11-09 同类 to_str() 丢值点盘点」勘误节。
+/// 以上 4 处均已逐项说明豁免理由；新增 .to_str().ok() 必须先评估改用 lossy。
 const TO_STR_OK_INVENTORY: &[(&str, usize)] = &[
     ("src/web/session.rs", 1),
     ("src/runner/on_failure.rs", 1),
@@ -481,7 +479,7 @@ fn header_value_to_str_silent_loss_patterns_ratchet() {
         .collect();
     assert_eq!(
         p3, expected_p3,
-        ".to_str().ok() 逐文件存量 {p3:?} ≠ 登记清单 {TO_STR_OK_INVENTORY:?}——优先修复为 lossy；确属 spec-ASCII 值域/非保真面时，显式同步 TO_STR_OK_INVENTORY 与 future_backlog 登记节（附理由）"
+        ".to_str().ok() 逐文件存量 {p3:?} ≠ 登记清单 {TO_STR_OK_INVENTORY:?}——优先修复为 lossy；确属 spec-ASCII 值域/非保真面时，显式同步 TO_STR_OK_INVENTORY 并在上方注释写明理由"
     );
 
     let p4a = per_file_pattern_counts(r"response_headers\s*:\s*HashMap<String");
@@ -540,8 +538,7 @@ fn reqwest_blocking_confined_to_wrapped_log_source() {
 const DEFAULT_MAX_PROD_LINES: usize = 650;
 
 /// 存量超限豁免名单（2026-12-07 实测校准，只许降不许升）：
-/// 拆分方案登记于 doc/plans/future_backlog.md N 节（C2 错峰队列），
-/// 每拆完一个文件把对应项从名单删除。
+/// 拆分任务在 GitHub Issues 跟踪，每拆完一个文件把对应项从名单删除。
 const LEGACY_LARGE_PROD_FILES: &[(&str, usize)] = &[
     ("src/plugin/registry.rs", 904),
     ("src/plugin/driver.rs", 692),
@@ -579,5 +576,20 @@ fn production_file_lines_ratchet() {
     assert!(
         violations.is_empty(),
         "单文件非测试生产代码超过 650 行上限（请按职责拆分子模块，例如将样式/常量/子流程拆到同级子文件；存量豁免文件只许降不许升）:\n{violations:#?}"
+    );
+}
+
+/// 文档收敛防回潮守护：过程/进度/台账统一迁往 GitHub Issues + CHANGELOG.md，
+/// 禁止在仓库内重新引入 checkpoint.md 或 doc/plans/ 制造多头同步税。
+/// **如何变红**：重新创建 checkpoint.md 或 doc/plans/ 目录。
+#[test]
+fn no_rolling_process_docs_regression() {
+    assert!(
+        !Path::new("checkpoint.md").exists(),
+        "禁止在仓库根目录维护 checkpoint.md——当前进度与待办统一使用 GitHub Issues + git log"
+    );
+    assert!(
+        !Path::new("doc/plans").exists(),
+        "禁止重新引入 doc/plans/ 过程文档目录——路线图与待办统一使用 GitHub Issues，架构决策写入 doc/adr/README.md"
     );
 }

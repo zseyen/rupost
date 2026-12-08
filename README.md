@@ -252,7 +252,7 @@ api_key_env = "OPENAI_API_KEY"
 | **流式协议** | [WebSocket 调试指南](doc/guides/websocket_testing.md) · [SSE 与大模型流式测试](doc/guides/sse_testing.md) · [LLM 模板](doc/guides/llm_templates.md) |
 | **插件与生态** | [插件与扩展架构](doc/architecture/features/plugin_and_extensibility.md) · [社区插件索引](doc/community-plugins.md) |
 | **测试与自证** | [测试与功能验证指引](doc/guides/testing_guide.md) · [Dogfood 实况套件](examples/showcase/) · [安全策略 (SECURITY)](SECURITY.md) |
-| **项目演进** | [更新日志 (CHANGELOG)](CHANGELOG.md) · [进度汇总](doc/plans/progress_summary.md) |
+| **项目演进** | [更新日志 (CHANGELOG)](CHANGELOG.md) · [贡献指南 (CONTRIBUTING)](CONTRIBUTING.md) · [架构决策 (ADR)](doc/adr/README.md) |
 
 ---
 

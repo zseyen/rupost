@@ -1,6 +1,6 @@
 # RuPost 竞品清单与简略功能说明
 
-> **定位**：单一事实来源（SSOT），只保留**参战竞品清单、简略功能定位与 RuPost 差异化对照**；历史长篇深度剖析已归档至 git 历史，产品战略红线见 [`doc/adr/README.md`](../adr/README.md) **ADR-001** 与 [`doc/plans/2026-11-25-wedge-first-refocus.md`](../plans/2026-11-25-wedge-first-refocus.md)。
+> **定位**：单一事实来源（SSOT），只保留**参战竞品清单、简略功能定位与 RuPost 差异化对照**；历史长篇深度剖析已归档至 git 历史，产品战略红线见 [`doc/adr/README.md`](../adr/README.md) **ADR-001**。
 
 ---
 

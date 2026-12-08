@@ -1,5 +1,4 @@
-//! M0 C1-1（[02-architecture-and-tech-choices.md §2.2](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)
-//! 接口冻结 v1.0）：日志取证核心类型。
+//! 日志取证核心类型（接口冻结 v1.0）。
 //!
 //! 冻结纪律：字段只增不改名；[`LogQuery`] **禁止**派生 `since_secs` 存储
 //! （F-12——由 cmd/http 适配器在执行时刻按 `now - start_ts + 余量` 动态

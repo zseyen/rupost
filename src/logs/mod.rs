@@ -1,4 +1,3 @@
-//! M0（[07 §9 C1-1](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md)）：
 //! 日志取证核心管道——replay/test 失败归因的日志证据面。
 //!
 //! 模块分层（02-architecture-and-tech-choices.md §2.1）：

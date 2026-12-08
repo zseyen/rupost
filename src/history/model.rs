@@ -194,10 +194,8 @@ impl RequestSnapshot {
 
 // =====================================================================
 // 离线数据黑匣子契约 (Execution Snapshot, Schema v1.0)
-// 唯一权威: doc/plans/2026-11-10-cross-scenario-engine-and-plugins/02-artifact-contract-for-plugins.md §2
-// 演进策略 (02-artifact-contract-for-plugins.md §2.6): 只允许追加字段、禁止改语义/删字段；消费者必须容忍
-// 未知字段；破坏性变更必须递增 schema_version。
-// 安全不变量 (02-artifact-contract-for-plugins.md §2.7): plugin_args 永不序列化进快照；文件落盘 0600。
+// 演进策略: 只允许追加字段、禁止改语义/删字段；消费者必须容忍未知字段；破坏性变更必须递增 schema_version。
+// 安全不变量: plugin_args 永不序列化进快照；文件落盘 0600。
 // =====================================================================
 
 /// 快照契约版本 (02-artifact-contract-for-plugins.md §2)

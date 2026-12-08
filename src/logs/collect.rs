@@ -1,4 +1,3 @@
-//! M0 C1-4（[07 §9](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md)）：
 //! 日志取证接线层——`test` / `replay` 失败条目 → 日志抓取 → 脱敏摘要注入。
 //!
 //! 职责：`LogCollectOptions`（CLI 面）、查询构建（Q1-A 独立提取：request/

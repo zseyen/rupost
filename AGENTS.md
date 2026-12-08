@@ -119,13 +119,13 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 协作流程与规则
 
-在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守并执行 [研发流程规范](doc/dev/development_workflow.md) 与 [开发规范（实战教训提炼版）](doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）。该流程规范由以下核心环节构成：
+在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守 [开发规范（实战教训提炼版）](doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）与 [贡献指南](CONTRIBUTING.md)：
 
-1. **功能分析与架构设计 (Stage 0 & 1)**：所有新功能或重大变更必须先由 **架构师** 通过 `brainstorming` 流程输出 PRD 与设计文档（存放在 `doc/plans/`），并确保设计符合 **Clean Architecture** 规范。
-2. **关键代码与单元测试 (Stage 2 & 3)**：在动工前先设计核心 Trait 与数据模型，单元测试必须在 `mod tests` 编写，并通过 Mock 隔离外部网络与文件 IO。
-3. **具体实现与 E2E 校验 (Stage 4 & 5)**：极致简洁实现，利用 `jj` 命令进行原子化提交，并在 `tests/` 下编写真实环境的 E2E 校验。
-4. **进度归档与文档更新 (Stage 6)**：将已完成功能记录到唯一的进度事实来源 [progress_summary.md](doc/plans/progress_summary.md) 中，并同步更新 [README.md](README.md) 与 `checkpoint.md`。
-5. **代码结构学习与指引**：开发与功能维护前，应仔细阅读项目物理目录与文件职责说明 [directory_structure.md](doc/architecture/directory_structure.md)，明确理解核心文件的分工定位。
+1. **需求与排期 (GitHub Issues)**：所有待办、缺陷、路线图与技术债统一在 GitHub Issues 跟踪，**禁止在仓库内新建 `doc/plans/`、`checkpoint.md` 等过程进度/台账文档**。
+2. **关键代码与单元测试**：在动工前先设计核心 Trait 与数据模型，单元测试在 `mod tests` 编写，并通过 Mock 隔离外部网络与文件 IO。
+3. **具体实现与 E2E 校验**：极致简洁实现，利用 `jj` 进行原子化提交，并在 `tests/` 下编写集成校验。
+4. **文档同步最小化**：仅当发生用户可见变更时同步更新 [CHANGELOG.md](CHANGELOG.md)（`[Unreleased]`）及受影响的 [README.md](README.md) / `doc/guides/`；做出不可逆架构决策时追加 [doc/adr/README.md](doc/adr/README.md)；PR 描述关联 `Closes #N` 自动闭环 Issue。
+5. **代码结构导航**：核心执行链路与架构守护速查见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [doc/adr/README.md](doc/adr/README.md)。
 
 ---
 

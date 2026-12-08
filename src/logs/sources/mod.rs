@@ -1,5 +1,4 @@
-//! M0 C1-1（[02-architecture-and-tech-choices.md §2.1 sources/](file:///Users/zsyzzx/project/rust/rupost/doc/plans/2026-12-03-lifecycle-repro-logs-preflight/02-architecture-and-tech-choices.md)）：
-//! 来源适配器契约与子进程依赖注入面。
+//! 日志来源适配器契约与子进程依赖注入面。
 //!
 //! C1-1 只冻结 trait；Tier 1/2/3 适配器在 C1-2 / C1-3 落地：
 //! `file.rs` / `http.rs`（C1-2）→ `cli_preset.rs` / `cmd.rs`（C1-3）→ `plugin.rs`（C1-3）。

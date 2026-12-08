@@ -6,16 +6,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **JSON 字符串叶子脱敏补漏（PR `#25`）**：`RedactionPolicy::mask_json_pii_in_place` 在字符串叶子节点统一复用 `mask_free_text_and_secrets`，修复非敏感键下厂商 token（如 `sk_live_*`）及内嵌 URL 凭据泄漏到失败报告片段的问题。
-- **断言解析期拦截 `===`/`!==` 等连续等号运算符（`#28`）**：`find_operator_span` 拒绝比较运算符后紧跟 `=` 的形态，确保 `@assert status === 200` 在载入期直接 exit 2 拒收且 0 请求外发。
-- **`rupost diagnose` 对齐 `SSL_CERT_FILE` 自签 CA 信任路径（`#27`）**：构建诊断用 TLS `RootCertStore` 时自动读取环境变量 `SSL_CERT_FILE` 中的 PEM 证书，并在文件不可读或无有效证书时明确报错。
-- **认知与 UX 摩擦收口（`#34` ③④）**：`--explain` 未配置 AI 时消除带时间戳的 `WARN rupost::ai::explain:` tracing 噪声并改为一次性干净提示；`rupost tui` 在非交互式终端（非 TTY）启动前给出明确可读指引，避免底层 `raw_mode` 报 `ENXIO`。
+- **复现包 `repro.http` v2 与 1-based `logs/` 归档（`#32`、Q15-A）**：`--incident-out` 经 `suite_presenter` 基于内存原值生成脱敏 `repro.http`（含文件前缀闭包、`@depends-on` 上游非 teardown 请求与 `# Variables:` 契约头），连同 1-based `logs/<file_seq>-<req_seq>-<src>.log` 通过 `IncidentExtras` 依赖反转注入 `create_incident_bundle_with_extras`，并全量写入 `artifact_digests` 由 `open_incident_bundle` 校验。
+- **`contains` / `!contains` 支持 JSON 数组精确元素成员匹配（`#29`）**：覆盖 HTTP `@assert` 与 WebSocket `EXPECT`，对 `Value::Array` 执行严格标量类型相等的元素成员判断（不做子串模糊匹配，维持 `!contains` 缺字段通过语义）。
+- **`--save-snapshot` 对齐 `[history] mode` 并新增 `--no-mask-secrets`（`#30`）**：常规快照落盘默认跟随 `[history] mode` 脱敏策略，支持 `--mask-secrets` / `--no-mask-secrets` 双向覆盖，统一 `0600` 权限并在明文落盘时向 `stderr` 输出告警；`--incident-out` 维持强制脱敏不可关闭。
 
 ### Changed
 
-- **模块拆解与架构消债（C2 / `#16` / P1-3 / P1-4）**：将 `src/report/html.rs` 内嵌静态样式表拆至 `src/report/html_style.rs` 并从生产行数棘轮豁免名单移除；将 `src/http/diagnose.rs` 的控制台渲染拆至 `src/http/diagnose_render.rs` 并合并 HTTPS/HTTP TTFB 探测逻辑；清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描与历史编号文案，去除 `src/runner/app.rs` 用户报错中的内部代号 `F-09`。
+- **生成器 `Set-Cookie` 剥离与 `XSRF-TOKEN` → `X-CSRF-Token` 自动联动（`#32`、G15/Q16-A）**：`src/generator/trace.rs` 与 `http.rs` 在上游存在 `Set-Cookie` 时自动剥离下游写死的旧 `Cookie:` 头改走 Cookie Jar，并识别 `XSRF-TOKEN` 等 CSRF Cookie 自动生成 `cookie.XSRF-TOKEN` 捕获与 `X-CSRF-Token` 引用联动。
+- **`rupost replay` 快照基线 Diff 语义澄清（`#26`）**：状态码与响应对比显式标注 `snapshot baseline` vs `target`；当重放含 `repro.http` 的复现包时，末尾输出 `rupost t <dir>/repro.http` 验修引导。
+- **模块拆解与架构消债（C2 / `#16` / `G2` / P1-3 / P1-4）**：
+  - 将 `src/runner/engine/replayer.rs` 拆分为 `replayer/{mod,types,request,render,executor,diff}.rs` 六模块，并将 `src/report/html.rs` 样式拆至 `src/report/html_style.rs`，两者均移出生产行数棘轮豁免名单；
+  - 将 `src/http/diagnose.rs` 控制台渲染拆至 `src/http/diagnose_render.rs` 并合并 HTTPS/HTTP TTFB 探测逻辑；
+  - 将 `__default_scheme` 魔法键（`G2`）替换为 `VariableContext` 显式字段；
+  - 清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描与历史编号文案，去除 `src/runner/app.rs` 用户报错中的内部代号 `F-09`。
+
+### Fixed
+
+- **`replay` `body_diff` 摘要内联脱敏**：`replayer/diff.rs` 在 40 字符截断前先执行自由文本与密钥掩码，防止截断后的 JWT 或 `sk_live_` 等令牌绕过规则泄漏至 `stdout` 与 `ReplayEntryResult.body_diff`。
+- **JSON 字符串叶子脱敏补漏（PR `#25`）**：`RedactionPolicy::mask_json_pii_in_place` 在字符串叶子节点统一复用 `mask_free_text_and_secrets`，修复非敏感键下厂商 token（如 `sk_live_*`）及内嵌 URL 凭据泄漏到失败报告片段的问题。
+- **断言解析期拦截 `===`/`!==` 等连续等号运算符（`#28`）**：`find_operator_span` 拒收比较运算符后紧跟 `=` 的形态，确保 `@assert status === 200` 在载入期直接 exit 2 拒收且 0 请求外发。
+- **`rupost diagnose` 对齐 `SSL_CERT_FILE` 自签 CA 信任路径（`#27`）**：构建诊断用 TLS `RootCertStore` 时自动读取环境变量 `SSL_CERT_FILE` 中的 PEM 证书，并在文件不可读或无有效证书时明确报错。
+- **认知与 UX 摩擦收口（`#34` ③④）及 CI 稳定性**：`--explain` 未配置 AI 时迁移至 `WarningSink` 并去重（消除带时间戳 `WARN` tracing 噪声）；`rupost tui` 在非 TTY 启动前给出明确可读指引，避免底层 `raw_mode` 报 `ENXIO`；稳定 Windows `cmd://` 超时测试。
 
 ## [0.6.1] - 2026-12-07
 

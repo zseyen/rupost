@@ -1,6 +1,6 @@
 # RuPost 架构决策记录总库（Architecture Decision Records, ADR）
 
-> **定位**：本目录仅保存 RuPost 长期有效的**方案设计与架构决定**（Context / Decision / Consequences），**不保存**具体源码实现细节、文件路径/行号、TDD 验收清单或文档清理操作日志（开发实施规格归 `doc/plans/`，工程与目录规范归 `doc/architecture/` 与 `doc/dev/`）。
+> **定位**：本目录仅保存 RuPost 长期有效的**方案设计与架构决定**（Context / Decision / Consequences），**不保存**进度状态、待办台账或临时实施清单（待办统一走 GitHub Issues，工程红线见 `doc/dev/development_standards.md`）。
 
 ---
 
@@ -47,7 +47,7 @@
 - **影响**：CLI/TUI/Web 三端同源（共用 `WorkspaceConfig` 快照），单元测试无需构造重型执行器桩。
 
 ### ADR-003：`.http` 与 `.md` 双载体职责契约（废弃内联快照蓝图）
-- **状态**：`Accepted`（权威细则见 [`doc/architecture/http_md_role_contract.md`](../architecture/http_md_role_contract.md)；正式废弃 `file_lifecycle_and_embedded_spec_blueprint.md`）
+- **状态**：`Accepted`（正式废弃早期 `@extends-spec` / `# @spec-route` 内联快照蓝图）
 - **背景**：早期蓝图（2026-10）曾设想通过 `@extends-spec` 与 `# @spec-route` 注释把 `.md` 契约编译内联进 `.http` 头部并裁剪分发，实现复杂度高且易引入第二套 DSL。
 - **决策**：
   1. 维持 `.md`（面向评审与文档的活文档）与 `.http`（面向通用 IDE/CLI 回归的可执行用例）双载体直接执行。
@@ -56,7 +56,7 @@
 - **影响**：保持 `.http` 100% 兼容主流 IDE 插件，契约门禁与测试套件共用同一执行器。
 
 ### ADR-004：Stdio IPC 插件 SPI 与 `rupost ast` 桥（否决 WASM 与运行时脚本）
-- **状态**：`Accepted`（权威契约锚点：`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/{02,03}*.md`）
+- **状态**：`Accepted`（插件架构说明见 [`doc/architecture/features/plugin_and_extensibility.md`](../architecture/features/plugin_and_extensibility.md)）
 - **背景**：调研阶段曾评估 7 篇 WASM 沙箱方案与 Rhai 嵌入式脚本方案，均带来重型依赖、调试困难与语言绑定问题。
 - **决策**：
   1. 插件采用 **Stdio JSON IPC v1.0**（`Prepare / Transform / Sign / PostResponse / OnFailure` 五阶段 + `log_source` 能力声明），配合静态 `manifest` 与目录级 TOFU 指纹信任；严守**时延纯净度铁律**（插件进程耗时严禁计入 HTTP `duration`/`ttfb`）。
@@ -82,7 +82,7 @@
 - **影响**：CI 判读稳定一致——`exit 2` 立即判定为配置/环境问题而非业务回归。
 
 ### ADR-007：本地单用户威胁模型与默认拒绝（Default-Deny）信任边界
-- **状态**：`Accepted`（权威细则见 `architecture_review_2026-11.md §11` 与 `development_standards.md §13`）
+- **状态**：`Accepted`（执行细则见 [`doc/dev/development_standards.md`](../dev/development_standards.md) §13）
 - **背景**：克隆不可信仓库或本地开启 Web 工作台时，面临仓库 RCE、任意文件读取、内网 SSRF 与 localhost CSRF / DNS Rebinding 威胁。
 - **决策**：
   1. 威胁模型边界定稿为「本地单用户 + 浏览器网页攻击者 + 恶意仓库克隆」；多用户/远程托管服务明确超界。
@@ -109,7 +109,7 @@
 - **影响**：杜绝未解析占位符脏写现场设备，保证并行套件稳定共享初始化会话态。
 
 ### ADR-010：确定性基线与创作期 AI 增强（否决运行期 AI 决策）
-- **状态**：`Accepted`（权威档案见 `doc/architecture/features/ai_engine_system.md`）
+- **状态**：`Accepted`
 - **背景**：早期愿景曾设想运行期 `@ai_assert`，会破坏 CI 确定性、引入延迟成本与不可复现抖动。
 - **决策**：
   1. 测试成败 100% 由确定性断言决定，**运行期严禁引入 AI 判定**。

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RuPost — Living API Docs &amp; Redacted Incident Bundles</title>
+  <meta name="description" content="Local-first, document-driven API testing engine in Rust. Turn .md and .http files into CI regression gates with redacted, replayable incident bundles.">
+  <meta name="license" content="MIT OR Apache-2.0">
+  <link rel="canonical" href="https://zseyen.github.io/rupost/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="RuPost — Living API Docs &amp; Redacted Incident Bundles">
+  <meta property="og:description" content="Local-first, document-driven API testing engine in Rust. Living .md/.http regression tests with redacted replayable incident bundles.">
+  <meta property="og:url" content="https://zseyen.github.io/rupost/">
+  <script>
+    (function () {
+      var savedTheme = null;
+      var savedLang = null;
+      try {
+        savedTheme = localStorage.getItem('rupost-theme');
+        savedLang = localStorage.getItem('rupost-lang');
+      } catch (e) {}
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', savedTheme || (prefersDark ? 'dark' : 'light'));
+      if (savedLang === 'zh' || savedLang === 'en') {
+        document.documentElement.setAttribute('lang', savedLang);
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="RuPost Home">
+        <span class="brand-badge">[R]</span>
+        <span class="brand-name">rupost</span>
+        <span class="brand-version">v0.6.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#quickstart" data-i18n="nav.quickstart">Quickstart</a>
+        <a href="#demo" data-i18n="nav.demo">Demo</a>
+        <a href="#compare" data-i18n="nav.compare">Compare</a>
+        <a href="#ci-integration" data-i18n="nav.ci">CI</a>
+        <a href="#examples" data-i18n="nav.examples">Examples</a>
+        <a href="https://github.com/zseyen/rupost/blob/main/doc/guides/quickstart.md" target="_blank" rel="noopener" data-i18n="nav.docs">Docs [->]</a>
+        <a href="https://github.com/zseyen/rupost" target="_blank" rel="noopener">GitHub</a>
+        <button id="btn-lang-toggle" type="button" class="btn btn-ghost" onclick="toggleLang()" aria-label="Toggle language">[LANG: EN]</button>
+        <button id="btn-theme-toggle" type="button" class="btn btn-ghost" onclick="toggleTheme()" aria-label="Toggle color theme">[THEME: DARK]</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero & Install -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-kicker" data-i18n="hero.kicker">[LOCAL-FIRST / DOCUMENT-DRIVEN / RUST]</div>
+        <h1 class="hero-title" data-i18n="hero.title">
+          Living .md docs as API regression tests. Redacted replay bundles when CI fails.
+        </h1>
+        <p class="hero-subtitle" data-i18n="hero.subtitle">
+          RuPost verifies API behavior directly from Markdown and .http documents alongside your code.
+          The deliverable is the living doc and the repro bundle — not another heavy GUI client.
+        </p>
+
+        <div class="install-panel" aria-label="Install RuPost">
+          <div class="install-tabs" role="tablist" aria-label="Installation methods">
+            <button type="button" class="tab-btn active" data-install-tab="curl" role="tab" aria-selected="true" onclick="selectInstallMethod('curl')" data-i18n="install.tab.curl">curl (macOS / Linux)</button>
+            <button type="button" class="tab-btn" data-install-tab="source" role="tab" aria-selected="false" onclick="selectInstallMethod('source')" data-i18n="install.tab.source">Build from Source (git)</button>
+          </div>
+          <div class="install-box">
+            <span class="prompt">$</span>
+            <code id="install-command" class="install-cmd">curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh &amp;&amp; sh /tmp/rupost-install.sh</code>
+            <button id="btn-copy-install" type="button" class="btn btn-accent" onclick="copyInstallCommand()">[COPY]</button>
+          </div>
+          <div class="install-meta">
+            <span data-i18n="install.meta.sha">SHA-256 verified binary</span>
+            <span>|</span>
+            <span data-i18n="install.meta.single">Single static executable</span>
+            <span>|</span>
+            <a href="https://github.com/zseyen/rupost/releases" target="_blank" rel="noopener" data-i18n="install.meta.releases">GitHub Releases [->]</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 30s Quickstart & Zero Migration -->
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="quickstart.tag">[01 / 30-SECOND WORKFLOW]</span>
+          <h2 data-i18n="quickstart.title">From zero to verified contract in three commands.</h2>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 1] AD-HOC PROBE</div>
+            <h3 data-i18n="quickstart.s1.title">Send without creating files</h3>
+            <pre class="mini-code">rupost GET https://httpbingo.org/get
+rupost --debug POST https://httpbingo.org/post role=admin</pre>
+            <p data-i18n="quickstart.s1.desc">curl/HTTPie style inline requests with built-in timing waterfalls.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 2] ZERO MIGRATION</div>
+            <h3 data-i18n="quickstart.s2.title">Reuse existing .http or init</h3>
+            <pre class="mini-code">rupost init
+rupost import curl 'curl https://api.example.com' -o api.http</pre>
+            <p data-i18n="quickstart.s2.desc">Compatible with VS Code REST Client and JetBrains HTTP Client .http syntax.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-kicker">[STEP 3] TRI-MODAL RUN</div>
+            <h3 data-i18n="quickstart.s3.title">Run in CI, TUI, or Web</h3>
+            <pre class="mini-code">rupost test examples/showcase/httpbingo.md
+rupost tui api.http  # or: rupost web</pre>
+            <p data-i18n="quickstart.s3.desc">Headless CLI for pipelines, Ratatui TUI &amp; Axum Web Workbench for local debugging.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Live Demo -->
+    <section id="demo" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="demo.tag">[02 / VERIFIED SHOWCASE DEMO]</span>
+          <h2 data-i18n="demo.title">Real executable examples. Three failure-proof outcomes.</h2>
+        </div>
+
+        <div class="demo-toolbar">
+          <div class="demo-tabs" role="tablist" aria-label="Workflow scenarios">
+            <button type="button" class="tab-btn active" data-demo-tab="living" role="tab" aria-selected="true" onclick="selectDemoTab('living')" data-i18n="demo.tab.living">[1] Living .md Test</button>
+            <button type="button" class="tab-btn" data-demo-tab="drift" role="tab" aria-selected="false" onclick="selectDemoTab('drift')" data-i18n="demo.tab.drift">[2] Contract Drift Gate</button>
+            <button type="button" class="tab-btn" data-demo-tab="incident" role="tab" aria-selected="false" onclick="selectDemoTab('incident')" data-i18n="demo.tab.incident">[3] Incident Bundle</button>
+          </div>
+          <a id="demo-example-link" class="btn" href="https://github.com/zseyen/rupost/blob/main/examples/showcase/httpbingo.md" target="_blank" rel="noopener" data-i18n="demo.openExample">[OPEN EXAMPLE -&gt;]</a>
+        </div>
+
+        <div class="demo-grid">
+          <article class="terminal-card">
+            <div class="terminal-bar">
+              <span id="demo-doc-title" class="terminal-title">DOC: examples/showcase/httpbingo.md</span>
+              <span class="terminal-badge">SOURCE</span>
+            </div>
+            <pre id="demo-doc-code" class="terminal-body"></pre>
+          </article>
+
+          <article class="terminal-card">
+            <div class="terminal-bar">
+              <span id="demo-term-title" class="terminal-title">$ rupost test examples/showcase/httpbingo.md</span>
+              <span id="demo-term-badge" class="terminal-badge status-pass">EXIT 0</span>
+            </div>
+            <pre id="demo-term-output" class="terminal-body"></pre>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Wedge Intersection Matrix -->
+    <section id="compare" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="compare.tag">[03 / WHY RUPOST]</span>
+          <h2 data-i18n="compare.title">Built for the gap between CLI runners and GUI clients.</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th data-i18n="compare.th.cap">Capability</th>
+                <th>Hurl</th>
+                <th>Bruno</th>
+                <th class="col-rupost">RuPost</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-i18n="compare.r1.cap">Executable .md &amp; .http Docs</td>
+                <td class="muted">[ ] .hurl only</td>
+                <td class="muted">[ ] .bru DSL</td>
+                <td class="col-rupost pass" data-i18n="compare.r1.ru">[x] Native .md + .http</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r2.cap">--contract-strict Drift Gate</td>
+                <td class="muted">[ ] None</td>
+                <td class="muted">[ ] None</td>
+                <td class="col-rupost pass" data-i18n="compare.r2.ru">[x] Built-in CI Gate</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r3.cap">--incident-out Repro Bundle</td>
+                <td class="muted">[ ] Log text</td>
+                <td class="muted">[ ] Manual export</td>
+                <td class="col-rupost pass" data-i18n="compare.r3.ru">[x] Redacted + SHA-256</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r4.cap">Cross-File DAG &amp; @mock-when</td>
+                <td class="muted">[ ] Linear only</td>
+                <td class="muted">[ ] Sequential</td>
+                <td class="col-rupost pass" data-i18n="compare.r4.ru">[x] DAG + Same-Source Mock</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r5.cap">SSE / WebSocket Assertions</td>
+                <td class="muted">[ ] None</td>
+                <td class="muted">[ ] Connect only</td>
+                <td class="col-rupost pass" data-i18n="compare.r5.ru">[x] Scripted Stream Assert</td>
+              </tr>
+              <tr>
+                <td data-i18n="compare.r6.cap">Execution Surfaces</td>
+                <td>CLI</td>
+                <td>Desktop GUI + CLI</td>
+                <td class="col-rupost pass">[x] CLI / TUI / Web</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- GitHub Actions CI Integration -->
+    <section id="ci-integration" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="ci.tag">[04 / CI GATE &amp; HONEST BOUNDARIES]</span>
+          <h2 data-i18n="ci.title">Drop into GitHub Actions. Know what RuPost is — and is not.</h2>
+        </div>
+
+        <div class="demo-grid">
+          <article class="terminal-card">
+            <div class="terminal-bar">
+              <span class="terminal-title">.github/workflows/api-gate.yml</span>
+              <span class="terminal-badge status-pass">CI READY</span>
+            </div>
+            <pre class="terminal-body">- name: Run living API docs gate
+  run: |
+    rupost test docs/api/ \
+      --contract-baseline baseline.json \
+      --contract-strict \
+      --incident-out ./incident-bundle
+
+- name: Upload redacted incident bundle
+  if: failure()
+  uses: actions/upload-artifact@v4
+  with:
+    name: rupost-incident
+    path: ./incident-bundle</pre>
+          </article>
+
+          <article id="non-goals" class="bento-card non-goals-card">
+            <div class="bento-kicker" data-i18n="nongoals.kicker">[HONEST BOUNDARIES / NON-GOALS]</div>
+            <h3 data-i18n="nongoals.title">What RuPost explicitly does NOT do</h3>
+            <ul class="boundary-list">
+              <li data-i18n="nongoals.b1">[NO] Not a Postman-style GUI platform — docs and failure artifacts live in Git.</li>
+              <li data-i18n="nongoals.b2">[NO] No GraphQL, gRPC, or HTTP/3 — focused strictly on HTTP/REST, SSE, and WebSocket verification.</li>
+              <li data-i18n="nongoals.b3">[NO] Not a load/stress generator — deterministic correctness and contract drift come first.</li>
+              <li data-i18n="nongoals.b4">[NO] Zero AI runtime dependency in test execution — AI assists only offline authoring and triage.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Repository Examples -->
+    <section id="examples" class="section section-alt">
+      <div class="container">
+        <div class="section-header section-header-row">
+          <div>
+            <span class="section-tag" data-i18n="examples.tag">[05 / REAL EXAMPLES]</span>
+            <h2 data-i18n="examples.title">Explore runnable suites in the repository.</h2>
+          </div>
+          <a class="btn" href="https://github.com/zseyen/rupost/tree/main/examples" target="_blank" rel="noopener" data-i18n="examples.browseAll">Browse All Examples [->]</a>
+        </div>
+
+        <div class="examples-grid">
+          <a class="example-card" href="https://github.com/zseyen/rupost/blob/main/examples/showcase/httpbingo.md" target="_blank" rel="noopener">
+            <div class="example-path">examples/showcase/httpbingo.md</div>
+            <h3 data-i18n="examples.c1.title">Dogfood Living Doc Showcase</h3>
+            <p data-i18n="examples.c1.desc">Real public API regression suite with JSONPath assertions, header checks, and @capture chains.</p>
+          </a>
+
+          <a class="example-card" href="https://github.com/zseyen/rupost/blob/main/examples/showcase/httpbingo_failure_demo.md" target="_blank" rel="noopener">
+            <div class="example-path">examples/showcase/httpbingo_failure_demo.md</div>
+            <h3 data-i18n="examples.c2.title">Drift &amp; Incident Bundle Demo</h3>
+            <p data-i18n="examples.c2.desc">Intentional assertion failure producing manifest.json, redacted snapshot, and replayable repro.http.</p>
+          </a>
+
+          <a class="example-card" href="https://github.com/zseyen/rupost/tree/main/examples/incident_bundle" target="_blank" rel="noopener">
+            <div class="example-path">examples/incident_bundle/</div>
+            <h3 data-i18n="examples.c3.title">Incident Bundle &amp; Replay</h3>
+            <p data-i18n="examples.c3.desc">End-to-end failure handoff example demonstrating credential redaction and SHA-256 verification.</p>
+          </a>
+
+          <a class="example-card" href="https://github.com/zseyen/rupost/tree/main/examples/lifecycle_showcase" target="_blank" rel="noopener">
+            <div class="example-path">examples/lifecycle_showcase/</div>
+            <h3 data-i18n="examples.c4.title">Full Lifecycle Suite</h3>
+            <p data-i18n="examples.c4.desc">Multi-step workflows, environment layering, assertions, and CI-ready execution patterns.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <span class="brand-badge">[R]</span>
+        <span data-i18n="footer.copy">RuPost — Dual-licensed (MIT OR Apache-2.0) — Built in Rust</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/zseyen/rupost" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/zseyen/rupost/tree/main/examples" target="_blank" rel="noopener" data-i18n="footer.examples">Examples</a>
+        <a href="https://github.com/zseyen/rupost/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/zseyen/rupost/blob/main/LICENSE-MIT" target="_blank" rel="noopener">MIT</a>
+        <a href="https://github.com/zseyen/rupost/blob/main/LICENSE-APACHE" target="_blank" rel="noopener">Apache-2.0</a>
+        <a href="https://github.com/zseyen/rupost/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

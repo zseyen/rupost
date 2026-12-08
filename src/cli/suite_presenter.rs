@@ -20,20 +20,6 @@ use rupost::utils::path_guard::normalize_posix_path;
 use rupost::{Result, RupostError};
 use std::path::{Path, PathBuf};
 
-/// PRD US1：无可用 AI 配置时的一次性提示。打印留在表现层，避免核心 `eprintln!`
-/// 棘轮，也避免 `tracing::warn!` 的时间戳噪声。
-pub(crate) fn note_explain_skipped_without_ai(
-    session: &rupost::ai::explain::ExplainSession,
-    warned_before: bool,
-) {
-    if !warned_before && session.no_key_warned {
-        eprintln!(
-            "{} AI 归因已跳过（未检测到可用 AI 配置）",
-            "[Warning]".yellow().bold()
-        );
-    }
-}
-
 /// 渲染测试套件执行结果并按需落盘快照/报告文件。
 /// 呈现套件结果；返回 `true` 表示 **strict 契约门禁拦截**（`--contract-strict`
 /// 且漂移缺失/转失败非零）——调用方据此与 `outcome.has_failure` 合流 exit 1。
@@ -108,11 +94,9 @@ pub async fn present_suite_outcome(
                     println!("    {display_path}:{line}");
                 }
                 if options.explain {
-                    let warned = explain_session.no_key_warned;
                     explain_session
                         .explain_failure_with_client(r, ai_client.as_deref())
                         .await;
-                    note_explain_skipped_without_ai(&explain_session, warned);
                 }
             }
         }

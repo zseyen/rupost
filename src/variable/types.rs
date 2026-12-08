@@ -3,20 +3,15 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-/// `__default_scheme` 的唯一权威定义点（批三-5，架构审查 #6 收敛）：
-/// 变量上下文承载的隐式参数通道——读写必须经本常量与
-/// [`VariableContext::set_default_scheme`] / [`VariableContext::default_scheme`]，
-/// 禁止散落字符串字面量（此前 13 处）。完整 ExecutionContext 参数化
-/// 登记 Phase-6 RunParams 议程。
-pub const DEFAULT_SCHEME_KEY: &str = "__default_scheme";
-
-/// 变量上下文，存储所有可用变量
+/// 变量上下文，存储所有可用变量及显式运行元数据
 #[derive(Debug, Clone)]
 pub struct VariableContext {
     /// 局部变量映射表
     variables: HashMap<String, String>,
     /// 全局共享变量映射表
     global: Arc<RwLock<HashMap<String, String>>>,
+    /// 默认协议 scheme（G2 消债：显式结构体字段，不再以魔法键混入 `variables`）
+    default_scheme: Option<String>,
 }
 
 impl Default for VariableContext {
@@ -24,6 +19,7 @@ impl Default for VariableContext {
         Self {
             variables: HashMap::new(),
             global: Arc::new(RwLock::new(HashMap::new())),
+            default_scheme: None,
         }
     }
 }
@@ -65,14 +61,14 @@ impl VariableContext {
         }
     }
 
-    /// 写入默认协议 scheme（隐式参数通道的类型化入口）
+    /// 写入默认协议 scheme（显式字段，不污染变量表）
     pub fn set_default_scheme(&mut self, scheme: impl Into<String>) {
-        self.insert(DEFAULT_SCHEME_KEY, scheme);
+        self.default_scheme = Some(scheme.into());
     }
 
     /// 读取默认协议 scheme
     pub fn default_scheme(&self) -> Option<String> {
-        self.get(DEFAULT_SCHEME_KEY)
+        self.default_scheme.clone()
     }
 
     /// 批量插入变量
@@ -431,6 +427,18 @@ mod tests {
         assert_eq!(ctx.len(), 1);
         assert_eq!(ctx.get("key").as_deref(), Some("value"));
         assert_eq!(ctx.get("missing").as_deref(), None);
+    }
+
+    #[test]
+    fn test_default_scheme_is_explicit_field_not_in_variables_map() {
+        let mut ctx = VariableContext::new();
+        assert_eq!(ctx.default_scheme(), None);
+
+        ctx.set_default_scheme("https");
+        assert_eq!(ctx.default_scheme().as_deref(), Some("https"));
+        assert!(ctx.is_empty(), "显式 default_scheme 不应污染变量表");
+        assert!(ctx.variables().is_empty());
+        assert_eq!(ctx.get("__default_scheme"), None);
     }
 
     #[test]

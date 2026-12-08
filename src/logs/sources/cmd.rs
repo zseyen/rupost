@@ -299,15 +299,18 @@ mod tests {
     /// 超时路径诊断增强：错误信息附带已读取字节数（区分「没输出」与「读不动」）
     #[test]
     fn std_runner_timeout_reports_bytes_read() {
+        // Windows 下 MSYS2 sh 派生 `yes | head` 管道冷启动可能超过 300ms，
+        // 给足输出窗口同时拉长 sleep，保证稳定捕获 262144 字节后再命中超时
+        let timeout_ms = if cfg!(windows) { 2_000 } else { 300 };
         let out = StdCommandRunner
             .run(
                 &[
                     "sh".to_string(),
                     "-c".to_string(),
-                    "yes x | head -c 262144; sleep 5".to_string(),
+                    "yes x | head -c 262144; sleep 10".to_string(),
                 ],
                 &[],
-                300,
+                timeout_ms,
             )
             .unwrap();
         assert_eq!(out.code, None);

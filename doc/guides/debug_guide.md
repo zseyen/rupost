@@ -35,7 +35,8 @@ rupost t examples/batch/ --mode parallel --concurrency 4
 ### 1.2 观察结果
 
 * **终端高亮输出**：逐请求展示状态码、断言与捕获结果，批量运行附汇总面板；
-* **机器可读报告**：`rupost t suite/ --report json`（stdout）或 `--report-file target/report.json`（落盘，含断言 expected/actual 与脱敏响应片段，供 §4 的 `ai triage` 消费）。
+* **机器可读报告**：`rupost t suite/ --report json`（stdout）或 `--report-file target/report.json`（落盘，含断言 expected/actual 与脱敏响应片段，供 §4 的 `ai triage` 消费）；
+* **日志级别降噪**：Debug 构建默认输出 `DEBUG` 级别诊断日志；需要精简 stderr 噪音时请设置 `RUST_LOG=warn`（不建议设为 `RUST_LOG=off`，否则会一并抑制关键告警）。注意：日志过滤仅识别标准环境变量 `RUST_LOG`，`RUPOST_LOG` 不会生效。
 
 ### 1.3 单请求重跑（修复验证的最小回路）
 
@@ -415,6 +416,20 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 | 成果沉淀 | `rupost ai bootstrap --from history -o regression.http` |
 | 失败产出复现包 | `rupost t ... --incident-out <DIR> --mask-secret-value <VAL>` |
 | 消费复现包 | `rupost replay <DIR>/snapshot.json -t <url>` ／ `rupost ai triage --snapshot <DIR>/snapshot.json` |
+
+---
+
+## 12. v0.6.1 行为变更迁移与已知边界
+
+升级至 `v0.6.1` 时请注意以下行为变更与设计边界：
+
+* **退出码收敛（N8：`exit 1 → 2`）**：空目录扫描、非法 `--mode`/`--report` 参数、非法 `@assert` 运算符、`preflight` 门禁失败、`@seed site` 缺失变量及复现包/基线工件 I/O 失败均统一返回 **`exit 2`**（配置/解析/工具层错误），与测试断言失败（`exit 1`）严格区分。CI 脚本若曾把所有非零等同为断言失败，请按 `0 / 1 / 2` 三值契约更新判读。
+* **多值响应头合并（G26）**：同名响应头按 RFC 7230 语义完整保留并通过统一入口暴露，不再仅取首值；非 UTF-8 响应头采用 `from_utf8_lossy` 安全降级，不再静默丢弃或中断断言。
+* **响应体硬上限（N6：1 MiB）**：单次响应体读取受有界上限保护，超长响应将按边界截断并在诊断/报告中标明，避免异常大包导致 OOM。
+* **`--only` 依赖上下文提示**：使用 `rupost t file.http --only <name|index>` 单独重跑某条请求时，默认不执行前置请求与 `@seed`；若该请求依赖上游捕获变量，请配合 `--with-deps` 或先通过 `--var-state <file>` 持久化变量上下文。
+* **插件 TOFU 非交互信任（CI / 自动化）**：首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 或自动化流水线请预先在本地信任并固化指纹至信任注册表，或仅使用受信任用户目录中的已登记插件（项目内插件需显式传入 `--allow-project-plugins`）。
+* **`rupost.toml` 祖先目录发现（H1）**：运行套件或独立命令时，引擎会从目标文件/工作目录向上级祖先目录逐层查找 `rupost.toml`（用于环境配置与 `[preflight]` 相对文件路径基点）。在隔离测试子目录中运行时，若不想继承上层仓库的 `rupost.toml`，请在子目录内放置独立的 `rupost.toml` 或移出仓库目录树。
+* **无独立 `rupost validate` 子命令**：语法与断言运算符静态校验已在 `rupost t` 载入阶段自动执行（非法语法直接 `exit 2` 零发包），部署前环境/变量/文件校验请使用 `rupost preflight`。
 
 ---
 

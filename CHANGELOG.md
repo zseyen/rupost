@@ -6,15 +6,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
-### Added（M1 部署预检与 `@seed` 阶段机 · C2-2/C2-3）
+### Fixed
 
-- **`rupost preflight` 子命令与 `rupost t --preflight` 短路门控**（M1 C2-2，R6）：支持基于 `[preflight.env.*]`、`--site-file` 叠加的变量严格区分大小写校验（含近似大小写诊断提示）、正则格式校验、文件存在性与 SHA-256 校验、TLS 证书有效期检查及 HTTP/TCP 探活；支持 `--format json` 输出结构化 `PreflightReport`，预检失败统一返回 `PreflightFailed`（exit 2，零业务请求外发）。
-- **`# @seed` 三阶段执行机**（M1 C2-3，W11/W12/W20/W23）：`# @seed [env | site | secret | ensure [<probe-url>]]` 四型解析（裸 `@seed` 缺省 env；与 `@teardown` 互斥、POST ensure 必须显式 probe-url——载入期 exit 2）；Stage 1 串行屏障先于主测试（Site 缺变量执行前拦截 exit 2、0 脏请求；secret 捕获产物进脱敏集；ensure 2xx 跳写/404 写入）；seed 产物与 Cookie 会话冻结广播给主测试；任一 seed 失败熔断主测试、teardown 清理权保留；`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`（0 外发 exit 0）；JSON 报告与快照条目新增 `phase` 三态字段（恒序列化、旧文件缺省 main 向后兼容）；契约基线按 `phase != Main` 排除；静态依赖校验（@seed 引用主阶段 @capture 变量即载入拒绝）。
+- **JSON 字符串叶子脱敏补漏（PR `#25`）**：`RedactionPolicy::mask_json_pii_in_place` 在字符串叶子节点统一复用 `mask_free_text_and_secrets`，修复非敏感键下厂商 token（如 `sk_live_*`）及内嵌 URL 凭据泄漏到失败报告片段的问题。
+- **断言解析期拦截 `===`/`!==` 等连续等号运算符（`#28`）**：`find_operator_span` 拒绝比较运算符后紧跟 `=` 的形态，确保 `@assert status === 200` 在载入期直接 exit 2 拒收且 0 请求外发。
+- **`rupost diagnose` 对齐 `SSL_CERT_FILE` 自签 CA 信任路径（`#27`）**：构建诊断用 TLS `RootCertStore` 时自动读取环境变量 `SSL_CERT_FILE` 中的 PEM 证书，并在文件不可读或无有效证书时明确报错。
+- **认知与 UX 摩擦收口（`#34` ③④）**：`--explain` 未配置 AI 时消除带时间戳的 `WARN rupost::ai::explain:` tracing 噪声并改为一次性干净提示；`rupost tui` 在非交互式终端（非 TTY）启动前给出明确可读指引，避免底层 `raw_mode` 报 `ENXIO`。
+
+### Changed
+
+- **模块拆解与架构消债（C2 / `#16` / P1-3 / P1-4）**：将 `src/report/html.rs` 内嵌静态样式表拆至 `src/report/html_style.rs` 并从生产行数棘轮豁免名单移除；将 `src/http/diagnose.rs` 的控制台渲染拆至 `src/http/diagnose_render.rs` 并合并 HTTPS/HTTP TTFB 探测逻辑；清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描与历史编号文案，去除 `src/runner/app.rs` 用户报错中的内部代号 `F-09`。
 
 ## [0.6.1] - 2026-12-07
 
 ### Added
 
+- **`rupost preflight` 子命令与 `rupost t --preflight` 短路门控（M1 C2-2，R6）**：支持基于 `[preflight.env.*]`、`--site-file` 叠加的变量严格区分大小写校验（含近似大小写诊断提示）、正则格式校验、文件存在性与 SHA-256 校验、TLS 证书有效期检查及 HTTP/TCP 探活；支持 `--format json` 输出结构化 `PreflightReport`，预检失败统一返回 `PreflightFailed`（exit 2，零业务请求外发）。
+- **`# @seed` 三阶段执行机（M1 C2-3，W11/W12/W20/W23）**：`# @seed [env | site | secret | ensure [<probe-url>]]` 四型解析（裸 `@seed` 缺省 env；与 `@teardown` 互斥、POST ensure 必须显式 probe-url——载入期 exit 2）；Stage 1 串行屏障先于主测试（Site 缺变量执行前拦截 exit 2、0 脏请求；secret 捕获产物进脱敏集；ensure 2xx 跳写/404 写入）；seed 产物与 Cookie 会话冻结广播给主测试；任一 seed 失败熔断主测试、teardown 清理权保留；`--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run`（0 外发 exit 0）；JSON 报告与快照条目新增 `phase` 三态字段（恒序列化、旧文件缺省 main 向后兼容）；契约基线按 `phase != Main` 排除；静态依赖校验（@seed 引用主阶段 @capture 变量即载入拒绝）。
 - **否定包含断言 `!contains` / `not contains`（Wave 2 C2-CS-1 / NEG-1）**：
   - 新增 `CompareOp::NotContains`，同时支持 `!contains` 与 `not contains`（大小写不敏感、容忍 `not` 与 `contains` 间任意空白、词边界与引号感知），覆盖 `@assert` 与 WebSocket `EXPECT` 条件匹配。
   - **缺失空满足语义（`absent -> pass`）**：当提取路径触发 `AssertError::PathNotFound` 时返回通过（如正常响应省略 `body.err` 字段时 `body.err !contains "fatal"` 直接通过）；在场字符串命中子串失败、未命中通过；显式 `null`/数字类型/非法 JSON 仍严格失败。

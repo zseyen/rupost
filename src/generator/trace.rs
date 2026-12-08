@@ -7,6 +7,7 @@
 use crate::history::model::HistoryEntry;
 use regex::Regex;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// 下游候选的最小熵（字符数）——防 `1`/`true` 等平凡值误报
@@ -21,8 +22,10 @@ pub struct TracedLink {
     pub upstream_idx: usize,
     /// capture 变量名（由产出路径叶子派生）
     pub capture_name: String,
-    /// 上游 capture 源（`body.<path>` / `header.<name>`，现行 parser 语法）
+    /// 上游 capture 源（`body.<path>` / `header.<name>` / `cookie.<name>`）
     pub capture_source: String,
+    /// 若为 true，仅允许替换下游 CSRF 请求头（防止短 CSRF 值误替换普通头/query/body）
+    pub csrf_header_only: bool,
 }
 
 /// Cookie 链：上游 Set-Cookie 下发的 cookie 名集合（下游 Cookie 头删头依据）
@@ -30,6 +33,40 @@ pub struct TracedLink {
 pub struct TracePlan {
     pub links: Vec<TracedLink>,
     pub upstream_cookie_names: Vec<String>,
+    /// 小写 Cookie 名 → 首次在响应 `Set-Cookie` 中出现的条目下标（保证仅剥离下游旧 Cookie）
+    pub upstream_cookie_first_seen: HashMap<String, usize>,
+}
+
+impl TracePlan {
+    /// 针对第 `entry_idx` 条请求的 `Cookie:` 头，剥离已被上游（`up_idx < entry_idx`）
+    /// `Set-Cookie` 接管的旧 Cookie 对。
+    /// - 全部被剥离（无剩余 Cookie）→ 返回 `None`（省略整条 `Cookie:` 头，改走 Cookie Jar）
+    /// - 仍有非上游 Cookie 残留 → 返回 `Some(remaining)`
+    pub fn strip_upstream_cookies(&self, entry_idx: usize, cookie_header: &str) -> Option<String> {
+        let mut remaining = Vec::new();
+        for seg in cookie_header.split(';') {
+            let trimmed = seg.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some((cname, _)) = trimmed.split_once('=') {
+                let key = cname.trim().to_ascii_lowercase();
+                if self
+                    .upstream_cookie_first_seen
+                    .get(&key)
+                    .is_some_and(|&up_idx| up_idx < entry_idx)
+                {
+                    continue;
+                }
+            }
+            remaining.push(trimmed);
+        }
+        if remaining.is_empty() {
+            None
+        } else {
+            Some(remaining.join("; "))
+        }
+    }
 }
 
 fn uuid_re() -> &'static Regex {
@@ -40,7 +77,8 @@ fn uuid_re() -> &'static Regex {
     })
 }
 
-/// 收集单条上游响应的产出值：body JSON 字符串叶子（`body.<path>`）+ 响应头（`header.<name>`）
+/// 收集单条上游响应的产出值：body JSON 字符串叶子（`body.<path>`）、响应头（`header.<name>`）
+/// 以及 `Set-Cookie` 中的 Cookie 键值（`cookie.<name>`，用于 XSRF-TOKEN → X-CSRF-Token 联动）。
 fn upstream_values(entry: &HistoryEntry, entry_idx: usize, out: &mut Vec<(String, String, usize)>) {
     if let Some(body) = &entry.response.body
         && let Ok(json) = serde_json::from_str::<Value>(body)
@@ -48,14 +86,35 @@ fn upstream_values(entry: &HistoryEntry, entry_idx: usize, out: &mut Vec<(String
         collect_body_leaves(&json, "", entry_idx, out);
     }
     for (name, value) in entry.response.headers.iter() {
+        let raw = String::from_utf8_lossy(value.as_bytes()).into_owned();
         // lossy 收集：非 ASCII 证据值保真进溯源（旧 to_str() 过滤使该值不被
         // 模板化、原样硬编码进生成用例）
-        out.push((
-            format!("header.{}", name.as_str()),
-            String::from_utf8_lossy(value.as_bytes()).into_owned(),
-            entry_idx,
-        ));
+        if name.as_str().eq_ignore_ascii_case("set-cookie") {
+            let pair = raw.split(';').next().unwrap_or("");
+            if let Some((cname, cval)) = pair.split_once('=') {
+                let cname = cname.trim();
+                let cval = cval.trim();
+                if !cname.is_empty() && !cval.is_empty() {
+                    out.push((format!("cookie.{cname}"), cval.to_string(), entry_idx));
+                }
+            }
+        }
+        out.push((format!("header.{}", name.as_str()), raw, entry_idx));
     }
+}
+
+pub(crate) fn is_csrf_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "x-csrf-token" | "x-xsrf-token" | "x-csrftoken"
+    )
+}
+
+fn is_csrf_cookie(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "xsrf-token" | "csrf-token" | "csrftoken"
+    )
 }
 
 fn collect_body_leaves(
@@ -161,16 +220,25 @@ pub fn build_trace_plan_with_policy(
 ) -> TracePlan {
     let mut plan = TracePlan::default();
 
-    // Cookie 链：上游 Set-Cookie 下发的 cookie 名
-    for entry in entries {
+    // Cookie 链：上游 Set-Cookie 下发的 cookie 名及首次出现下标
+    let mut csrf_cookies_seen: Vec<(String, usize)> = Vec::new();
+    for (idx, entry) in entries.iter().enumerate() {
         for (name, value) in entry.response.headers.iter() {
             if name.as_str().eq_ignore_ascii_case("set-cookie")
                 && let Some((cookie_name, _)) =
                     String::from_utf8_lossy(value.as_bytes()).split_once('=')
             {
                 let trimmed = cookie_name.trim().to_string();
-                if !trimmed.is_empty() && !plan.upstream_cookie_names.contains(&trimmed) {
-                    plan.upstream_cookie_names.push(trimmed);
+                if !trimmed.is_empty() {
+                    if !plan.upstream_cookie_names.contains(&trimmed) {
+                        plan.upstream_cookie_names.push(trimmed.clone());
+                    }
+                    plan.upstream_cookie_first_seen
+                        .entry(trimmed.to_ascii_lowercase())
+                        .or_insert(idx);
+                    if is_csrf_cookie(&trimmed) {
+                        csrf_cookies_seen.push((trimmed, idx));
+                    }
                 }
             }
         }
@@ -185,7 +253,34 @@ pub fn build_trace_plan_with_policy(
             if name.as_str().eq_ignore_ascii_case("cookie") {
                 continue;
             }
-            candidates.push(String::from_utf8_lossy(value.as_bytes()).into_owned());
+            let val_str = String::from_utf8_lossy(value.as_bytes()).into_owned();
+            // G15/Q16-A：显式 XSRF-TOKEN → X-CSRF-Token 联动（即便令牌较短或已过期，仍就近绑定上游 CSRF Cookie）
+            if is_csrf_header(name.as_str()) {
+                let core = strip_scheme(&val_str).to_string();
+                if !core.is_empty()
+                    && !plan.links.iter().any(|l| l.value == core)
+                    && let Some((cookie_name, up_idx)) =
+                        csrf_cookies_seen.iter().rev().find(|(_, u)| *u < idx)
+                {
+                    let source = format!("cookie.{cookie_name}");
+                    tracing::debug!(
+                        entry_idx = idx,
+                        upstream_idx = *up_idx,
+                        header = name.as_str(),
+                        capture_source = %source,
+                        "linked CSRF header to upstream cookie"
+                    );
+                    plan.links.push(TracedLink {
+                        value: core,
+                        upstream_idx: *up_idx,
+                        capture_name: capture_name_from_source(&source),
+                        capture_source: source,
+                        csrf_header_only: true,
+                    });
+                    continue;
+                }
+            }
+            candidates.push(val_str);
         }
         // URL query 值也进候选（评审 F1：token 在 query 的 API 形态）；
         // 敏感键值跳过——凭据模板化管线负责（管线序：敏感键凭据 > T2）
@@ -222,11 +317,20 @@ pub fn build_trace_plan_with_policy(
                     upstream_idx: *up_idx,
                     capture_name: capture_name_from_source(source),
                     capture_source: source.clone(),
+                    csrf_header_only: false,
                 });
             }
         }
         // 2) 本条转为上游：产出值入池
         upstream_values(entry, idx, &mut upstream);
+    }
+    if !plan.links.is_empty() || !plan.upstream_cookie_names.is_empty() {
+        tracing::debug!(
+            entries = entries.len(),
+            links = plan.links.len(),
+            upstream_cookies = ?plan.upstream_cookie_names,
+            "built trace plan"
+        );
     }
     plan
 }
@@ -531,5 +635,54 @@ mod tests {
         let plan_with_policy = build_trace_plan_with_policy(&entries, Some(&policy));
         assert_eq!(plan_with_policy.links.len(), 1);
         assert_eq!(plan_with_policy.links[0].value, "sess-12345678");
+    }
+
+    /// G15/Q16-A：上游 Set-Cookie 剥离下游旧 Cookie + XSRF-TOKEN → X-CSRF-Token 联动
+    #[test]
+    fn test_xsrf_cookie_links_to_x_csrf_token_and_strips_upstream_cookies() {
+        let mut login = entry("POST", "http://a/login", &[], None, 200, &[], None);
+        login.response.headers.append(
+            "set-cookie",
+            "sid=sess-1111; HttpOnly; Path=/".parse().unwrap(),
+        );
+        login.response.headers.append(
+            "set-cookie",
+            "XSRF-TOKEN=csrf-day1-8888; Path=/".parse().unwrap(),
+        );
+
+        let order = entry(
+            "POST",
+            "http://a/orders",
+            &[
+                ("Cookie", "sid=sess-1111; XSRF-TOKEN=csrf-day1-8888"),
+                ("X-CSRF-Token", "csrf-day1-8888"),
+            ],
+            None,
+            201,
+            &[],
+            None,
+        );
+
+        let plan = build_trace_plan(&[login, order]);
+        assert_eq!(plan.links.len(), 1);
+        assert_eq!(plan.links[0].upstream_idx, 0);
+        assert_eq!(plan.links[0].capture_name, "xsrf_token");
+        assert_eq!(plan.links[0].capture_source, "cookie.XSRF-TOKEN");
+
+        assert_eq!(
+            plan.strip_upstream_cookies(1, "sid=sess-1111; XSRF-TOKEN=csrf-day1-8888"),
+            None,
+            "全部被上游 Set-Cookie 接管时整条 Cookie 头应省略"
+        );
+        assert_eq!(
+            plan.strip_upstream_cookies(1, "sid=stale-old; theme=dark"),
+            Some("theme=dark".to_string()),
+            "仅剥离上游接管的旧 Cookie，保留非上游 Cookie"
+        );
+        assert_eq!(
+            plan.strip_upstream_cookies(0, "sid=preexisting"),
+            Some("sid=preexisting".to_string()),
+            "上游 Set-Cookie 之前的请求不应被下游反向剥离"
+        );
     }
 }

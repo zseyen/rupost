@@ -10,6 +10,7 @@ use crossterm::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{self, IsTerminal};
 use std::path::{Component, Path};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -43,13 +44,24 @@ fn collect_top_level_dirs(raw_files: &[String], root_canon: &Path) -> HashSet<St
         .collect()
 }
 
+fn ensure_interactive_tty(stdin_is_tty: bool, stdout_is_tty: bool) -> Result<()> {
+    if !stdin_is_tty || !stdout_is_tty {
+        return Err(crate::error::RupostError::IoError(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "TUI mode requires an interactive terminal (TTY). Use `rupost test` or `rupost web` in non-interactive environments.",
+        )));
+    }
+    Ok(())
+}
+
 /// 启动并运行 TUI 主事件循环
 pub async fn run(initial_file: Option<String>, options: super::TuiOptions) -> Result<()> {
     run_async(initial_file, options).await
 }
 
 async fn run_async(initial_file: Option<String>, options: super::TuiOptions) -> Result<()> {
-    // 1. 初始化终端
+    // 1. 初始化终端（非 TTY 提前给出可读提示，避免底层 raw_mode 报 ENXIO）
+    ensure_interactive_tty(io::stdin().is_terminal(), io::stdout().is_terminal())?;
     enable_raw_mode().map_err(crate::error::RupostError::IoError)?;
     let mut stdout = std::io::stdout();
     execute!(
@@ -645,5 +657,18 @@ mod context_tests {
         );
         // --var 覆盖 .env（级联最高优先）
         assert_eq!(context.get("token").as_deref(), Some("cli-token-2"));
+    }
+
+    #[test]
+    fn test_ensure_interactive_tty_rejects_non_tty_with_friendly_message() {
+        assert!(ensure_interactive_tty(true, true).is_ok());
+        for (stdin_tty, stdout_tty) in [(false, true), (true, false), (false, false)] {
+            let err = ensure_interactive_tty(stdin_tty, stdout_tty).unwrap_err();
+            let msg = err.to_string();
+            assert!(
+                msg.contains("interactive terminal (TTY)"),
+                "expected friendly TTY message, got: {msg}"
+            );
+        }
     }
 }

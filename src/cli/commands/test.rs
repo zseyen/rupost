@@ -96,9 +96,13 @@ pub struct TestArgs {
     #[arg(long, requires = "contract_baseline")]
     pub contract_strict: bool,
 
-    /// Mask headers/body secrets in the saved snapshot (opt-in; keep off for replay body-diff fidelity)
-    #[arg(long)]
+    /// 强制对 --save-snapshot 快照脱敏（覆盖 rupost.toml [history] mode 配置）
+    #[arg(long, conflicts_with = "no_mask_secrets")]
     pub mask_secrets: bool,
+
+    /// 强制对 --save-snapshot 快照保留明文（覆盖 [history] mode = "redacted"；不影响强制脱敏的 --incident-out）
+    #[arg(long, conflicts_with = "mask_secrets")]
+    pub no_mask_secrets: bool,
 
     /// S-3 按值掩码：快照中精确命中的值替换为 [REDACTED]（可多次；独立于 --mask-secrets 生效）
     #[arg(long, value_name = "VALUE")]

@@ -460,7 +460,7 @@ impl RedactionPolicy {
             let out = self.mask_json_pii(&val);
             serde_json::to_string(&out).unwrap_or_else(|_| trimmed.to_string())
         } else {
-            mask_pii(&mask_inline_secrets(&self.redact_free_text(trimmed)))
+            self.mask_free_text_and_secrets(trimmed)
         }
     }
 
@@ -484,7 +484,7 @@ impl RedactionPolicy {
                 }
             }
             serde_json::Value::String(s) => {
-                *s = mask_pii(s);
+                *s = self.mask_free_text_and_secrets(s);
             }
             _ => {}
         }

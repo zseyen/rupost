@@ -794,4 +794,24 @@ mod body_masking_tests {
         let once = masked(r#"config dump secret="zzzTopSecretValue""#);
         assert_eq!(masked(&once), once, "幂等");
     }
+
+    /// 失败报告的 JSON 响应片段走 `redact_and_truncate_body`。
+    /// 非敏感键下的厂商 token（`sk_live_*`）必须按值形态掩码，与纯文本路径一致。
+    #[test]
+    fn json_body_redacts_vendor_token_under_plain_key() {
+        let body = r#"{"sk":"sk_live_abcdefghijklmnop","note":"ok"}"#;
+        let out = redact_and_truncate_body(body, 4096);
+        assert!(
+            !out.contains("sk_live_abcdefghijklmnop"),
+            "vendor token leaked into JSON body mask: {out}"
+        );
+        assert!(
+            out.contains("sk_live_[REDACTED]"),
+            "prefix should remain for forensics: {out}"
+        );
+        assert!(
+            out.contains("\"note\":\"ok\"") || out.contains("\"note\": \"ok\""),
+            "{out}"
+        );
+    }
 }

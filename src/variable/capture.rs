@@ -17,6 +17,10 @@ pub enum CaptureSource {
     /// 示例: header.X-Token, header.Content-Type
     Header(String),
 
+    /// 从响应 Set-Cookie 头提取指定 Cookie 值
+    /// 示例: cookie.XSRF-TOKEN, cookie.session_id
+    Cookie(String),
+
     /// 使用正则表达式提取
     Regex(String),
 }
@@ -47,6 +51,14 @@ impl VariableCapture {
             source: CaptureSource::Header(header_name.into()),
         }
     }
+
+    /// 从响应 Set-Cookie 提取指定 Cookie 变量
+    pub fn from_cookie(name: impl Into<String>, cookie_name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            source: CaptureSource::Cookie(cookie_name.into()),
+        }
+    }
 }
 
 impl From<&crate::parser::ParsedVariableCapture> for VariableCapture {
@@ -68,11 +80,14 @@ impl VariableCapture {
     /// - `body.token` → CaptureSource::Body("token")
     /// - `body.user.id` → CaptureSource::Body("user.id")
     /// - `header.X-Token` → CaptureSource::Header("X-Token")
+    /// - `cookie.XSRF-TOKEN` → CaptureSource::Cookie("XSRF-TOKEN")
     pub fn parse(var_name: &str, source_str: &str) -> Self {
         let source = if let Some(path) = source_str.strip_prefix("body.") {
             CaptureSource::Body(path.to_string())
         } else if let Some(header_name) = source_str.strip_prefix("header.") {
             CaptureSource::Header(header_name.to_string())
+        } else if let Some(cookie_name) = source_str.strip_prefix("cookie.") {
+            CaptureSource::Cookie(cookie_name.to_string())
         } else if let Some(regex_pattern) = source_str.strip_prefix("regex ") {
             let mut pattern = regex_pattern.trim();
             if pattern.starts_with('"') && pattern.ends_with('"') && pattern.len() >= 2 {
@@ -247,6 +262,16 @@ pub fn capture_from_response(
                     raw_val
                 }
             }
+            CaptureSource::Cookie(cookie_name) => {
+                let Some(val) = extract_set_cookie_value(response_headers, cookie_name) else {
+                    outcome.failures.push(format!(
+                        "@capture {}: cookie '{}' not found in Set-Cookie headers",
+                        capture.name, cookie_name
+                    ));
+                    continue;
+                };
+                val
+            }
             CaptureSource::Regex(pattern) => {
                 let Ok(re) = regex::Regex::new(pattern) else {
                     outcome.failures.push(format!(
@@ -283,6 +308,21 @@ pub fn capture_from_response(
     }
 
     outcome
+}
+
+/// 从所有 `Set-Cookie` 响应头中提取指定 Cookie 名的值（忽略属性段，同名后者覆盖）。
+fn extract_set_cookie_value(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    let mut found = None;
+    for value in headers.get_all(reqwest::header::SET_COOKIE) {
+        let raw = String::from_utf8_lossy(value.as_bytes());
+        let pair = raw.split(';').next().unwrap_or("");
+        if let Some((name, val)) = pair.split_once('=')
+            && name.trim().eq_ignore_ascii_case(cookie_name)
+        {
+            found = Some(val.trim().to_string());
+        }
+    }
+    found
 }
 
 /// 简单的 JSON Path 提取 (支持 . 和 [] 符号)
@@ -417,6 +457,34 @@ mod tests {
 
         let vars = capture_from_response(body, &headers, &captures).captured;
         assert_eq!(vars.get("auth_token").unwrap(), "header-token-123");
+    }
+
+    #[test]
+    fn test_capture_from_set_cookie_xsrf_token() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("sid=sess-001; HttpOnly; Path=/"),
+        );
+        headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("XSRF-TOKEN=csrf-day2-9988; Path=/; SameSite=Lax"),
+        );
+
+        let cap = VariableCapture::parse("xsrf_token", "cookie.XSRF-TOKEN");
+        assert_eq!(cap.source, CaptureSource::Cookie("XSRF-TOKEN".to_string()));
+
+        let outcome = capture_from_response("{}", &headers, &[cap]);
+        assert!(outcome.failures.is_empty());
+        assert_eq!(
+            outcome.captured.get("xsrf_token").map(String::as_str),
+            Some("csrf-day2-9988")
+        );
+
+        let missing = VariableCapture::from_cookie("nope", "MISSING-COOKIE");
+        let miss_out = capture_from_response("{}", &headers, &[missing]);
+        assert!(miss_out.captured.is_empty());
+        assert_eq!(miss_out.failures.len(), 1);
     }
 
     #[test]

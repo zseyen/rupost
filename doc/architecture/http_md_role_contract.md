@@ -4,9 +4,7 @@
 - **日期**：2026-11-04
 - **适用范围**：`src/parser`、`src/runner`、`src/mock`、`src/exporter`、AI 上下文注入、CI/CD 分发
 - **事实源分工**：本文件定义"应该是什么"（规范）；进度唯一事实源为 [`progress_summary.md`](../plans/progress_summary.md)（早期对齐交接件 `2026-11-04-http-md-role-alignment-handoff.md` 已于 2026-11-19 归档至 git 历史）。
-- **关联文档**：
-  [`file_lifecycle_and_embedded_spec_blueprint.md`](file_lifecycle_and_embedded_spec_blueprint.md)、
-  [`user_story_and_compliance_walkthrough.md`](user_story_and_compliance_walkthrough.md)（历史规范 `file-format-spec.md`、`2026-06-06-markdown-lifecycle-specification.md` 原文见 git 历史）
+- **关联文档**：`file_lifecycle_and_embedded_spec_blueprint.md`、`user_story_and_compliance_walkthrough.md` 以及历史规范 `file-format-spec.md`、`2026-06-06-markdown-lifecycle-specification.md` 均已删除，原文见 git 历史。现行裁决见 [`doc/adr/README.md`](../adr/README.md) ADR-003。
 
 ---
 

@@ -112,7 +112,15 @@ impl ConfigLoader {
     /// `find_and_load` 携根因告警；`find_and_load_plugin_config` 回退 default）——
     /// 修改解析行为时三处联动。
     pub fn find_and_load_redaction_policy() -> RedactionPolicy {
-        Self::find_and_load_redaction_policy_with_sink(&StderrWarningSink)
+        Self::find_and_load_redaction_policy_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的脱敏策略发现（与 `--save-snapshot` / `[logs]` 同源）。
+    pub fn find_and_load_redaction_policy_with_base(base: Option<&Path>) -> RedactionPolicy {
+        let Some(path) = Self::find_config_path_with_base(base) else {
+            return RedactionPolicy::builtin();
+        };
+        Self::load_redaction_policy_from_path_with_sink(&path, &StderrWarningSink)
     }
 
     /// M0 C1-1：日志取证配置文档发现（F-20 优先级同源——用户级信任高于仓库级）：
@@ -181,7 +189,12 @@ impl ConfigLoader {
     /// Q13（M0-Pre C1-0b）：查找并解析 `[history] mode`——配置缺失/段缺失 →
     /// `Ok(false)`（出厂默认 session_plaintext）；未知取值 → `Err`（防静默假绿）。
     pub fn find_history_mode() -> crate::Result<bool> {
-        let Some(path) = Self::find_config_path() else {
+        Self::find_history_mode_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的 `[history] mode` 查找（Issue #30：与 `--save-snapshot` 共用同一配置源）。
+    pub fn find_history_mode_with_base(base: Option<&Path>) -> crate::Result<bool> {
+        let Some(path) = Self::find_config_path_with_base(base) else {
             return Ok(false);
         };
         let raw = match std::fs::read_to_string(&path) {
@@ -1162,9 +1175,20 @@ pub fn parse_history_mode(mode: Option<&str>) -> crate::Result<bool> {
     }
 }
 
+/// Issue #30：`--save-snapshot` 脱敏裁决（优先级：CLI 显式旗标 > `[history] mode` 配置）。
+pub fn resolve_snapshot_masking(cli_mask: bool, cli_no_mask: bool, config_redacted: bool) -> bool {
+    if cli_mask {
+        true
+    } else if cli_no_mask {
+        false
+    } else {
+        config_redacted
+    }
+}
+
 #[cfg(test)]
 mod history_mode_tests {
-    use super::parse_history_mode;
+    use super::{ConfigLoader, parse_history_mode, resolve_snapshot_masking};
 
     /// Q13（M0-Pre C1-0b）决策表：默认明文；显式 redacted 开；未知值显式报错
     /// （反假守护：未知值若静默回退 → 第三臂变红）。
@@ -1182,5 +1206,29 @@ mod history_mode_tests {
             err.to_string().contains("session_plaintext|redacted"),
             "{err}"
         );
+    }
+
+    /// Issue #30：`--save-snapshot` 与 `[history] mode` 统一裁决表
+    #[test]
+    fn test_resolve_snapshot_masking_and_base_discovery() {
+        assert!(resolve_snapshot_masking(true, false, false));
+        assert!(!resolve_snapshot_masking(false, true, true));
+        assert!(resolve_snapshot_masking(false, false, true));
+        assert!(!resolve_snapshot_masking(false, false, false));
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("rupost.toml"),
+            "[history]\nmode = \"redacted\"\n",
+        )
+        .unwrap();
+        assert!(ConfigLoader::find_history_mode_with_base(Some(dir.path())).unwrap());
+
+        std::fs::write(
+            dir.path().join("rupost.toml"),
+            "[history]\nmode = \"session_plaintext\"\n",
+        )
+        .unwrap();
+        assert!(!ConfigLoader::find_history_mode_with_base(Some(dir.path())).unwrap());
     }
 }

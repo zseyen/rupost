@@ -366,6 +366,58 @@ mod tests {
     }
 
     #[test]
+    fn test_jsonpath_matcher_array_contains_and_not_contains() {
+        let payload = json!({
+            "tags": ["vip", "beta"],
+            "ids": [10, 20]
+        })
+        .to_string()
+        .into_bytes();
+        let frame = WsFrame::new(FrameDirection::Inbound, WsFrameType::Text, payload, 0);
+
+        assert!(
+            JsonPathMatcher::new(
+                vec!["tags".to_string()],
+                Some("\"vip\"".to_string()),
+                Some("contains".to_string()),
+            )
+            .matches(&frame, None)
+        );
+        assert!(
+            !JsonPathMatcher::new(
+                vec!["tags".to_string()],
+                Some("\"vi\"".to_string()),
+                Some("contains".to_string()),
+            )
+            .matches(&frame, None)
+        );
+        assert!(
+            JsonPathMatcher::new(
+                vec!["tags".to_string()],
+                Some("\"vi\"".to_string()),
+                Some("!contains".to_string()),
+            )
+            .matches(&frame, None)
+        );
+        assert!(
+            JsonPathMatcher::new(
+                vec!["ids".to_string()],
+                Some("20".to_string()),
+                Some("contains".to_string()),
+            )
+            .matches(&frame, None)
+        );
+        assert!(
+            !JsonPathMatcher::new(
+                vec!["ids".to_string()],
+                Some("\"20\"".to_string()),
+                Some("contains".to_string()),
+            )
+            .matches(&frame, None)
+        );
+    }
+
+    #[test]
     fn test_ws_condition_matcher() {
         let payload = json!({
             "event": "ticker",

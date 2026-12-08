@@ -49,7 +49,7 @@ pub fn backfill_missing(
 /// 对（操作员手工注入的密钥面不得经 var-state 文件带去其他主机/会话），显式
 /// `--var-state-include-cli` 放行。按值而非按键：若运行期 `@capture`/插件覆盖了
 /// 同名键，覆盖后的**新值**照常落盘（安全排除的是操作员注入值，不是该键的全部数据）；
-/// `default_scheme` 系统键恒排除。
+/// `__` 前缀内部键恒排除。
 pub fn filter_persisted_vars(
     vars: &HashMap<String, String>,
     cli_vars: &[(String, String)],
@@ -57,7 +57,7 @@ pub fn filter_persisted_vars(
 ) -> HashMap<String, String> {
     vars.iter()
         .filter(|(k, v)| {
-            k.as_str() != crate::variable::types::DEFAULT_SCHEME_KEY
+            !k.starts_with("__")
                 && (include_cli || !cli_vars.iter().any(|(ck, cv)| ck == k.as_str() && cv == *v))
         })
         .map(|(k, v)| (k.clone(), v.clone()))
@@ -126,17 +126,14 @@ mod tests {
         vars.insert("cap_token".to_string(), "runtime-refreshed-tok".to_string());
         // 纯运行期捕获 → 保留
         vars.insert("cap_bearer".to_string(), "captured-tok".to_string());
-        vars.insert(
-            crate::variable::types::DEFAULT_SCHEME_KEY.to_string(),
-            "https".to_string(),
-        );
+        vars.insert("__internal".to_string(), "skip-me".to_string());
 
         let cli_vars = vec![
             ("cli_password".to_string(), "Sup3rCliVar999".to_string()),
             ("cap_token".to_string(), "cli-stale-value".to_string()),
         ];
 
-        // 默认：CLI 注入值排除；运行期覆盖值保留；capture 保留；系统键排除
+        // 默认：CLI 注入值排除；运行期覆盖值保留；capture 保留；`__` 内部键排除
         let out = filter_persisted_vars(&vars, &cli_vars, false);
         assert!(
             !out.values().any(|v| v == "Sup3rCliVar999"),
@@ -151,7 +148,7 @@ mod tests {
             out.get("cap_bearer").map(String::as_str),
             Some("captured-tok")
         );
-        assert!(!out.contains_key(crate::variable::types::DEFAULT_SCHEME_KEY));
+        assert!(!out.contains_key("__internal"));
 
         // 显式放行：CLI 注入值随行
         let out = filter_persisted_vars(&vars, &cli_vars, true);

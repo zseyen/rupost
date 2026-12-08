@@ -1,6 +1,6 @@
 # 07 - M0 Flash 执行手册（含 v0.5.1 补丁 + 基础功能 + 日志取证）
 
-- **状态**：`Executed`（流水线 F0→Phase0→M0-Pre→F1→M0 **全部完成**，2026-12-04 终态 `main` @ `742d4eca`；workspace 回归 86 套件 1492/0；`--phase m0` 黑盒走查按用户裁决归 rupost-test-plan workspace 测试代理执行——下一步规划见 §17；契约以 01/02/03/05 为准，外部审计账本见 [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md)）
+- **状态**：`Archived / Executed`（2026-12-08 第四批文档治理：流水线 F0→Phase0→M0-Pre→F1→M0 **全部完成**，结论已萃取至 [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md)；**因 `src/logs/{mod,collect}.rs` 源码注释引用本路径，文件保留作只读锚点**）
 - **日期**：2026-12-03 制定 / 2026-12-04 收口
 - **适用读者**：flash / 小上下文模型、人类接手者、并行子 Agent
 - **基线**：RuPost `main` @ `747f467b`（= v0.5.1）→ 终态 `main` @ `742d4eca`；计划包 bookmark `docs/lifecycle-repro-logs-preflight`
@@ -37,7 +37,7 @@
 | 顺序 | 文件 | 读什么 |
 | :---: | :--- | :--- |
 | 1 | **本文件全文** | 统一流水线与禁令 |
-| 2 | [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md) §2–§3 | KI/N/F 账本与砍掉清单 |
+| 2 | [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md) | KI/N/F 账本已萃取；原审计计划已删除，原文见 git 历史 |
 | 3 | [`01` R1–R5c, R13 + §六非目标 + §八术语](./01-prd-and-user-stories.md) | lifecycle 需求边界 |
 | 4 | [`02` ADR-3 + §2 + §5](./02-architecture-and-tech-choices.md) | 日志接口冻结 |
 | 5 | [`03` L1 + 日志专项 #1–#9](./03-test-plan-and-walkthrough.md) | 测试名即验收 |
@@ -369,7 +369,7 @@ tests/verify_features.sh
 ```text
 你在 rupost 实现 07 手册流水线。只做提交 <C-F0-x | C0-x | C1-0x | C-F1-x | C1-x>，禁止越界。
 文档：doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md
-审计账本：doc/plans/2026-12-03-external-audit-synthesis-and-fix-plan.md
+审计账本：doc/architecture/executed_plans_digest.md §11（原 external-audit-synthesis 已删除，原文见 git 历史）
 TDD + jj 原子提交。禁止默认 X-Request-Id 注入、ai→logs、第四退出码、厚 Agent 平台。
 完成后贴：jj diff -r @- --stat、验证摘要、未决问题。
 ```

@@ -91,6 +91,11 @@ pub fn find_operator_span(input: &str) -> Option<(usize, usize, &'static str)> {
             if (op == "contains" || op == "matches") && !has_word_boundary(rest, prev, op.len()) {
                 continue;
             }
+            if matches!(op, "==" | "!=" | ">=" | "<=" | ">" | "<")
+                && rest[op.len()..].starts_with('=')
+            {
+                return None;
+            }
             return Some((i, i + op.len(), op));
         }
         prev = Some(c);
@@ -778,5 +783,29 @@ mod tests {
             }
             _ => panic!(),
         }
+    }
+
+    #[test]
+    fn test_reject_triple_equals_and_chained_eq_operators() {
+        for bad in [
+            "status === 200",
+            "status !== 404",
+            "body.a >== 1",
+            "body.a <== 1",
+            "body.msg === \"ok\"",
+        ] {
+            assert!(
+                find_operator_span(bad).is_none(),
+                "find_operator_span should reject chained '=' operator in: {bad}"
+            );
+            assert!(
+                parse_assertion(bad).is_err(),
+                "parse_assertion should reject invalid operator in: {bad}"
+            );
+        }
+
+        // 引号内的 === 不应误伤
+        assert!(parse_assertion(r#"body.msg == "a===b""#).is_ok());
+        assert!(parse_assertion(r#"body.msg contains "===""#).is_ok());
     }
 }

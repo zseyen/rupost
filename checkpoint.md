@@ -9,11 +9,10 @@
 
 * **项目定位**: 基于文档（`.http` 与 `.md`）驱动的极简高性能 API 测试、回归与排障引擎。
 * **分支与代码基线**:
-  * **主干分支**: `main`（合入 PR #22、`1053c84a` 发行文档批次及 `feat/wave1-2-v0.6.1-prep` 演进链）；当前版本 **`0.6.1`**（外部走查回流批 N4-partial/N6/N8/N11、全库审计规则加固批 R1/R2/A1–A3/S1、单包发布合并 `src/ai/core` 与 84→24 测试套件合并、**Wave 1 G26** 多值 Header 合并提取、**Wave 2 `C2-CS-1…4`** `!contains` / 空满足可观测 / 多通道分发 / 冷启动 `smoke` 模板与门禁指南）；统一演进计划见 [2026-12-05-unified-roadmap-coldstart-m1-m2.md](doc/plans/2026-12-05-unified-roadmap-coldstart-m1-m2.md)。
-  * **并行工作区**: `rupost-m1`（`m1-preflight-seed`，已 rebase 至 PR #22 后的 main）M1 代码面全部完成：C2-1 红灯 / C2-2 `preflight`（含 M1-0 `config_base` 贯穿——`t --preflight` 与套件同语义读套件相邻配置）/ **C2-3 `@seed` 三阶段执行机**（四型解析 + Seed Barrier 串行屏障 + `--seed-only`/`--skip-seed`/`--seed-filter`/`--dry-run` + JSON `phase` 三态 + F-09 静态依赖），`preflight_and_seed_test` 12/12 全绿 + 双变异探针；待 `--phase m1` 云电脑走查后合入 main。
-  * **质量基线**: `cargo nextest run` **1543 测试 0 失败**（26 二进制靶标，2026-12-07 Wave 1+2 收口实测，耗时 34.93s；含单包与 5 域套件合并、G26 多值 Header、NEG-1 `!contains`、空满足可观测、smoke 模板、650 行生产行数棘轮 `production_file_lines_ratchet` 等）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + 依赖边登记簿（含 `variable->http`、`runner->logs`、`preflight->variable`）+ `Other` 变体棘轮（59）；Windows CI 全绿。
-  * **最新交付（2026-12-02 v0.5.1 外部实测问题批修与第三批文档治理）**: 外部用户 18 项问题清单（KI-1~KI-18）全量修复——安装链 `fetch()` 补拼 Release 基地址（P0）、`@name` 解析归一四形态、`rupost.toml` `default_env` 全线生效、内联 `--debug` 瀑布/失败响应体可见性、退出码契约补全（空扫描 exit 2 / 枚举校验 / 未命中非 0）、`generate`/`history export` 覆盖保护（`--force`）、UA 版本化、Broken pipe 静默退出；决策结论沉淀入 [executed_plans_digest §10](doc/architecture/executed_plans_digest.md)，实战教训固化至 [development_standards §14](doc/dev/development_standards.md)，明细见 [progress_summary](doc/plans/progress_summary.md) 与 CHANGELOG `[0.5.1]`。（2026-11-30 发布批遗留清单见 [release-followup](doc/plans/2026-11-30-release-followup.md)）
-  * **下一步工作入口**: ①**[release-followup 清单](doc/plans/2026-11-30-release-followup.md)**——五项待写权限收尾（补 v0.5.0 sidecar → 在线正向冒烟 → nightly 首跑），完成后安装路径闭环；②架构登记簿 [architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md) 三态台账（**巡检已季度化**，C2 两项安全裁决必答 + 棘轮白名单重审）；③[future_backlog.md](doc/plans/future_backlog.md)（G 节档位以 wedge 方案 §3 为准，I 节承载第三批回收项，**2026-12-07 外部走查移交 Bug 见 K 节、优化/流程项见 L 节**）；④**反悔条款时钟已启动**（发布日 2026-11-30，~2027-02-28 复核 wedge 叙事）——期间核心进入"等信号"状态，治理工件冻结。
+  * **主干与开发链基线**: `main`（`1b6f1e92`，tag **`v0.6.1`**，单包 `0.6.1`）；其上已合流 **7 笔提交**（至 `wtkokrlo` `0cc4416d`）：① 文档治理与纯设计决定总库 [`doc/adr/README.md`](doc/adr/README.md)（ADR-001~014、29 份历史文档清理、`CONTRIBUTING.md` 落地、`progress_summary.md` 瘦身）；② `v0.6.2` 首批缺陷修复——[PR #25](https://github.com/zseyen/rupost/pull/25) JSON 叶子脱敏（`4902abe5`）、[#28](https://github.com/zseyen/rupost/issues/28) `===`/`!==` 载入期拒收（`89a294d3`）、[#27](https://github.com/zseyen/rupost/issues/27) `diagnose` `SSL_CERT_FILE` 支持 + `#16` 收敛（`4b30d0c9`）、[#34](https://github.com/zseyen/rupost/issues/34) `--explain` 降噪与 TUI 非 TTY 友好提示（`afa76a59`）；当前工作区 `@`（`lrlrvwom`）正收尾 `diagnose_render.rs` / `html_style.rs` 拆分及 `P1-3`/`P1-4`。
+  * **历史/特性分支**: `feat/landing-page`、`m1-preflight-seed` 等现有书签当前保持冻结暂不处理，快照登记于 [`2026-12-08-unexecuted-work-master-inventory.md`](doc/plans/2026-12-08-unexecuted-work-master-inventory.md) §六。
+  * **质量基线**: `cargo nextest run` **1543+ 测试 0 失败**（含单包与 5 域套件合并、G26 多值 Header、NEG-1 `!contains`、650 行生产行数棘轮等）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + 依赖边登记簿 + `Other` 变体棘轮（59）；Windows CI 全绿。
+  * **下一步工作入口**: 统一收敛至 [**未执行工作全景盘点与分类管理文档**](doc/plans/2026-12-08-unexecuted-work-master-inventory.md) 与 [**#26/#29/#30/#32 开发实施规格**](doc/plans/2026-12-08-issue-26-29-30-32-dev-spec.md)——① 落地已拍板的 `#29`（数组 `contains`）、`#30`（快照可配置脱敏）与 `#26`（`replay` 基线文案）；② 确认 M0 3 项 CLI 尾项后进入 **Wave 4 / M2**（Q15-A/Q16-A 已冻结，`repro.http` v2 + Cookie/CSRF 联动 → `v0.7.0`）；③ 推进 `plugin_pipeline_test` SIG9 竞态修复与 `v0.6.1` 多平台实测；④ 季度治理与反悔条款复核（~2027-02-28）。
 * **质量保障金字塔**:
   * **全量回归**: `cargo nextest run --profile default` **1543 测试 0 失败**（2026-12-07 门禁；26 二进制靶标，含审计批修 + Wave 1 G26 + Wave 2 NEG-1/smoke 等全量守护用例；`plugin_pipeline/dod` 并发负载抖动已登记 backlog，重跑全绿）。
   * **集成冒烟测试**: `tests/verify_features.sh` 15 步核心特性全通过（含插件体系 Stdio IPC 冒烟）。
@@ -59,7 +58,7 @@
 ---
 
 ## 3. 全场景架构与微内核插件体系规划 (Cross-Scenario & Plugin Ecosystem)
-* **最新决策白皮书**: [`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/05-comprehensive-architecture-and-requirements-summary.md`](doc/plans/2026-11-10-cross-scenario-engine-and-plugins/05-comprehensive-architecture-and-requirements-summary.md)
+* **权威架构决策与契约锚点**: [`doc/adr/README.md`](doc/adr/README.md)（ADR-004 / ADR-005）与 [`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`](doc/plans/2026-11-10-cross-scenario-engine-and-plugins/03-plugin-spi-and-degradation.md)（`02`/`03` 契约）
 * **核心架构裁决**:
   1. **三异构场景适配**: 开发环境（插件最全）、发布环境（单二进制确定性门禁）、调试环境（单二进制即拷即走，离线数据黑匣子保真）。
   2. **插件技术选型**: 确定采用 **方案 D (Unix Stdio IPC 管道协议)**。零外部 Crate 依赖，二进制不膨胀，语言绝对自由（Python/Node/Go/Shell/Rust）。

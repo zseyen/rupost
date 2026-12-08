@@ -5,7 +5,8 @@
 > **2026-11-19 文档治理（第一批）**：已完成执行的 PRD/实施计划/评估报告与历史归档（原 `archive/` 85 篇 + 根目录 12 篇 + dev/architecture 化石层 18 篇）已删除；其架构决策、需求要点、规范与未落地设想的**结论存档**见 [`doc/architecture/executed_plans_digest.md`](../architecture/executed_plans_digest.md)，原文一律以 git 历史为准（`git log --diff-filter=D --name-only` 可列出全部删除清单）。
 > **2026-11-23 文档治理（第二批）**：§11 安全审计执行清单与手册（2 篇）、`active/` 全部 10 篇（Web 工作台/里程碑/插件架构/解耦提案/导入器统一等，逐份复审判定已交付或被取代）归档完毕——审计批次结论入存档 §8、active 批次结论入 §9，未落地设想回收至 [future_backlog](future_backlog.md)「2026-11-23 文档治理回收登记」节；`active/` 目录已移除。
 > **2026-12-02 文档治理（第三批）**：已完成/被取代的契约门禁闭环 PRD×2、User Story 全场景走查记录、v0.5.0 外部实测问题批修方案（KI-1~KI-18）共 4 篇归档完毕——架构裁决与边界沉淀入存档 §10、实战防复发纪律固化至 [`doc/dev/development_standards.md`](../dev/development_standards.md) §14、延后项与观察项回收至 [future_backlog](future_backlog.md) 第三批（I 节）；同步清除 9 份停用/断链 stub 文档（`doc/dev/progress_summary.md` 及 8 个空目录重定向 README）。
-> §2 追溯矩阵中的历史文件名即 git 历史中的路径。
+> **2026-12-08 文档治理（第四/五批 · ADR 收口）**：基于 `v0.6.1`（`main` @ `1b6f1e92`）完成全仓未执行工作盘点，立项总纲 [`2026-12-08-unexecuted-work-master-inventory.md`](2026-12-08-unexecuted-work-master-inventory.md)；建立统一架构决策总库 [`doc/adr/README.md`](../adr/README.md)（ADR-001 ~ ADR-014），将竞品分析（原 `doc/competition/` 9 篇）、已过时早期草案（`rupost_product_strategy.md` 等）及已完成执行计划的核心裁决全部沉淀至 ADR 与 `executed_plans_digest.md`，仅保留活跃规划与代码/测试/CI 硬引用锚点。
+> §2 追溯矩阵中的历史文件名即 git/jj 历史中的路径。
 
 ---
 
@@ -13,14 +14,13 @@
 
 在日常开发与迭代中，所有开发者与智能体仅需聚焦以下事实来源文件：
 
+*   🗂️ **[2026-12-08-unexecuted-work-master-inventory.md](2026-12-08-unexecuted-work-master-inventory.md)**：**当前未执行工作全景盘点与分类管理总纲**（`Active`，`v0.6.1` 基线）——覆盖 CAT-1 文档清理、CAT-2 主线开发（M0 尾项 / Wave 4 M2 / Wave 5 P1 / R0 / Web）、CAT-3 缺陷验证、CAT-4 架构消债与季度治理、CAT-5 远期池/不做、CAT-6 冻结分支快照。
+*   🗺️ **[2026-12-05-unified-roadmap-coldstart-m1-m2.md](2026-12-05-unified-roadmap-coldstart-m1-m2.md)**：**统一演进路线图**（Wave 0/1/1.5/2/3 已 `Done`，当前游标：**Wave 4 / M2 → `v0.7.0`**）。
 *   🧭 **[2026-11-25-wedge-first-refocus.md](2026-11-25-wedge-first-refocus.md)**：**现行战略与开发重心唯一事实源**（wedge 定义 / 开发面四档 / backlog 档位权威 / P0-P3 执行路线 / 反悔条款）。
 *   🎯 **[progress_summary.md](progress_summary.md)**：**项目唯一的当前开发进度事实来源**。记录已完成阶段、在仓代码映射与测试用例验证。
 *   📋 **[future_backlog.md](future_backlog.md)**：**统一未来待办需求池**。记录已收录但暂未排期的技术债务与前瞻特性（P1 / P2 / P3 / Won't Do）。
-*   🧭 **[rupost_product_strategy.md](rupost_product_strategy.md)**：**产品战略与行业差异化定位**。确立“面向实时 AI 时代的终端回归引擎”核心护城河。
-*   📄 **[2026-11-30-release-followup.md](2026-11-30-release-followup.md)**：**v0.5.0 发布收尾清单**（现行待办入口）——五项待写权限收尾 + 中期信号驱动登记。
-*   📐 **[2026-12-03-lifecycle-repro-logs-preflight/](2026-12-03-lifecycle-repro-logs-preflight/README.md)**：**全生命周期闭环需求与执行文档包**（`Accepted`；编码入口 [`07` 统一流水线手册](2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md)：`F0→Phase0→M0-Pre→F1→M0`）——产品 PRD + A–H 契约、全日志源、L1–L4、Q1–Q14；**下一步 F0/C-F0-1**。
-*   🧾 **[2026-12-03-external-audit-synthesis-and-fix-plan.md](2026-12-03-external-audit-synthesis-and-fix-plan.md)**：**外部实测六文档账本**（KI/N/F/R0）；Wave 顺序已并入 07，本文件不另开执行步骤。
-*   🛠 **[2026-12-05-external-test-audit-bugfix-plan.md](2026-12-05-external-test-audit-bugfix-plan.md)**：**v0.6.0 外部实测审计修复计划**（`Proposed`）——N15 管道死锁 / N4+N14+N16 脱敏完整性 / 04+N13 logs 证据保真 / N2 校验先行 / harness 防腐（AF-2…AF-6；AF-1 为走查包定位裁决：不进 CI）；作为 Wave 1.5 插入统一路线图，随 v0.6.1 发布。
+*   🏛️ **[doc/adr/README.md](../adr/README.md)**：**架构决策记录总库（ADR-001 ~ ADR-014）**。沉淀全部长期有效的架构选型、安全边界与竞争定位（竞品清单与简略功能说明浓缩于 [doc/competition/README.md](../competition/README.md)）。
+*   📐 **[2026-12-03-lifecycle-repro-logs-preflight/](2026-12-03-lifecycle-repro-logs-preflight/README.md)**：**全生命周期闭环需求与执行文档包**（`In Progress`：Phase 0 / F0 / M0-Pre / F1 / M0 / M1〔含 PR #24 修复〕全部已合入 `main`；**当前进入 Stage 4 / M2**）。
 
 ---
 
@@ -107,12 +107,12 @@
 
 ```text
 doc/plans/
-├── README.md                      # [本文档] 演进总纲与交叉引用索引枢纽
-├── 2026-11-25-wedge-first-refocus.md  # [长青战略] 现行战略与开发重心唯一事实源
-├── 2026-11-30-release-followup.md # [活跃待办] v0.5.0 发布收尾清单
-├── progress_summary.md            # [长青 SSOT] 项目唯一的进度事实来源
-├── future_backlog.md              # [长青待办] 统一需求与技术债务池（含 2026-11-19/23、2026-12-02 回收登记节）
-├── rupost_product_strategy.md     # [长青战略] 产品战略与竞争定位
-├── 2026-11-10-cross-scenario-engine-and-plugins/  # [规范] 插件/快照契约系列（代码引用锚点，见 ci.yml 守护）
-└── 2026-12-03-lifecycle-repro-logs-preflight/     # [Accepted] 调试复现/部署初始化/发布取证（含 07 M0 Flash 手册）
+├── README.md                                       # [本文档] 演进总纲与交叉引用索引枢纽
+├── 2026-12-08-unexecuted-work-master-inventory.md  # [Active 总纲] 未执行工作全景盘点与分类管理（v0.6.1 基线）
+├── 2026-12-05-unified-roadmap-coldstart-m1-m2.md   # [Active 路线] 统一演进计划（当前游标：Wave 4 / M2）
+├── 2026-11-25-wedge-first-refocus.md               # [长青战略] 现行战略与开发重心唯一事实源
+├── progress_summary.md                             # [长青 SSOT] 项目唯一的进度事实来源
+├── future_backlog.md                               # [长青待办] 统一需求与技术债务池
+├── 2026-11-10-cross-scenario-engine-and-plugins/   # [契约锚点] 仅保留 02/03（见 ci.yml 守护）
+└── 2026-12-03-lifecycle-repro-logs-preflight/      # [In Progress] 全生命周期闭环包（当前：Stage 4 / M2）
 ```

@@ -1,5 +1,6 @@
 use crate::ai::core::{AiClient, FailedAssertionInfo, FailureAttributor, FailureContext};
 use crate::ai::rules::{failure_signature, infer_possible_causes};
+use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::runner::TestResult;
 use crate::runner::on_failure::extract_trace_id;
 use crate::security::redact::{
@@ -128,7 +129,7 @@ impl ExplainSession {
         let client = match crate::ai::config::resolve().await {
             Ok(resolved) => Some(resolved.client),
             Err(msg) => {
-                tracing::warn!("{msg}");
+                tracing::debug!("{msg}");
                 None
             }
         };
@@ -172,9 +173,13 @@ impl ExplainSession {
         }
 
         let Some(client) = client else {
-            // PRD US1 And：未配置 AI 时经 tracing 警示（每轮一次）
+            // PRD US1 And：未配置 AI 时输出一次性友好提示（无 tracing 时间戳噪声；经 WarningSink 走统一告警总线）
             if !self.no_key_warned {
-                tracing::warn!("AI 归因已跳过（未检测到可用 AI 配置）");
+                StderrWarningSink.emit(
+                    WarningSeverity::Warn,
+                    "ai_explain",
+                    "AI 归因已跳过（未检测到可用 AI 配置）",
+                );
                 self.no_key_warned = true;
             }
             return;

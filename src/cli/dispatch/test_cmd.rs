@@ -55,6 +55,7 @@ pub(super) async fn run_test_cmd(
         contract_baseline,
         contract_strict,
         mask_secrets,
+        no_mask_secrets,
         mask_secret_value,
         max_snapshot_body_bytes,
         timing,
@@ -114,6 +115,30 @@ pub(super) async fn run_test_cmd(
         }
     }
 
+    // Issue #30：--save-snapshot 与 [history] mode 统一可配置脱敏机制（CLI 显式旗标 > 配置）
+    let config_history_redacted = if save_snapshot.is_some() && !mask_secrets && !no_mask_secrets {
+        rupost::variable::ConfigLoader::find_history_mode_with_base(suite_base.as_deref())?
+    } else {
+        false
+    };
+    let mask_snapshot = rupost::variable::config::resolve_snapshot_masking(
+        mask_secrets,
+        no_mask_secrets,
+        config_history_redacted,
+    );
+    if save_snapshot.is_some() {
+        let source = if no_mask_secrets {
+            "cli:--no-mask-secrets"
+        } else if mask_secrets {
+            "cli:--mask-secrets"
+        } else if config_history_redacted {
+            "config:[history].mode"
+        } else {
+            "default:unmasked"
+        };
+        tracing::debug!(mask_snapshot, source, "resolved snapshot masking mode");
+    }
+
     let options = TestSuiteOptions {
         config_base: suite_base.clone(),
         paths,
@@ -138,7 +163,7 @@ pub(super) async fn run_test_cmd(
         incident_out,
         contract_baseline,
         contract_strict,
-        mask_snapshot: mask_secrets,
+        mask_snapshot,
         mask_secret_values: mask_secret_value,
         max_snapshot_body_bytes,
         timing_off,
@@ -170,9 +195,9 @@ pub(super) async fn run_test_cmd(
         allow_project_plugins,
     )
     .with_config_base(suite_base);
-    fetch_failure_logs(&collect_opts, &log_source, &mut outcome).await;
+    let log_artifacts = fetch_failure_logs(&collect_opts, &log_source, &mut outcome).await;
 
-    let strict_blocked = present_suite_outcome(&options, &outcome).await?;
+    let strict_blocked = present_suite_outcome(&options, &outcome, &log_artifacts).await?;
 
     // 契约漂移门禁（gate-closure PRD R2）：strict 拦截与测试失败同流 exit 1
     if outcome.has_failure || strict_blocked {
@@ -218,7 +243,8 @@ async fn fetch_failure_logs(
     collect_opts: &LogCollectOptions,
     log_source: &Option<String>,
     outcome: &mut rupost::runner::TestSuiteOutcome,
-) {
+) -> Vec<(rupost::history::LogArtifact, String)> {
+    let mut artifacts = Vec::new();
     // N-1/W18 命名源自动接线：无显式 --log-source 时，配置内命名源按配置序
     // 自动接线到失败条目；项目仓库源仍受 --allow-project-log-sources 门控
     // （门控在 collect_result→resolve_log_source 内逐源裁决，无放行即不可见）
@@ -235,16 +261,19 @@ async fn fetch_failure_logs(
     };
     let mut fetch_budget = collect_opts.max_log_fetches;
     if !(collect_opts.is_enabled() || !auto_sources.is_empty()) || !outcome.has_failure {
-        return;
+        return artifacts;
     }
-    for (_path, results) in &mut outcome.batch_results {
+    for (file_idx, (path, results)) in outcome.batch_results.iter_mut().enumerate() {
+        // Q15-A：1-based file_seq，与批报告及 resolved_paths 序一致
+        let file_seq = file_idx + 1;
+        let file_path = rupost::utils::path_guard::normalize_posix_path(path);
         for result in results.iter_mut().filter(|r| !r.success && !r.skipped) {
             if fetch_budget == 0 {
                 println!(
                     "[logs] omitted log fetches for remaining failures（预算 {}）",
                     collect_opts.max_log_fetches
                 );
-                return;
+                return artifacts;
             }
             let (rid, trace) = result
                 .response
@@ -281,6 +310,39 @@ async fn fetch_failure_logs(
                         println!("{}", excerpt.trim_end());
                         combined.push_str(excerpt.trim_end());
                         combined.push('\n');
+                        let status_str = match lr.status {
+                            rupost::logs::types::LogFetchStatus::Matched => "matched",
+                            rupost::logs::types::LogFetchStatus::NoMatch => "no_match",
+                            rupost::logs::types::LogFetchStatus::SourceError => "source_error",
+                        };
+                        let match_mode_str = lr.match_mode.map(|m| match m {
+                            rupost::logs::types::LogMatchMode::ExactCorrelationId => {
+                                "exact_correlation_id".to_string()
+                            }
+                            rupost::logs::types::LogMatchMode::TimeWindowPath => {
+                                "time_window".to_string()
+                            }
+                            rupost::logs::types::LogMatchMode::RawWindow => {
+                                "raw_window".to_string()
+                            }
+                        });
+                        let rel_file = rupost::history::format_log_artifact_rel_path(
+                            file_seq,
+                            result.request_number,
+                            &lr.source_name,
+                        );
+                        artifacts.push((
+                            rupost::history::LogArtifact {
+                                file: rel_file,
+                                file_path: file_path.clone(),
+                                request_number: result.request_number,
+                                source_name: lr.source_name.clone(),
+                                status: status_str.to_string(),
+                                match_mode: match_mode_str,
+                                truncated: lr.truncated,
+                            },
+                            excerpt,
+                        ));
                         fetch_budget -= 1;
                     }
                     Err(e) => {
@@ -294,4 +356,5 @@ async fn fetch_failure_logs(
             }
         }
     }
+    artifacts
 }

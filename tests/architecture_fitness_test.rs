@@ -137,6 +137,8 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     // M1 C2-2/C2-3：preflight 变量合并复用 ConfigLoader（load_context_with_var_specs_base /
     // find_config_path_with_base，M1-0 config_base 贯穿）；@seed Site 严检同源
     ("preflight", "variable"),
+    // M1 PR #24 S1：失败 detail 出口复用 Secrets Masker（RedactionPolicy / redact_url）
+    ("preflight", "security"),
     ("runner", "middleware"),
     ("runner", "parser"),
     ("runner", "platform"),

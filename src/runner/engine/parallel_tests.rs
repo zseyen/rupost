@@ -145,10 +145,7 @@ fn resolve_worker_cookie_prefers_dep_then_seed() {
         resolve_worker_cookie(Some(dep.clone()), Some(seed.clone())),
         Some(dep)
     );
-    assert_eq!(
-        resolve_worker_cookie(None, Some(seed.clone())),
-        Some(seed)
-    );
+    assert_eq!(resolve_worker_cookie(None, Some(seed.clone())), Some(seed));
     assert_eq!(resolve_worker_cookie(None, None), None);
 }
 

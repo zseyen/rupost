@@ -321,9 +321,7 @@ pub fn probe_endpoint(ep: &PreflightEndpointToml) -> (bool, String) {
                 }
                 Err(e) => {
                     // reqwest 错误串常内嵌完整 URL（含 query token）——出口必过 Secrets Masker
-                    let raw = format!(
-                        "HTTP 探活失败（含 TLS 握手门：证书无效/过期同样判红）: {e}"
-                    );
+                    let raw = format!("HTTP 探活失败（含 TLS 握手门：证书无效/过期同样判红）: {e}");
                     (
                         false,
                         RedactionPolicy::builtin().mask_free_text_and_secrets(&raw),
@@ -738,10 +736,7 @@ a = "^2$"
 
         // 2) 非敏感键但值含 JWT 形态 → 自由文本 Secrets Masker 擦除
         let shown = mask_var_pattern_actual("device_sn", jwt, &[]);
-        assert!(
-            !shown.contains(jwt),
-            "JWT 形态不得原样回显: {shown}"
-        );
+        assert!(!shown.contains(jwt), "JWT 形态不得原样回显: {shown}");
         assert!(
             shown.contains("[REDACTED]") || shown.contains("***"),
             "应留下掩码痕迹: {shown}"

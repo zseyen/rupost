@@ -14,10 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// F-06 ensure 探活：GET + 继承 seed 身份字段（headers / timeout / plugins），不继承 seed/captures
-pub(crate) fn build_ensure_probe(
-    req: &ParsedRequest,
-    probe_url: &Option<String>,
-) -> ParsedRequest {
+pub(crate) fn build_ensure_probe(req: &ParsedRequest, probe_url: &Option<String>) -> ParsedRequest {
     let mut metadata = crate::parser::RequestMetadata::default();
     metadata.timeout = req.metadata.timeout;
     metadata.plugins = req.metadata.plugins.clone();
@@ -50,8 +47,7 @@ fn synthesize_unstarted_file_results(
         let method = req.method_or_default().to_string();
         let mut r = TestResult::skipped(n, name, method, req.url.clone());
         r.phase = ExecutionPhase::of(&req.metadata);
-        r.warnings
-            .push("主阶段未启动（fail-fast）".to_string());
+        r.warnings.push("主阶段未启动（fail-fast）".to_string());
         list.push(r);
     }
     list
@@ -360,7 +356,7 @@ impl BatchExecutor {
         } else {
             match request.mode {
                 BatchMode::Parallel => {
-                    // 02 §3.2：Seed Cookie Store 冻结为并行 worker 初始快照
+                    // 02-architecture-and-tech-choices.md §3.2：Seed Cookie Store 冻结为并行 worker 初始快照
                     let initial_cookie = self.executor.export_cookie_state()?;
                     let scheduler = ParallelScheduler::new(
                         &self.executor,
@@ -564,10 +560,7 @@ mod tests {
         assert_eq!(probe.metadata.plugins.len(), 1);
         assert_eq!(probe.metadata.plugins[0].name, "bearer");
         assert!(probe.metadata.seed.is_none(), "探活不得带 seed 标记");
-        assert!(
-            probe.metadata.captures.is_empty(),
-            "探活不得继承 captures"
-        );
+        assert!(probe.metadata.captures.is_empty(), "探活不得继承 captures");
         assert_eq!(probe.base_path, req.base_path);
         assert_eq!(probe.redacted_var_hints, req.redacted_var_hints);
 

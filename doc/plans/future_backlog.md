@@ -37,7 +37,7 @@
 
 ---
 
-## 📌 2026-10 竞争格局复审登记（来源：[竞争格局复审](file:///Users/zsyzzx/project/rust/rupost/doc/competition/2026-10-25-competitive-landscape-review.md)）
+## 📌 2026-10 竞争格局复审登记（来源：已归档的竞争格局复审；现行清单见 [doc/competition/README.md](../competition/README.md)）
 
 ### 4. gRPC / GraphQL 专用支持 — **Won't do（当前）**
 *   **状态**：显式取舍，非遗忘。Posting / Bruno / Hoppscotch / Resterm 已将其做成通用客户端标配，RuPost 定位"终端回归引擎"而非通用客户端，跟进无差异化收益。
@@ -191,7 +191,7 @@
 
 ---
 
-## 📌 2026-12-07 外部全功能走查复核登记（来源：v0.6.0→`2e7118a` 走查报告回流——官方 CI debug 包与本机 release 双包交叉验证，cargo 1506/0、e2e 235/0/2、`--phase all` 17/8/1 三连一致，**0 真实回归**；[审计修复计划 §四](2026-12-05-external-test-audit-bugfix-plan.md) 移交测试侧复测项结论回流）
+## 📌 2026-12-07 外部全功能走查复核登记（来源：v0.6.0→`2e7118a` 走查报告回流——官方 CI debug 包与本机 release 双包交叉验证，cargo 1506/0、e2e 235/0/2、`--phase all` 17/8/1 三连一致，**0 真实回归**；[已归档审计修复计划 §四](../architecture/executed_plans_digest.md) 移交测试侧复测项结论回流）
 
 ### K. 待处理 Bug（按优先级；均不阻塞 v0.6.1 发版，N4-partial 建议随发版批修）
 
@@ -208,7 +208,7 @@
 
 ### M. 查漏补缺登记（2026-12-07：审计计划 §四「转 backlog」裁决的落位补全 + 覆盖盲区）
 
-> 以下条目在 [审计修复计划 §四](2026-12-05-external-test-audit-bugfix-plan.md) 已有裁决但长期未真正落位于本文件，此处补齐——防「裁决过、账没记」。
+> 以下条目在 [已归档审计修复计划 §四](../architecture/executed_plans_digest.md) 已有裁决但长期未真正落位于本文件，此处补齐——防「裁决过、账没记」。
 
 *   **特征化 B：完整性 ≠ 真实性（manifest 签名需外部信任根）**：incident manifest 的 sha256 只防损坏不防伪造（可改快照后重算 digest）；防真实性需签名 + 外部信任根，当前威胁模型显式只防损坏。重开条件 = 出现「复现包来源不可信」的真实分发场景。
 *   **配置遮蔽 UX 提示（草稿 01 建议 4 / H1 产品侧）**：workdir 祖先链上的 `rupost.toml` 静默遮蔽用户预期配置——走查 harness 已用「仓外运行 + 启动自检 ABORT」缓解，产品侧上溯发现配置的行为仍在；修复方向 = 配置解析发现「非 cwd 祖先配置生效」时 stderr 一次性提示。触发条件 = 真实误用反馈。

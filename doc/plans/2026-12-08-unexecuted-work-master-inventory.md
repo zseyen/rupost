@@ -65,21 +65,21 @@
 | **D-1** | `checkpoint.md` | 仍描述 `rupost-m1` 为并行工作区待走查合入、测试基线停在旧口径 | ✅ 已刷新 §1 基线为 `v0.6.1` + M1 合流，下一步入口指向本清单 |
 | **D-2** | `doc/plans/2026-12-05-unified-roadmap-coldstart-m1-m2.md` | 头部仍标“正在执行 Phase A `v0.6.1` 发版、随后修 `rupost-m1`” | ✅ 已标 Wave 0/1/1.5/2/3 `Done`，当前游标推进至 **Wave 4 (M2)** |
 | **D-3** | `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/README.md` 与 `04-mvp-execution-plan.md` | 仍写“待推进 C2-3 / 待远端推送 + PR 合并” | ✅ 已统一标记 Stage 3 (M1) `Done`，当前阶段切为 **Stage 4 (M2)** |
-| **D-4** | `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/08-m1-bot-findings-flash-handbook.md` | 头部标 `Implemented`，§10 DoD 勾选框全空 | ✅ 已标记 `Archived / Done` 并勾销 §10 DoD |
+| **D-4** | `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/08-m1-bot-findings-flash-handbook.md` | 头部标 `Implemented`，§10 DoD 勾选框全空 | ✅ 结论已入 `digest §11`，文件已删除 |
 | **D-5** | `doc/plans/README.md` 与 `doc/README.md` | 仍将旧计划标为活跃且未收录本清单与 `unified-roadmap` | ✅ 已更新 §1 索引、目录树与第四批文档治理记录 |
 | **D-6** | `CHANGELOG.md` | `[Unreleased]` 承载 M1（实已含于 `v0.6.1`，[#33](https://github.com/zseyen/rupost/issues/33)）且缺 PR #24 摘要 | ✅ 已将 M1 并入 `## [0.6.1]` 节并补齐 PR #24（S1/B1–B5）修复摘要 |
 
 ### 2.2 已完成一次性执行文档归档清理（✅ 已完成萃取与归档标记）
 
-遵循既定制度（`doc/README.md` 执行文档生命周期：**先萃取结论入 `doc/architecture/executed_plans_digest.md` §11**，各原文件已加挂 `Archived` 横幅；物理删除可由人工按需执行）：
+遵循既定制度（`doc/README.md` 执行文档生命周期：**先萃取结论入 `doc/architecture/executed_plans_digest.md` §11**，再物理删除；原文留在 git 历史）：
 
 | # | 待清理文档 | 状态判定 | 执行结果（2026-12-08） |
 | :---: | :--- | :--- | :--- |
-| **D-7** | `doc/plans/2026-11-30-release-followup.md` | `v0.5.0` 历史发布遗留（已由 `v0.6.1` 替代） | ✅ 结论已入 `digest §11`、加挂 `Archived`（可安全 `rm`） |
-| **D-8** | `doc/plans/2026-12-05-external-test-audit-bugfix-plan.md` | AF-1…AF-6 全部 `Executed` | ✅ 结论已入 `digest §11`、加挂 `Archived`（可安全 `rm`） |
-| **D-9** | `doc/plans/2026-12-07-m1-implementation-log-and-pending.md` | M1 实施纪要 + G26 讲解（均已落地） | ✅ 结论已入 `digest §11`、加挂 `Archived`（可安全 `rm`） |
-| **D-10** | `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md` 与 `08-m1-bot-findings-flash-handbook.md` | M0 与 M1 Bot 修复均已全部落地 | ✅ 结论已入 `digest §11`、均加挂 `Archived`；**`07` 因 `src/logs/{mod,collect}.rs` 源码注释引用保留路径锚点**，`08` 可安全 `rm` |
-| **D-11** | `doc/plans/2026-12-03-external-audit-synthesis-and-fix-plan.md` | Wave A/B/C/E 已完成，Wave D/F 已并入本清单 | ✅ 结论已入 `digest §11`、加挂 `Archived`（可安全 `rm`） |
+| **D-7** | `doc/plans/2026-11-30-release-followup.md` | `v0.5.0` 历史发布遗留（已由 `v0.6.1` 替代） | ✅ 结论已入 `digest §11`，文件已删除 |
+| **D-8** | `doc/plans/2026-12-05-external-test-audit-bugfix-plan.md` | AF-1…AF-6 全部 `Executed` | ✅ 结论已入 `digest §11`，文件已删除 |
+| **D-9** | `doc/plans/2026-12-07-m1-implementation-log-and-pending.md` | M1 实施纪要 + G26 讲解（均已落地） | ✅ 结论已入 `digest §11`，文件已删除 |
+| **D-10** | `doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md` 与 `08-m1-bot-findings-flash-handbook.md` | M0 与 M1 Bot 修复均已全部落地 | ✅ 结论已入 `digest §11`；**`07` 因 `src/logs/{mod,collect}.rs` 源码注释引用保留**，`08` 已删除 |
+| **D-11** | `doc/plans/2026-12-03-external-audit-synthesis-and-fix-plan.md` | Wave A/B/C/E 已完成，Wave D/F 已并入本清单 | ✅ 结论已入 `digest §11`，文件已删除 |
 
 ### 2.3 用户文档澄清与防腐补齐
 

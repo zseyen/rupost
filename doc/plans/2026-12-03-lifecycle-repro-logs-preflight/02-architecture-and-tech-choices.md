@@ -2,7 +2,7 @@
 
 - **状态**：`Accepted`（Q1–Q10 与变量大小写策略已拍板冻结，作为 M0–M2 编码唯一契约）
 - **日期**：2026-12-03
-- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [用户故事走查](./06-user-story-walkthrough.md) · [architecture_review_2026-11.md](../../architecture/architecture_review_2026-11.md) · [architecture_fitness_test.rs](../../../tests/architecture_fitness_test.rs)
+- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [测试方案](./03-test-plan-and-walkthrough.md) · 用户故事走查（`06` 已删除，原文见 git 历史）· [architecture_review_2026-11.md](../../architecture/architecture_review_2026-11.md) · [architecture_fitness_test.rs](../../../tests/architecture_fitness_test.rs)
 - **事实源分工**：本文件为**技术选型裁决（ADR）、模块拓扑、数据契约、依赖边登记与安全架构的唯一事实来源**。
 
 ---

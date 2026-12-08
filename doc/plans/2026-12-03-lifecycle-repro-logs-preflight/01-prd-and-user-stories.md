@@ -2,7 +2,7 @@
 
 - **状态**：`Accepted`（已同步 06 号走查 F-01–F-28 修正与 Q1–Q14 裁决；Q15–Q16 见 05）
 - **日期**：2026-12-03
-- **关联文档**：[总纲](./README.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [执行计划](./04-mvp-execution-plan.md) · [难点与疑惑点](./05-risks-open-questions-and-gaps.md) · [用户故事走查](./06-user-story-walkthrough.md) · [wedge-first 战略](../2026-11-25-wedge-first-refocus.md) · [development_standards §13/§14](../../dev/development_standards.md)
+- **关联文档**：[总纲](./README.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [执行计划](./04-mvp-execution-plan.md) · [难点与疑惑点](./05-risks-open-questions-and-gaps.md) · 用户故事走查（`06` 已删除，原文见 git 历史）· [wedge-first 战略](../2026-11-25-wedge-first-refocus.md) · [development_standards §13/§14](../../dev/development_standards.md)
 - **事实源分工**：本文件为**业务需求、数据分类契约与范围边界的唯一事实来源**，不记录开发进度（进度见 [`progress_summary.md`](../progress_summary.md)）。
 
 ---
@@ -53,7 +53,7 @@ RuPost `v0.5.1` 已夯实活文档验收（W1）与基础故障复现包（W2）
 
 ## 四、用户故事（Stage 0 合规 · GWT）
 
-> 7 类用户画像（开发/QA/现场与 Windows 实施/SRE/安全/验收者/插件作者）与 12 阶段全旅程完整 22 条 User Story 见唯一事实来源 **[`06-user-story-walkthrough.md §2–§3`](./06-user-story-walkthrough.md)**（US-01–US-22）；下方为核心闭环摘要：
+> 7 类用户画像（开发/QA/现场与 Windows 实施/SRE/安全/验收者/插件作者）与 12 阶段全旅程完整 22 条 User Story 原在 `06-user-story-walkthrough.md` §2–§3（US-01–US-22，文件已删除，原文见 git 历史）；下方为核心闭环摘要：
 
 ### 4.1 发布阶段：开发环境一键复现 + 全日志源自动取证（详见 US-09–US-15）
 * **US-12 · 精准关联取证（同环境/无状态对比）**：**Given** 发布环境验收失败并产出 `--incident-out ./inc`；**When** 开发者在本地执行 `rupost replay ./inc --target http://127.0.0.1:8080 -e dev --log-source file:///tmp/app.log --explain`；**Then** 先校验 `artifact_digests`（篡改 exit 2），被脱敏的 `[REDACTED]` 凭据从 `-e dev` 回填（缺失则发请求前 exit 2），每条重放注入独立 `X-Request-Id`，失败时自动拉回对应完整多行异常堆栈（脱敏截断），同屏高亮输出并注入 `--explain` 给出根因建议，原失败退出码 `1` 不变。

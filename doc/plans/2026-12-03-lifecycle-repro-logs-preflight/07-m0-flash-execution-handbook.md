@@ -37,7 +37,7 @@
 | 顺序 | 文件 | 读什么 |
 | :---: | :--- | :--- |
 | 1 | **本文件全文** | 统一流水线与禁令 |
-| 2 | [`../2026-12-03-external-audit-synthesis-and-fix-plan.md`](../2026-12-03-external-audit-synthesis-and-fix-plan.md) §2–§3 | KI/N/F 账本与砍掉清单 |
+| 2 | [`executed_plans_digest.md` §11](../../architecture/executed_plans_digest.md) | KI/N/F 账本已萃取；原审计计划已删除，原文见 git 历史 |
 | 3 | [`01` R1–R5c, R13 + §六非目标 + §八术语](./01-prd-and-user-stories.md) | lifecycle 需求边界 |
 | 4 | [`02` ADR-3 + §2 + §5](./02-architecture-and-tech-choices.md) | 日志接口冻结 |
 | 5 | [`03` L1 + 日志专项 #1–#9](./03-test-plan-and-walkthrough.md) | 测试名即验收 |
@@ -369,7 +369,7 @@ tests/verify_features.sh
 ```text
 你在 rupost 实现 07 手册流水线。只做提交 <C-F0-x | C0-x | C1-0x | C-F1-x | C1-x>，禁止越界。
 文档：doc/plans/2026-12-03-lifecycle-repro-logs-preflight/07-m0-flash-execution-handbook.md
-审计账本：doc/plans/2026-12-03-external-audit-synthesis-and-fix-plan.md
+审计账本：doc/architecture/executed_plans_digest.md §11（原 external-audit-synthesis 已删除，原文见 git 历史）
 TDD + jj 原子提交。禁止默认 X-Request-Id 注入、ai→logs、第四退出码、厚 Agent 平台。
 完成后贴：jj diff -r @- --stat、验证摘要、未决问题。
 ```

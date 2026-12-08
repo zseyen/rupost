@@ -2,7 +2,7 @@
 
 - **状态**：`Accepted`（Q1–Q16 已全部冻结进入编码；2026-12-08 已冻结 Q15-A / Q16-A，详见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](../2026-12-08-issue-26-29-30-32-dev-spec.md)）
 - **日期**：2026-12-03
-- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [执行计划](./04-mvp-execution-plan.md) · [用户故事走查](./06-user-story-walkthrough.md)
+- **关联文档**：[总纲](./README.md) · [产品 PRD](./01-prd-and-user-stories.md) · [技术选型与架构](./02-architecture-and-tech-choices.md) · [测试方案](./03-test-plan-and-walkthrough.md) · [执行计划](./04-mvp-execution-plan.md) · 用户故事走查（`06` 已删除，原文见 git 历史）
 
 ---
 

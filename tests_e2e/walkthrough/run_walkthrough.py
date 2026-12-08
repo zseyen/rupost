@@ -960,9 +960,12 @@ def w10_preflight_positive(ctx):
             return FAIL, "W10 not delivered: `preflight` subcommand missing (rc=2)"
         return FAIL, f"preflight positive expected exit 0, got {proc.returncode}: {out[-300:]}"
     proc = ctx.run(base_cmd + ["--format", "json"], cwd=repo, timeout=60)
-    out = _combo_out(proc)
-    json_ok = proc.returncode == 0 and ('"passed": true' in out or '"passed":true' in out)
-    return (PASS if json_ok else FAIL), f"preflight exit 0; --format json passed=true={json_ok}"
+    try:
+        parsed = json.loads((proc.stdout or "").strip())
+        json_ok = proc.returncode == 0 and (parsed.get("ok") is True or parsed.get("passed") is True)
+    except Exception:
+        json_ok = False
+    return (PASS if json_ok else FAIL), f"preflight exit 0; --format json ok=true={json_ok}"
 
 
 def w11_seed_only_idempotent_and_guard(ctx):

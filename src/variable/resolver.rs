@@ -284,13 +284,20 @@ impl VariableResolver {
     /// 检查渲染后的请求中是否仍残留 `{{...}}` 占位符（通常为未定义变量）。
     /// 返回去重后的警告信息；未定义变量此前会静默按字面量发送导致假通过。
     pub fn unresolved_placeholders(parsed: &crate::parser::ParsedRequest) -> Vec<String> {
-        static RESIDUE_REGEX: OnceLock<Regex> = OnceLock::new();
-        let re = RESIDUE_REGEX.get_or_init(|| Regex::new(r"\{\{[^}]*\}\}").unwrap());
+        Self::placeholder_names(parsed)
+            .into_iter()
+            .map(|p| format!("变量 {p} 未定义，已按字面量发送"))
+            .collect()
+    }
 
+    /// 抽取请求模板（URL/Headers/Body）中的 `{{...}}` 占位符名（去重排序）。
+    /// M1 C2-3：F-09 静态依赖校验与 `SeedInputError` 指名共用本扫描（DRY——
+    /// 与 [`Self::unresolved_placeholders`] 同一正则口径，执行前预检用）
+    pub fn placeholder_names(parsed: &crate::parser::ParsedRequest) -> Vec<String> {
         let mut found = std::collections::BTreeSet::new();
         let mut scan = |s: &str| {
-            for m in re.find_iter(s) {
-                found.insert(m.as_str().to_string());
+            for name in Self::placeholder_names_in(s) {
+                found.insert(name);
             }
         };
         scan(&parsed.url);
@@ -300,11 +307,15 @@ impl VariableResolver {
         if let Some(body) = &parsed.body {
             scan(body);
         }
+        found.into_iter().collect()
+    }
 
-        found
-            .into_iter()
-            .map(|p| format!("变量 {p} 未定义，已按字面量发送"))
-            .collect()
+    /// 单字符串形态的 `{{...}}` 占位符名抽取（`@seed ensure` 的 probe-url 等
+    /// 请求体之外的模板面）
+    pub fn placeholder_names_in(text: &str) -> Vec<String> {
+        static PLACEHOLDER_REGEX: OnceLock<Regex> = OnceLock::new();
+        let re = PLACEHOLDER_REGEX.get_or_init(|| Regex::new(r"\{\{[^}]*\}\}").unwrap());
+        re.find_iter(text).map(|m| m.as_str().to_string()).collect()
     }
 
     /// 渲染并实例化一个 `ParsedRequest`：解析其 URL, Headers, Body 中的所有占位符和环境变量；

@@ -214,7 +214,9 @@ min_tls_days = 14 # 可选：HTTPS 证书剩余有效期门禁（复用 diagnose
 ```
 
 * **变量作用域与大小写（F-10 · 方案 C）**：`required_vars` 与 `var_patterns` 校验的是**合并后的 RuPost 变量上下文**（优先级：`--var` > `--site-file` > `.env` > `[environments.<env>]`），**严格区分大小写**（与 `EnvFileParser` / `VariableResolver` 现行契约 100% 一致）。当 `preflight` 缺失或 `SeedKind::Site` 拦截未解析变量（如 `device_sn`）且上下文中存在**仅大小写不同的同名键**（如 `DEVICE_SN`）时，在报错信息中附带近似大小写诊断提示：`未找到 'device_sn'，但检测到同名变量 'DEVICE_SN'，请统一大小写`。
-* **结构化输出（`--format json`, F-11）**：冻结 `PreflightReport { schema_version: "1.0", environment: Option<String>, passed: bool, checks: Vec<PreflightCheck> }`，每条 `PreflightCheck { category: Var|Pattern|File|Cert|Endpoint, target: String, outcome: Pass|Fail|Skip, message: String, hint: Option<String> }`，输出前经 `RedactionPolicy` 脱敏（D 类绝不回显明文值）。
+* **结构化输出（`--format json`, F-11）**：冻结 `PreflightReport { schema_version: "1.0", environment: Option<String>, passed: bool, checks: Vec<PreflightCheck> }`，每条 `PreflightCheck { category: Var|Pattern|File|Cert|Endpoint, target: String, outcome: Pass|Fail|Skip, message: String, hint: Option<String> }`，**成功与失败路径均**经 `RedactionPolicy` / Secrets Masker 脱敏（D 类绝不回显明文值；含 `var_patterns` 不符的「实际值」、探活未解析 URL、reqwest 错误串内嵌 URL）。terminal / JSON / `PreflightFailed` 拼接共用同一 `detail` 出口，禁止旁路。
+* **文件 SHA 路径基点（与 M1-0 `config_base` 同流）**：`[preflight].files[].path` 若为相对路径，必须相对**发现到的 `rupost.toml` 所在目录**解析（`t --preflight` 传套件基点；独立 `rupost preflight` 走 cwd 发现链的 toml 父目录）。禁止对相对路径直接 `std::fs::read(path)` 依赖进程 cwd。绝对路径保持原样。
+* **SHA 不匹配 detail 切片**：对 `expected.trim()` 取前缀时，上限必须用**trim 后**长度（`16.min(trimmed.len())`），禁止用未 trim 的 `expected.len()` 切片（防空白短串 panic）。
 * 命令行：`rupost preflight [-e <env>] [--site-file <FILE>] [--var K=V] [--format terminal|json]`
 * 退出码契约：**全部就绪 → `0`；任意项不满足或配置文件错误 → `2`**；`rupost t --preflight` 串联时若预检失败立即 `exit 2` 短路，不进入 `@seed` / 主测试，不产出业务报告或复现包。
 
@@ -223,6 +225,7 @@ min_tls_days = 14 # 可选：HTTPS 证书剩余有效期门禁（复用 diagnose
 * **解析层（`src/parser/metadata.rs` & `types.rs`）**：
   - `RequestMetadata` 新增 `pub seed: Option<SeedKind>`（`Ensure { probe_url: Option<String> } | Env | Site | Secret`，裸 `# @seed` 默认 `Env`）；
   - **`# @seed ensure [<probe-url>]` 规则（F-06）**：`PUT`/`PATCH` 省略时默认对同 URL 发 `GET` 探测；`POST` 集合接口**必须**显式给出 `<probe-url>`，否则报 `ParseError` exit 2；探测 2xx 跳过写请求，404 执行写请求，其余状态码判 seed 失败；
+  - **ensure 探活请求继承（F-06 补丁，PR #24 Bugbot）**：探活 `ParsedRequest` **不是**裸 GET。必须继承 seed 本体的 `headers`、`metadata.timeout`、`metadata.plugins`（`@auth`/`@sign`/`@plugin`）、`base_path`、`redacted_var_hints`；仅强制改写 `method=GET`、`url=probe_url.unwrap_or(seed.url)`、`body=None`，且 **不**继承 `metadata.seed` / `captures`（探活不是二次 seed，不产出 capture）。否则受保护资源会 401，屏障误判 seed 失败。
   - 与 `is_teardown` 互斥（同一请求同时标 `@seed` 与 `@teardown` 报 `ParseError` exit 2）；
   - **静态依赖校验（F-09）**：收集非 seed 请求 `@capture` 变量集，若任一 `@seed` 请求引用其中变量，解析阶段直接报 `ParseError` exit 2 并指出行号。
 * **阶段标识（F-08）**：`TestResult`、`JsonTestReport` 条目与 `ExecutionSnapshotEntry` 追加 `phase: ExecutionPhase`（`Seed(SeedKind) | Main | Teardown`）；保留 `is_teardown: bool` 由 `phase` 派生向后兼容。
@@ -232,7 +235,8 @@ min_tls_days = 14 # 可选：HTTPS 证书剩余有效期门禁（复用 diagnose
     2. 按文件拓扑顺序与文件内顺序**串行执行**；
     3. 遇 `SeedKind::Site` 时在**执行前预渲染检查**未解析变量，命中直接 `return Err(RupostError::SeedInputError(..))` 向上冒泡为 **exit 2**（不经 `TestResult::error` 吞成 exit 1，F-07）；遇 `SeedKind::Secret` 时不仅将该请求所有变量键标记为敏感，其 **`@capture` 产出的新密钥值也同步追加至 `secret_values` 与 `RedactionPolicy`**（F-22）；
     4. 任一 `@seed` 失败立即熔断主测试（但保留 F 类 `@teardown` 清理权）；
-    5. Seed 全部成功后，将 Seed 阶段产出的所有 `@capture` 变量与 Cookie Store **冻结为初始快照**分发给后续串行/并行主测试 worker；
+    5. Seed 全部成功后，将 Seed 阶段产出的所有 `@capture` 变量与 Cookie Store **冻结为初始快照**分发给后续串行/并行主测试 worker——**并行接线硬约束**：`run_seed_barrier` 后对 suite `TestExecutor` 调用 `export_cookie_state()`，作为 `ParallelScheduler` 的 **`initial_cookie_state`**；无依赖的根文件 worker 必须 `import` 该快照；有依赖的 worker 仍按依赖边继承父 cookie（父已从 seed 快照起步，传递闭包自然含 seed 会话）。禁止只广播变量、不广播 Cookie。
+  - **fail-fast 报告形状（PR #24 Bugbot）**：主阶段因 fail-fast 未启动的文件**不得**以「仅含 seed 条目的短向量」插入 `results`。补插时必须按该文件请求表合成完整形状：seed 槽用实值，其余槽 `skipped` + 明确 warning（如「主阶段未启动（fail-fast）」）。**teardown `started` 集合**只含实际进入主阶段执行的文件（并行已有 `started_files`；串行 fail-fast 须显式记录，禁止 `results` 全键冒充 started）。
   - **组合语义冻结**：
     - `--seed-only`：仅跑 Stage 1 后退出；
     - `--only`：默认不跑 `@seed`，传 `--with-deps` 时连带前置执行 `@seed`；

@@ -134,6 +134,11 @@ const ALLOWED_EDGES: &[(&str, &str)] = &[
     // M0 C1-4/W15：replay 失败条目经 logs::collect::extract_anchors 从响应头取
     // request/trace 锚点，注入取证摘要（log_excerpt）
     ("runner", "logs"),
+    // M1 C2-2/C2-3：preflight 变量合并复用 ConfigLoader（load_context_with_var_specs_base /
+    // find_config_path_with_base，M1-0 config_base 贯穿）；@seed Site 严检同源
+    ("preflight", "variable"),
+    // M1 PR #24 S1：失败 detail 出口复用 Secrets Masker（RedactionPolicy / redact_url）
+    ("preflight", "security"),
     ("runner", "middleware"),
     ("runner", "parser"),
     ("runner", "platform"),
@@ -534,10 +539,16 @@ fn header_value_to_str_silent_loss_patterns_ratchet() {
 #[test]
 fn reqwest_blocking_confined_to_wrapped_log_source() {
     let counts = per_file_pattern_counts(r"reqwest::blocking");
-    let allowed: BTreeMap<String, usize> = [(
-        "src/logs/sources/http.rs".to_string(),
-        1, // reqwest::blocking::Client::builder()——唯一合法点，调用方 spawn_blocking 接线
-    )]
+    let allowed: BTreeMap<String, usize> = [
+        (
+            "src/logs/sources/http.rs".to_string(),
+            1, // reqwest::blocking::Client::builder()——合法点，调用方 spawn_blocking 接线
+        ),
+        (
+            "src/preflight/mod.rs".to_string(),
+            1, // reqwest::blocking::Client::builder()——独立 OS 线程 std::thread::spawn 隔离执行
+        ),
+    ]
     .into_iter()
     .collect();
     assert_eq!(

@@ -290,8 +290,10 @@ impl TestExecutor {
             // 检查是否跳过
             // M3：@teardown 请求不在常规阶段执行（占位 skipped 保持原序号；
             // 真实执行在 batch 层 Finally 阶段按逆拓扑序进行）
+            // M1 C2-3：@seed 请求同理——真实执行在 batch 层 Stage 1 串行屏障
             let should_skip = parsed_request.should_skip()
                 || parsed_request.metadata.is_teardown
+                || parsed_request.metadata.seed.is_some()
                 || (has_explicit_tests && !parsed_request.metadata.is_test);
 
             let is_teardown_req = parsed_request.metadata.is_teardown;
@@ -308,6 +310,9 @@ impl TestExecutor {
                 if is_teardown_req {
                     r.is_teardown = true;
                 }
+                // M1 C2-3：占位 phase 统一经 ExecutionPhase::of 判定（seed 真实
+                // 结果由 Stage 1 原位替换）
+                r.phase = crate::runner::types::ExecutionPhase::of(&parsed_request.metadata);
                 r
             } else {
                 self.execute_one(

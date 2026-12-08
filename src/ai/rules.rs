@@ -484,6 +484,7 @@ mod tests {
     fn make_fail(num: usize, url: &str) -> JsonTestReport {
         JsonTestReport {
             request_number: num,
+            phase: "main".to_string(),
             source_line: None,
             name: None,
             method: "GET".to_string(),
@@ -866,6 +867,7 @@ mod tests {
             response_body_snippet: Some(r#"{"status":"ok"}"#.to_string()),
             masking: None,
             absent_satisfied_count: None,
+            phase: "main".to_string(),
         };
 
         // 1. `!=` 在路径缺失时失败 → PathNotFound-on-Compare + 引导 !contains / not exists

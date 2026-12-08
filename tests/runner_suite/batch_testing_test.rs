@@ -1,4 +1,5 @@
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
+use rupost::runner::engine::batch::SeedStage;
 use std::fs;
 use tempfile::TempDir;
 use wiremock::matchers::{method, path};
@@ -209,6 +210,9 @@ async fn test_batch_parallel_concurrency_and_cookie_isolation() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -256,6 +260,9 @@ async fn test_batch_report_json() {
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -377,6 +384,9 @@ async fn test_batch_parallel_global_variable_sharing() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -461,6 +471,9 @@ async fn test_batch_parallel_local_variable_cascade() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -543,6 +556,9 @@ async fn test_batch_parallel_cookie_cascade() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -603,6 +619,9 @@ async fn test_teardown_runs_on_failure_and_marks_result() {
         mode: BatchMode::Serial,
         concurrency: 1,
         fail_fast: false,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
     let batch_results = batch_executor.execute_batch(batch).await.unwrap();
 
@@ -685,6 +704,9 @@ async fn test_teardown_skipped_when_variable_unresolved() {
         mode: BatchMode::Serial,
         concurrency: 1,
         fail_fast: false,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
     let executor2 = rupost::runner::executor::TestExecutor::new();
     let batch_executor = BatchExecutor::new(executor2);
@@ -772,6 +794,9 @@ async fn test_teardown_parallel_fail_fast_still_runs() {
         mode: BatchMode::Parallel,
         concurrency: 1,
         fail_fast: true,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
 
     // P0-1 核心：fail_fast 中断不得使 execute_batch 返回 Err
@@ -851,6 +876,9 @@ async fn test_teardown_preserves_numbering_after_teardown_slot() {
         mode: BatchMode::Serial,
         concurrency: 1,
         fail_fast: false,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
     let batch_results = batch_executor.execute_batch(batch).await.unwrap();
     let file_results = &batch_results[0].1;
@@ -908,6 +936,9 @@ async fn test_teardown_skip_marked_exempt_from_finally() {
         mode: BatchMode::Serial,
         concurrency: 1,
         fail_fast: false,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
     let batch_results = batch_executor.execute_batch(batch).await.unwrap();
     let file_results = &batch_results[0].1;
@@ -985,6 +1016,9 @@ async fn test_teardown_reverse_topo_order_two_files() {
         mode: BatchMode::Serial,
         concurrency: 1,
         fail_fast: false,
+        seed_stage: SeedStage::Run,
+        seed_filter: None,
+        dry_run: false,
     };
     let batch_results = batch_executor.execute_batch(batch).await.unwrap();
     assert_eq!(batch_results.len(), 2, "both files ran");

@@ -9,6 +9,7 @@
 
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
 use rupost::runner::TestExecutor;
+use rupost::runner::engine::batch::SeedStage;
 use rupost::runner::{BatchExecutor, BatchMode, BatchRunRequest};
 use rupost::variable::VariableContext;
 use std::collections::HashMap;
@@ -80,6 +81,9 @@ async fn test_serial_mode_shares_session_and_persists_per_file() {
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -174,6 +178,9 @@ async fn test_parallel_mode_never_persists_worker_cookies() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();

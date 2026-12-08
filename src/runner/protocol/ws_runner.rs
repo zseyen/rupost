@@ -3,10 +3,6 @@
     clippy::needless_borrow,
     clippy::too_many_arguments
 )]
-use reqwest::header::HeaderMap;
-use std::time::{Duration, Instant};
-use tracing::{error, info, warn};
-
 use crate::assertion::evaluate_assertions;
 use crate::history::model::RequestSnapshot;
 use crate::http::{Request, Response};
@@ -20,6 +16,9 @@ use crate::ws::{
     FrameDirection, MsgPackDecoder, WsAction, WsActionParser, WsClientConfig, WsFrame, WsFrameType,
     WsSession,
 };
+use reqwest::header::HeaderMap;
+use std::time::{Duration, Instant};
+use tracing::{error, info, warn};
 
 pub struct WsRunner;
 
@@ -353,6 +352,7 @@ impl WsRunner {
                 capture_warnings
             },
             is_teardown: false,
+            phase: crate::runner::types::ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

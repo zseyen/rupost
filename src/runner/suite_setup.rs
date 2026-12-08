@@ -1,4 +1,5 @@
 use crate::Result;
+use crate::RupostError;
 use crate::diagnostics::{StderrWarningSink, WarningSeverity, WarningSink};
 use crate::middleware::resolve_cookie_path;
 use crate::plugin::pipeline::PluginRuntimeOptions;
@@ -9,13 +10,13 @@ use crate::runner::executor_factory::discover_plugin_registry;
 use crate::runner::{TestExecutor, TestSuiteOptions};
 use crate::security::fs::env_flag_enabled;
 use crate::variable::var_state::{backfill_missing, load_var_state};
-use crate::variable::{ConfigLoader, VariableContext};
+use crate::variable::{ConfigLoader, EnvFileParser, VariableContext, parse_var_specs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// 加载工作区配置、环境变量文件与 `--var` 覆盖，构造套件变量上下文。
-pub(crate) fn load_suite_context(options: &TestSuiteOptions) -> VariableContext {
+/// 加载工作区配置、环境变量文件、现场 `--site-file` 与 `--var` 覆盖，构造套件变量上下文。
+pub(crate) fn load_suite_context(options: &TestSuiteOptions) -> Result<VariableContext> {
     load_suite_context_with_sink(options, &StderrWarningSink)
 }
 
@@ -23,7 +24,8 @@ pub(crate) fn load_suite_context(options: &TestSuiteOptions) -> VariableContext 
 pub(crate) fn load_suite_context_with_sink(
     options: &TestSuiteOptions,
     sink: &dyn WarningSink,
-) -> VariableContext {
+) -> Result<VariableContext> {
+    // 优先级低 → 高：environments/.env 基座 → site-file → CLI --var
     let (mut var_context, warnings) = ConfigLoader::load_context_with_var_specs_base(
         options.env.as_deref(),
         &options.var,
@@ -32,6 +34,16 @@ pub(crate) fn load_suite_context_with_sink(
     );
     for warning in &warnings {
         sink.emit(WarningSeverity::Alert, "suite_setup", warning);
+    }
+    if let Some(site_path) = options.site_file.as_deref() {
+        let pairs = EnvFileParser::parse_file(site_path)
+            .map_err(|e| RupostError::ParseError(format!("--site-file 读取失败: {e}")))?;
+        let cli_vars = parse_var_specs(&options.var);
+        for (k, v) in pairs {
+            if !cli_vars.contains_key(&k) {
+                var_context.insert(&k, &v);
+            }
+        }
     }
     var_context.set_default_scheme(&options.default_scheme);
     // R-2 免重填：--var-state 回灌为最低优先级层（只补缺；缺失静默、损坏指名告警）
@@ -59,7 +71,7 @@ pub(crate) fn load_suite_context_with_sink(
             }
         }
     }
-    var_context
+    Ok(var_context)
 }
 
 /// 装配插件注册表与运行时降级/门禁选项；即使发现失败也返回空注册表而非 None，
@@ -126,7 +138,7 @@ mod tests {
             ..Default::default()
         };
         let sink = BufferedWarningSink::new();
-        let _ctx = load_suite_context_with_sink(&opts, &sink);
+        let _ctx = load_suite_context_with_sink(&opts, &sink).unwrap();
         let msgs = sink.messages();
         assert!(
             msgs.iter().any(|m| m.contains("--var-state 文件损坏")),
@@ -193,7 +205,7 @@ mod tests {
             ..Default::default()
         };
         let sink = BufferedWarningSink::new();
-        let ctx = load_suite_context_with_sink(&opts, &sink);
+        let ctx = load_suite_context_with_sink(&opts, &sink).unwrap();
         assert_eq!(ctx.get("token").as_deref(), Some("tok-123"));
         let recs = sink.records();
         assert!(

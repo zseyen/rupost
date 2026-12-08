@@ -263,6 +263,7 @@ mod tests {
 
     fn sample_entry() -> ExecutionSnapshotEntry {
         ExecutionSnapshotEntry {
+            phase: "main".to_string(),
             request_number: 1,
             name: None,
             file_path: "t.http".to_string(),

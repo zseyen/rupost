@@ -10,6 +10,8 @@
 | --- | ------ |
 | `,` | Toggle dark/light theme |
 | `?` | Toggle this help panel |
+| `z` | Toggle zoom for active panel |
+| `w` | Toggle line wrap in preview/results |
 | `q` | Safe quit (unsaved-changes gate) |
 | `Tab` | Switch active panels (Files -> Editor -> Response) |
 | `BackTab` | Cycle panels in reverse |

@@ -13,8 +13,18 @@ pub fn handle_mouse(state: &mut AppState, mouse_event: MouseEvent) {
     if mouse_event.kind != MouseEventKind::Down(MouseButton::Left) {
         return;
     }
+    // Zoom 模式下焦点面板占满全屏：非 Files 面板禁止按三栏宽度误切回侧边栏；
+    // Files 全屏时按全宽 Stacked 语义处理列表点击
+    let layout_for_hit = if state.zoomed {
+        if state.active_panel != Panel::Files {
+            return;
+        }
+        crate::tui::state::LayoutMode::Stacked
+    } else {
+        state.layout_mode
+    };
     let hit = nav::hit_test(
-        state.layout_mode,
+        layout_for_hit,
         state.terminal_width,
         state.terminal_height,
         mouse_event.column,
@@ -95,5 +105,26 @@ mod tests {
         };
         handle_mouse(&mut state, click_response);
         assert_eq!(state.active_panel, Panel::Response);
+    }
+
+    #[tokio::test]
+    async fn test_mouse_click_in_zoomed_response_does_not_switch_to_files() {
+        let mut state = AppState::new();
+        state.terminal_width = 120;
+        state.terminal_height = 30;
+        state.layout_mode = crate::tui::state::LayoutMode::Wide;
+        state.active_panel = Panel::Response;
+        state.zoomed = true;
+
+        // Zoom 模式下点击屏幕最左侧 (x = 2, y = 5) 不得误切回 Files 侧边栏
+        let click_left = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        };
+        handle_mouse(&mut state, click_left);
+        assert_eq!(state.active_panel, Panel::Response);
+        assert!(state.zoomed);
     }
 }

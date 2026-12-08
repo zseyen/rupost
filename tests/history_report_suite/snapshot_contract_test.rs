@@ -694,6 +694,7 @@ fn test_redaction_contract_headers_query_body_and_ai_parity() {
         name: None,
         file_path: "t.http".to_string(),
         success: true,
+        phase: "main".to_string(),
         outcome: ExecutionOutcome::Pass,
         status: Some(200),
         duration_us: 100,

@@ -83,6 +83,7 @@ fn sample_failed_reports() -> Vec<rupost::report::JsonFileReport> {
                 response_body_snippet: Some(r#"{"error":"unauthorized"}"#.to_string()),
                 masking: None,
                 absent_satisfied_count: None,
+                phase: "main".to_string(),
             },
             rupost::report::JsonTestReport {
                 request_number: 2,
@@ -110,6 +111,7 @@ fn sample_failed_reports() -> Vec<rupost::report::JsonFileReport> {
                 response_body_snippet: Some(r#"{"error":"unauthorized"}"#.to_string()),
                 masking: None,
                 absent_satisfied_count: None,
+                phase: "main".to_string(),
             },
         ],
     }]
@@ -336,6 +338,7 @@ fn test_cli_ai_triage_accepts_snapshot_and_hidden_legacy_alias_and_rejects_confl
             name: Some("GetOrder".to_string()),
             file_path: "smoke.http".to_string(),
             success: false,
+            phase: "main".to_string(),
             outcome: rupost::history::model::ExecutionOutcome::Fail,
             status: Some(504),
             duration_us: 527_000,
@@ -511,6 +514,7 @@ fn test_triage_path_not_found_on_compare_json_contract() {
             status: Some(200),
             duration_ms: 4,
             success: false,
+            phase: "main".to_string(),
             error: None,
             skipped: false,
             degraded: false,

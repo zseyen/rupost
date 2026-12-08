@@ -14,6 +14,7 @@
 
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
 use rupost::parser::HttpFileParser;
+use rupost::runner::engine::batch::SeedStage;
 use rupost::runner::{BatchExecutor, BatchMode, BatchRunRequest, TestExecutor};
 use rupost::variable::VariableContext;
 use std::collections::HashMap;
@@ -166,6 +167,9 @@ async fn test_global_capture_visible_across_files_via_shared_store() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -275,6 +279,9 @@ async fn test_neg1_not_contains_fails_when_present_and_passes_when_absent_e2e() 
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();

@@ -57,6 +57,14 @@ fn is_non_empty_cookie_state(state: &serde_json::Value) -> bool {
     !matches!(state, serde_json::Value::Null) && !state.as_array().is_some_and(Vec::is_empty)
 }
 
+/// Seed 冻结快照 ⊕ 依赖边 Cookie：有依赖用依赖（父已含 seed 闭包），否则用 Stage1 初始快照
+pub(crate) fn resolve_worker_cookie(
+    dep_cookie: Option<serde_json::Value>,
+    initial_seed_cookie: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    dep_cookie.or(initial_seed_cookie)
+}
+
 /// 并行 worker 并发上限（07 F0 C-F0-5 / N1：防止资源耗尽；CLI 侧 0 值已拒收，此处为
 /// TUI/Web 等其他入口的最后一道不变量）
 pub const MAX_CONCURRENCY: usize = 256;
@@ -83,10 +91,12 @@ pub struct ParallelScheduler<'a> {
     context: &'a mut VariableContext,
     concurrency: usize,
     fail_fast: bool,
+    /// Stage1 Seed Barrier 冻结的 Cookie 快照（根文件 worker 无依赖时导入）
+    initial_cookie_state: Option<serde_json::Value>,
 }
 
 impl<'a> ParallelScheduler<'a> {
-    /// 创建一个新的并行调度器实例
+    /// 创建一个新的并行调度器实例（Seed Cookie 经 [`Self::with_initial_cookie`] 注入）
     pub fn new(
         executor: &'a TestExecutor,
         execution_order: Vec<PathBuf>,
@@ -104,7 +114,14 @@ impl<'a> ParallelScheduler<'a> {
             context,
             concurrency,
             fail_fast,
+            initial_cookie_state: None,
         }
+    }
+
+    /// 注入 Stage1 Seed Barrier 冻结的 Cookie 快照（根文件 worker 无依赖时导入）
+    pub fn with_initial_cookie(mut self, cookie: Option<serde_json::Value>) -> Self {
+        self.initial_cookie_state = cookie;
+        self
     }
 
     /// 根据主执行器插件配置与给定 Cookie 状态创建临时执行器（供 worker 与并行 `@teardown` 复用）。
@@ -153,6 +170,7 @@ impl<'a> ParallelScheduler<'a> {
 
         let mut files_map = self.files_map;
         let base_worker_config = WorkerExecutorConfig::from_executor(self.executor);
+        let initial_cookie_state = self.initial_cookie_state.clone();
 
         for file_path in &execution_order {
             if let Some(parsed_file) = files_map.remove(file_path) {
@@ -162,6 +180,7 @@ impl<'a> ParallelScheduler<'a> {
                 let started_files_clone = Arc::clone(&started_files);
                 let worker_config = base_worker_config.clone();
                 let fail_fast = self.fail_fast;
+                let initial_cookie_state = initial_cookie_state.clone();
 
                 // 节点在进入线程前的基础 Context
                 let base_context = self.context.clone();
@@ -229,9 +248,11 @@ impl<'a> ParallelScheduler<'a> {
                     let mut worker_context = base_context.clone();
                     worker_context.extend(dep_vars);
 
-                    // 5. 实例化当前的 Executor，继承主插件体系并载入前置 Cookie 状态
+                    // 5. 实例化当前的 Executor：依赖边 Cookie 优先，否则 Seed 初始快照
+                    let worker_cookie =
+                        resolve_worker_cookie(dep_cookie_state, initial_cookie_state.clone());
                     let worker_executor =
-                        Self::build_executor_with_state(&worker_config, dep_cookie_state);
+                        Self::build_executor_with_state(&worker_config, worker_cookie);
 
                     // 6. 执行真正的测试
                     let res = worker_executor

@@ -38,9 +38,12 @@ pub fn render(frame: &mut Frame, area: Rect, state: &mut AppState) {
 
     // 2. 根据 Tab 内容切片渲染
     let viewport_height = chunks[1].height.saturating_sub(2) as usize; // 排除 Borders
-    let block = Block::default()
+    let mut block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
+    if state.zoomed {
+        block = block.title(" [ZOOM] ");
+    }
 
     match state.active_sidebar_tab {
         SidebarTab::Files => {

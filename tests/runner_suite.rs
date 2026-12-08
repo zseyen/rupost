@@ -24,6 +24,8 @@ mod no_history_test;
 #[cfg(unix)]
 #[path = "runner_suite/on_failure_test.rs"]
 mod on_failure_test;
+#[path = "runner_suite/preflight_and_seed_test.rs"]
+mod preflight_and_seed_test;
 #[path = "runner_suite/query_params_test.rs"]
 mod query_params_test;
 #[path = "runner_suite/replay_contract_test.rs"]

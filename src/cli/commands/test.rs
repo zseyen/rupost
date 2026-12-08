@@ -48,6 +48,10 @@ pub struct TestArgs {
     #[arg(long, value_name = "FILE")]
     pub env_file: Option<String>,
 
+    /// 现场/硬件变量文件（如 site-hw.env；覆盖环境配置，低于 CLI --var）
+    #[arg(long, value_name = "FILE")]
+    pub site_file: Option<String>,
+
     /// Show detailed request/response information
     #[arg(short, long)]
     pub verbose: bool,
@@ -158,4 +162,25 @@ pub struct TestArgs {
     /// 放行工作区本地 ./.rupost/plugins 插件（默认隔离，防恶意仓库 RCE）
     #[arg(long)]
     pub allow_project_plugins: bool,
+
+    /// M1 C2-2（R6）：套件前先跑部署预检——任一不满足即短路 exit 2，不进 @seed/主测试
+    #[arg(long)]
+    pub preflight: bool,
+
+    /// M1 C2-3（W11）：仅执行 Stage 1（@seed 前置准备）后退出——主测试与
+    /// teardown 不执行（0 业务外发）
+    #[arg(long, conflicts_with = "skip_seed")]
+    pub seed_only: bool,
+
+    /// M1 C2-3（W12）：跳过 Stage 1 直进主测试（seed 占位 skipped，teardown 照常）
+    #[arg(long)]
+    pub skip_seed: bool,
+
+    /// M1 C2-3：Stage 1 只执行 @name 含该子串的 seed 请求
+    #[arg(long, value_name = "NAME")]
+    pub seed_filter: Option<String>,
+
+    /// M1 C2-3（W20）：渲染脱敏预演——0 外发 exit 0（@seed site 变量预检照常生效）
+    #[arg(long)]
+    pub dry_run: bool,
 }

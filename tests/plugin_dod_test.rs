@@ -129,6 +129,9 @@ async fn test_dod_100_requests_suite_cache_spawns_at_most_twice() {
             mode: BatchMode::Parallel,
             concurrency: 8,
             fail_fast: false,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -313,6 +316,9 @@ async fn test_dod_parallel_fail_fast_kills_slow_plugin_process_group() {
             mode: BatchMode::Parallel,
             concurrency: 2,
             fail_fast: true,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -430,6 +436,9 @@ async fn test_dod_parallel_multi_stage_plugins_across_multiple_files() {
             mode: BatchMode::Parallel,
             concurrency: 3,
             fail_fast: false,
+            seed_stage: rupost::runner::engine::batch::SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();

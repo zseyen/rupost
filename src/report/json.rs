@@ -65,6 +65,16 @@ pub struct JsonTestReport {
     /// C2-CS-2：通过缺失空满足（`absent -> pass`）通过的否定断言计数（仅 > 0 时序列化，保持既有报告 schema 稳定）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absent_satisfied_count: Option<usize>,
+    /// M1 C2-3（F-08/W23）：执行阶段三态 seed/main/teardown（恒序列化——键集合
+    /// 稳定，W23 契约锁死；CI 按 phase 分面统计）。反序列化缺省 main——
+    /// M0 前的旧报告仍可被 `ai triage` / 离线渲染消费（向后兼容红线）
+    #[serde(default = "default_json_phase")]
+    pub phase: String,
+}
+
+/// M1 C2-3：旧 JSON 报告 phase 缺省归主测试
+fn default_json_phase() -> String {
+    "main".to_string()
 }
 
 /// 单条断言的 JSON 报告（保留 expected/actual/stream_event_index 供 E2/E5 分诊）
@@ -183,6 +193,7 @@ pub fn build_json_reports_full(
                         request_number: r.request_number,
                         name: r.name.clone(),
                         method: r.method.clone(),
+                        phase: r.phase.as_str().to_string(),
                         url: mask_explicit(policy.redact_url_with_pii(&r.url)),
                         // WP-P2a：稳定定位行号（构造器缺省 None 的字段显式透传）
                         source_line: r.source_line,
@@ -445,6 +456,7 @@ mod tests {
             warnings: vec!["token=leaky_token_123 appeared in warning".to_string()],
             source_line: Some(3),
             is_teardown: false,
+            phase: crate::runner::types::ExecutionPhase::Main,
             degraded: false,
             plugin_duration_us: None,
             connect_span: None,

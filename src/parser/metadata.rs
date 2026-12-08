@@ -1,6 +1,6 @@
 use crate::parser::types::{
     Metadata, ParseError, ParseResult, ParsedPluginDirective, ParsedPluginStage,
-    ParsedVariableCapture, RequestMetadata,
+    ParsedVariableCapture, RequestMetadata, SeedKind,
 };
 use std::time::Duration;
 
@@ -48,6 +48,7 @@ pub fn parse_metadata_at(line: &str, line_no: usize) -> ParseResult<Option<Metad
         "@decoder" => parse_decoder(content).map(Some),
         "@diagnose" => parse_diagnose(content).map(Some),
         "@teardown" => Ok(Some(Metadata::Teardown)),
+        "@seed" => parse_seed(content, line_no).map(Some),
         "@sensitive" => parse_key_list(content).map(|keys| Some(Metadata::Sensitive(keys))),
         "@no-redact" => parse_key_list(content).map(|keys| Some(Metadata::NoRedact(keys))),
         "@auth" | "@transform" | "@sign" | "@plugin" => {
@@ -111,6 +112,9 @@ pub fn apply_metadata(metadata: &Metadata, target: &mut RequestMetadata) {
         Metadata::Teardown => {
             target.is_teardown = true;
         }
+        Metadata::Seed(kind) => {
+            target.seed = Some(kind.clone());
+        }
         Metadata::Sensitive(keys) => {
             target.sensitive_keys.extend(keys.clone());
         }
@@ -124,6 +128,81 @@ pub fn apply_metadata(metadata: &Metadata, target: &mut RequestMetadata) {
 }
 
 // === 各个解析器实现 ===
+
+// === @seed 解析与装配点校验（M1 C2-3 / F-06） ===
+
+/// `# @seed [env | site | secret | ensure [<probe-url>]]`——裸 `@seed` 缺省 [`SeedKind::Env`]
+fn parse_seed(content: &str, line_no: usize) -> ParseResult<Metadata> {
+    let tokens: Vec<&str> = content.split_whitespace().collect();
+    let unexpected = |extra: &str| ParseError::InvalidMetadata {
+        line: line_no, // KI-22：报真实行号
+        message: format!(
+            "Invalid @seed syntax: unexpected argument `{extra}` (example: `# @seed ensure {{{{base}}}}/items/42`)"
+        ),
+    };
+    let kind = match tokens.first().copied() {
+        // 四型严格分词：多余参数一律显式拒绝（与 ensure 同严格度，防拼写
+        // 漂移静默吞参——如 `@seed envs` 走未知 kind 报错而非误配 env）
+        None | Some("env") | Some("site") | Some("secret") => {
+            if let Some(extra) = tokens.get(1) {
+                return Err(unexpected(extra));
+            }
+            match tokens.first().copied() {
+                Some("site") => SeedKind::Site,
+                Some("secret") => SeedKind::Secret,
+                _ => SeedKind::Env,
+            }
+        }
+        Some("ensure") => {
+            if let Some(extra) = tokens.get(2) {
+                return Err(unexpected(extra));
+            }
+            SeedKind::Ensure {
+                probe_url: tokens.get(1).map(|s| (*s).to_string()),
+            }
+        }
+        Some(other) => {
+            return Err(ParseError::InvalidMetadata {
+                line: line_no,
+                message: format!(
+                    "Invalid @seed kind `{other}`. Valid kinds: env | site | secret | ensure [<probe-url>] (bare `@seed` defaults to env)"
+                ),
+            });
+        }
+    };
+    Ok(Metadata::Seed(kind))
+}
+
+/// M1 C2-3 装配点校验（F-02 互斥 + F-06 ensure 方法规则）——需要请求方法与
+/// 真实行号上下文，在 http_file 装配 `ParsedRequest` 处调用；解析期报
+/// `ParseError` → 套件载入即 exit 2（AF-5 校验先行同流）
+pub fn validate_seed_consistency(
+    method: Option<&str>,
+    metadata: &RequestMetadata,
+    line_no: usize,
+) -> ParseResult<()> {
+    let Some(kind) = &metadata.seed else {
+        return Ok(());
+    };
+    if metadata.is_teardown {
+        return Err(ParseError::InvalidMetadata {
+            line: line_no,
+            message:
+                "@seed 与 @teardown 互斥：同一请求不得同时标记（seed 是写入前置，teardown 是清理收尾）"
+                    .to_string(),
+        });
+    }
+    if let SeedKind::Ensure { probe_url: None } = kind
+        && method.is_some_and(|m| m.eq_ignore_ascii_case("POST"))
+    {
+        return Err(ParseError::InvalidMetadata {
+            line: line_no,
+            message: "@seed ensure 缺少 <probe-url>：POST 集合接口无幂等探测位，必须显式给出探测 URL（example: `# @seed ensure {{base}}/items/42`）"
+                .to_string(),
+        });
+    }
+    Ok(())
+}
 
 /// 解析以逗号或空白字符分隔的键名列表，统一小写化并过滤空项
 fn parse_key_list(content: &str) -> ParseResult<Vec<String>> {
@@ -897,6 +976,95 @@ mod tests {
                 }
                 other => panic!("expected InvalidMetadata for {input}, got: {other:?}"),
             }
+        }
+    }
+
+    /// M1 C2-3（F-06）：@seed 四型解析表——裸缺省 Env、显式三型、ensure 含/缺
+    /// probe-url；行号真实上报（KI-22 同流）
+    #[test]
+    fn seed_parse_table() {
+        let cases = [
+            ("@seed", SeedKind::Env),
+            ("@seed env", SeedKind::Env),
+            ("  @seed  site  ", SeedKind::Site),
+            ("@seed secret", SeedKind::Secret),
+            ("@seed ensure", SeedKind::Ensure { probe_url: None }),
+            (
+                "@seed ensure {{base}}/items/42",
+                SeedKind::Ensure {
+                    probe_url: Some("{{base}}/items/42".to_string()),
+                },
+            ),
+        ];
+        for (line, want) in cases {
+            let parsed = parse_metadata_at(line, 7).unwrap();
+            assert!(
+                matches!(&parsed, Some(Metadata::Seed(k)) if *k == want),
+                "{line:?} -> {parsed:?}"
+            );
+        }
+    }
+
+    /// M1 C2-3：@seed 语法错误表——未知 kind、ensure 多余参数，均指名真实行号
+    #[test]
+    fn seed_parse_errors_table() {
+        for (line, fragment, line_no) in [
+            ("@seed bootstrap", "Invalid @seed kind", 3usize),
+            (
+                "@seed ensure {{base}}/a {{base}}/b",
+                "unexpected argument",
+                11,
+            ),
+            // 严格性对齐（review 审计）：env/site/secret 同样拒绝多余参数
+            ("@seed env prod", "unexpected argument", 5),
+            ("@seed site {{base}}", "unexpected argument", 7),
+        ] {
+            match parse_metadata_at(line, line_no) {
+                Err(ParseError::InvalidMetadata { line, message }) => {
+                    assert_eq!(line, line_no, "必须报真实行号: {message}");
+                    assert!(message.contains(fragment), "{line_no}: {message}");
+                }
+                other => panic!("expected InvalidMetadata for {line:?}, got: {other:?}"),
+            }
+        }
+    }
+
+    /// M1 C2-3 装配点校验表（F-02 互斥 + F-06 ensure 方法规则）：
+    /// PUT/PATCH 缺省同 URL 探测合法；POST 集合接口必须显式 probe-url
+    /// （大小写不敏感）；显式 probe 后 POST 合法；非 seed 请求免检
+    #[test]
+    fn seed_consistency_table() {
+        let ensure_no_probe = RequestMetadata {
+            seed: Some(SeedKind::Ensure { probe_url: None }),
+            ..Default::default()
+        };
+        let ensure_with_probe = RequestMetadata {
+            seed: Some(SeedKind::Ensure {
+                probe_url: Some("{{base}}/items/42".to_string()),
+            }),
+            ..Default::default()
+        };
+
+        assert!(validate_seed_consistency(Some("PUT"), &ensure_no_probe, 1).is_ok());
+        assert!(validate_seed_consistency(Some("PATCH"), &ensure_no_probe, 1).is_ok());
+        assert!(validate_seed_consistency(Some("GET"), &ensure_no_probe, 1).is_ok());
+        assert!(validate_seed_consistency(Some("POST"), &ensure_no_probe, 2).is_err());
+        assert!(validate_seed_consistency(Some("post"), &ensure_no_probe, 2).is_err());
+        assert!(validate_seed_consistency(Some("POST"), &ensure_with_probe, 3).is_ok());
+        assert!(validate_seed_consistency(Some("DELETE"), &RequestMetadata::default(), 5).is_ok());
+
+        // F-02：@seed 与 @teardown 互斥（装配点后检——指令书写顺序无关）
+        let mut both = RequestMetadata {
+            seed: Some(SeedKind::Env),
+            ..Default::default()
+        };
+        both.is_teardown = true;
+        match validate_seed_consistency(Some("PUT"), &both, 4) {
+            Err(ParseError::InvalidMetadata { line, message }) => {
+                assert_eq!(line, 4);
+                assert!(message.contains("互斥"), "{message}");
+            }
+            other => panic!("expected mutual-exclusion error, got: {other:?}"),
         }
     }
 }

@@ -1,6 +1,7 @@
 use crate::Result;
 use crate::RupostError;
 use crate::parser::scanner::DirectoryScanner;
+use crate::parser::types::SeedKind;
 use crate::runner::on_failure;
 use crate::runner::selector;
 use crate::runner::suite_setup::{build_suite_executor, load_suite_context};
@@ -30,6 +31,8 @@ pub struct TestSuiteOptions {
     pub env: Option<String>,
     pub var: Vec<String>,
     pub env_file: Option<String>,
+    /// 现场/硬件变量文件（覆盖环境配置与 .env，低于 CLI --var）
+    pub site_file: Option<String>,
     pub verbose: bool,
     pub no_cookies: bool,
     pub cookie_file: Option<String>,
@@ -72,6 +75,12 @@ pub struct TestSuiteOptions {
     /// `--with-deps`（R-1 免重填）：`--only` 时按拓扑序先执行目标文件的
     /// `@depends-on` 依赖闭包（上游登录/取号自动先跑）
     pub with_deps: bool,
+    /// M1 C2-3：@seed Stage 1 编排——seed_only（--seed-only）/ skip_seed
+    /// （--skip-seed）/ seed_filter（@name 子串过滤）/ dry_run（0 外发预演）
+    pub seed_only: bool,
+    pub skip_seed: bool,
+    pub seed_filter: Option<String>,
+    pub dry_run: bool,
     /// `--var-state`（R-2 免重填）：捕获变量持久化文件；结束落盘、启动回灌（最低优先级层）
     pub var_state: Option<String>,
     /// B1/KI-14（M0-Pre C1-0b）：显式危险开关——CLI `--var` 注入键默认**不落盘**
@@ -99,6 +108,7 @@ impl Default for TestSuiteOptions {
             env: None,
             var: Vec::new(),
             env_file: None,
+            site_file: None,
             verbose: false,
             // 与 CLI 默认语义一致：默认启用 cookie 会话
             no_cookies: false,
@@ -114,6 +124,10 @@ impl Default for TestSuiteOptions {
             contract_strict: false,
             mask_snapshot: false,
             mask_secret_values: Vec::new(),
+            seed_only: false,
+            skip_seed: false,
+            seed_filter: None,
+            dry_run: false,
             max_snapshot_body_bytes: None,
             timing_off: false,
             allow_missing_plugins: false,
@@ -247,7 +261,7 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
     };
 
     // 4 & 5. 加载配置上下文与构建 TestExecutor（含环境变量、Cookie 策略与插件装配）
-    let mut var_context = load_suite_context(options);
+    let mut var_context = load_suite_context(options)?;
     let executor = build_suite_executor(options)?;
     let batch_executor = BatchExecutor::new(executor);
 
@@ -278,6 +292,60 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
         )));
     }
 
+    // M1 C2-3（F-09）：静态依赖校验——@seed 不得引用主阶段（非 seed）@capture
+    // 变量（Stage 1 先于主测试执行，引用必然未定义；seed→seed 依赖按屏障内
+    // 串行顺序合法）。载入期报 ParseError → exit 2（AF-5 校验先行同流，0 外发）
+    {
+        let mut main_captures: std::collections::BTreeSet<String> = Default::default();
+        for parsed in files_map.values() {
+            for r in &parsed.requests {
+                if r.metadata.seed.is_none() {
+                    for c in &r.metadata.captures {
+                        main_captures.insert(c.name.clone());
+                    }
+                }
+            }
+        }
+        for path in &execution_order {
+            let Some(parsed) = files_map.get(path) else {
+                continue;
+            };
+            for r in &parsed.requests {
+                let Some(kind) = &r.metadata.seed else {
+                    continue;
+                };
+                let mut refs = crate::variable::VariableResolver::placeholder_names(r);
+                if let SeedKind::Ensure {
+                    probe_url: Some(probe),
+                } = kind
+                {
+                    refs.extend(crate::variable::VariableResolver::placeholder_names_in(
+                        probe,
+                    ));
+                }
+                let hit: Vec<String> = refs
+                    .into_iter()
+                    .filter(|t| {
+                        // {{var}} → 裸名比对捕获集
+                        let bare = t.trim_start_matches('{').trim_end_matches('}');
+                        main_captures.contains(bare)
+                    })
+                    .collect();
+                if !hit.is_empty() {
+                    return Err(crate::RupostError::ParseError(format!(
+                        "F-09 静态依赖违规：{}:{} 的 @seed 引用了主阶段 @capture 变量 {}——seed 先于主测试执行，请改为 seed 内 @capture 或前置 seed",
+                        path.display(),
+                        r.metadata
+                            .source_line
+                            .map(|l| l.to_string())
+                            .unwrap_or_else(|| "?".to_string()),
+                        hit.join(", ")
+                    )));
+                }
+            }
+        }
+    }
+
     let batch_request = BatchRunRequest {
         execution_order,
         dependencies,
@@ -286,6 +354,15 @@ pub async fn execute_test_suite(options: &TestSuiteOptions) -> Result<TestSuiteO
         mode: batch_mode,
         concurrency: options.concurrency,
         fail_fast: options.fail_fast,
+        seed_stage: if options.seed_only {
+            crate::runner::engine::batch::SeedStage::Only
+        } else if options.skip_seed {
+            crate::runner::engine::batch::SeedStage::Skip
+        } else {
+            crate::runner::engine::batch::SeedStage::Run
+        },
+        seed_filter: options.seed_filter.clone(),
+        dry_run: options.dry_run,
     };
 
     let mut batch_results = batch_executor.execute_batch(batch_request).await?;

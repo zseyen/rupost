@@ -7,6 +7,7 @@
 // 进程级静音历史落盘（tests/common/mod.rs：pre-main 执行，勿删）
 use rupost::http::diagnose_url;
 use rupost::parser::HttpFileParser;
+use rupost::runner::engine::batch::SeedStage;
 
 use rupost::runner::{BatchExecutor, BatchMode, BatchRunRequest, TestExecutor};
 use rupost::variable::VariableContext;
@@ -52,6 +53,9 @@ async fn test_batch_json_report_schema_exact_fields() {
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -94,6 +98,7 @@ async fn test_batch_json_report_schema_exact_fields() {
         "error",
         "method",
         "name",
+        "phase",
         "request_number",
         "masking",
         "response_body_snippet",
@@ -260,6 +265,9 @@ async fn test_batch_json_report_schema_failed_result_shape() {
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();
@@ -340,6 +348,9 @@ async fn test_absent_satisfied_observability_in_batch_summary_and_json_report() 
             mode: BatchMode::Serial,
             concurrency: 1,
             fail_fast: false,
+            seed_stage: SeedStage::Run,
+            seed_filter: None,
+            dry_run: false,
         })
         .await
         .unwrap();

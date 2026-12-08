@@ -215,6 +215,24 @@ pub struct RequestMetadata {
 
     /// 显式声明的豁免键（@no-redact，从脱敏策略中豁免）
     pub no_redact_keys: Vec<String>,
+
+    /// M1 C2-3：@seed 阶段标记（F-08；与 is_teardown 互斥——校验在
+    /// `validate_seed_consistency`，http_file 装配点按真实行号报 ParseError）
+    pub seed: Option<SeedKind>,
+}
+
+/// M1 C2-3（F-06）：`# @seed` 的种子类型（裸 `# @seed` 缺省 [`SeedKind::Env`]）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeedKind {
+    /// 幂等写入：先探测（PUT/PATCH 缺省同 URL GET；POST 集合接口必须显式给
+    /// probe-url，装配点 ParseError）——2xx 跳过写入、404 执行写入、其余判失败
+    Ensure { probe_url: Option<String> },
+    /// 普通环境准备（缺省）：请求即写入，@capture 产物进上下文
+    Env,
+    /// 现场准备：执行前预渲染严检未解析变量，命中 `SeedInputError`（exit 2、0 外发）
+    Site,
+    /// 密钥准备：@capture 产出的新值追加进脱敏集（secret_values + RedactionPolicy）
+    Secret,
 }
 
 /// 解析出的元数据指令（中间状态）
@@ -243,6 +261,8 @@ pub enum Metadata {
     Diagnose(bool),
     /// M3：清理请求标记（无参数）
     Teardown,
+    /// M1 C2-3（F-06/F-08）：@seed 阶段标记
+    Seed(SeedKind),
     /// 显式声明的敏感键列表（@sensitive）
     Sensitive(Vec<String>),
     /// 显式声明的豁免键列表（@no-redact）

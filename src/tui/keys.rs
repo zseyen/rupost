@@ -53,6 +53,18 @@ pub const REGISTRY: &[KeyBinding] = &[
         tone: Tone::Accent,
     },
     KeyBinding {
+        key: "z",
+        scope: Scope::Global,
+        action: "Toggle zoom for active panel",
+        tone: Tone::Accent,
+    },
+    KeyBinding {
+        key: "w",
+        scope: Scope::Global,
+        action: "Toggle line wrap in preview/results",
+        tone: Tone::Accent,
+    },
+    KeyBinding {
         key: "q",
         scope: Scope::Global,
         action: "Safe quit (unsaved-changes gate)",

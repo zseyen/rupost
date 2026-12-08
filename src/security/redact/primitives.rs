@@ -772,6 +772,27 @@ mod body_masking_tests {
         assert_eq!(masked(&once), once, "幂等");
     }
 
+    /// 失败报告的 JSON 响应片段走 `redact_and_truncate_body`。
+    /// 非敏感键下的厂商 token（`sk_live_*`）必须按值形态掩码，与纯文本路径一致。
+    /// 当前 JSON 分支只按键名和 PII 打码，字符串叶子不跑 `mask_inline_secrets`，本测试为红灯。
+    #[test]
+    fn json_body_redacts_vendor_token_under_plain_key() {
+        let body = r#"{"sk":"sk_live_abcdefghijklmnop","note":"ok"}"#;
+        let out = redact_and_truncate_body(body, 4096);
+        assert!(
+            !out.contains("sk_live_abcdefghijklmnop"),
+            "vendor token leaked into JSON body mask: {out}"
+        );
+        assert!(
+            out.contains("sk_live_[REDACTED]"),
+            "prefix should remain for forensics: {out}"
+        );
+        assert!(
+            out.contains("\"note\":\"ok\"") || out.contains("\"note\": \"ok\""),
+            "{out}"
+        );
+    }
+
     /// N14 决策表：带引号的敏感键值（secret="…" / password='…'）必须掩码且保留引号
     #[test]
     fn mask_quoted_secret_values_decision_table() {

@@ -69,7 +69,7 @@
 - **背景**：故障移交需同时满足“开发机一键复现”与“跨人/工单零凭据、零 PII 泄漏”。
 - **决策**：
   1. **Schema v1.0 兼容纪律**：`ExecutionSnapshotFile`、`IncidentManifest`、`JsonTestReport` 长期维持 `schema_version = "1.0"`，新增字段一律 `#[serde(default, skip_serializing_if = ...)]` 只追加演进。
-  2. **复现包防线**：`--incident-out` 仅在存在失败时创建、拒绝覆盖已有目录/软链、强制 `masking = "secrets"`、绝不复制原始 `.http`/`.md`；消费端 `open_incident_bundle` 逐件核验 `artifact_digests`（SHA-256 缺失/不匹配一律 `exit 2` 拒跑）；未回填 `[REDACTED]` 拒绝外发（`exit 2`）。
+  2. **复现包防线与重放语义分工**：`--incident-out` 仅在存在失败时创建、拒绝覆盖已有目录/软链、强制 `masking = "secrets"`（不可关闭）、绝不复制原始 `.http`/`.md`；消费端 `open_incident_bundle` 逐件核验 `artifact_digests`（SHA-256 缺失/不匹配一律 `exit 2` 拒跑）；未回填 `[REDACTED]` 拒绝外发（`exit 2`）。`rupost replay` 专注快照基线 Diff（`baseline(snapshot)` vs `target`），**验证修复统一走 `rupost t ./inc/repro.http`**（#26 拍板）；`--save-snapshot` 与 `history.jsonl` 采用统一可配置落盘机制（配置项控制默认脱敏/明文，CLI 旗标可覆盖，文件权限 `0600`，#30 拍板）。
   3. **脱敏判定优先级（SSOT）**：`@sensitive` > 配置 `extra_keys` > 内置硬键 `EXACT`（`authorization`/`cookie` 等 8 键，**永不可豁免**）> 豁免层（`@no-redact`/`ignore_keys` 仅作用于模糊子串层）> 内置 `SUBSTRINGS` > 不敏感；Header / URL Query / Body / 失败片段 / 日志出口统一复用 `RedactionPolicy` + `mask_pii` + `mask_inline_secrets`。
 - **影响**：实现“默认安全失败（fail-closed）”，跨团队交接复现包与本机 `history.jsonl`（默认 `session_plaintext` + `0600` 权限，支持切换 `redacted`）职责清晰分离。
 
@@ -123,7 +123,7 @@
 - **决策**：
   1. 否定族运算符永久封顶于 `!exists` 与 `!contains`，明确不做通用 `not(...)` 组合语法。
   2. 全部 `@assert` 运算符必须在载入/解析期完成静态校验，非法运算符直接 `exit 2` 拒绝发包。
-  3. `!contains` 对缺席字段采用「缺席即不包含（满足）」语义，与 `exists` 正交。
+  3. `contains` / `!contains` 对字符串做子串匹配，对 JSON 数组做**精确元素成员匹配**（标量严格类型相等，不做子串模糊匹配，#29 拍板）；`!contains` 对缺席字段维持「缺席即不包含（满足）」语义，与 `exists` 正交。
 - **影响**：断言语法长期克制可读，错误配置零外发请求。
 
 ### ADR-012：薄 Agent R0 CLI 契约（否决厚 Agent 平台）

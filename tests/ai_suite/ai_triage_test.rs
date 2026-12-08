@@ -201,6 +201,10 @@ fn test_explain_without_key_prints_rule_baseline_and_exits_1() {
         "PRD US1 要求输出无 Key 黄色提示: {output}"
     );
     assert!(
+        !output.contains("WARN rupost::ai::explain"),
+        "无 Key 提示不应包含带时间戳的 tracing WARN 噪声: {output}"
+    );
+    assert!(
         output.contains("401") || output.contains("鉴权"),
         "规则版应给出 401 归因: {output}"
     );

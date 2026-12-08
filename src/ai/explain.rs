@@ -128,7 +128,7 @@ impl ExplainSession {
         let client = match crate::ai::config::resolve().await {
             Ok(resolved) => Some(resolved.client),
             Err(msg) => {
-                tracing::warn!("{msg}");
+                tracing::debug!("{msg}");
                 None
             }
         };
@@ -172,9 +172,12 @@ impl ExplainSession {
         }
 
         let Some(client) = client else {
-            // PRD US1 And：未配置 AI 时经 tracing 警示（每轮一次）
+            // PRD US1 And：未配置 AI 时输出一次性友好提示（无 tracing 时间戳噪声）
             if !self.no_key_warned {
-                tracing::warn!("AI 归因已跳过（未检测到可用 AI 配置）");
+                eprintln!(
+                    "{} AI 归因已跳过（未检测到可用 AI 配置）",
+                    "[Warning]".yellow().bold()
+                );
                 self.no_key_warned = true;
             }
             return;

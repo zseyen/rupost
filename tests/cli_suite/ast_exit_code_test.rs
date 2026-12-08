@@ -87,6 +87,27 @@ fn test_invalid_assertion_syntax_exits_2_before_send() {
         stderr.contains("line 3"),
         "错误必须指名 @assert 所在真实行号（3）: {stderr}"
     );
+
+    // Issue #28：status === 200 / !== 200 同样必须在载入期 exit 2 拒收
+    for expr in ["status === 200", "status !== 200"] {
+        let bad_eq = dir.path().join("bad-triple-eq.http");
+        std::fs::write(&bad_eq, format!("GET http://127.0.0.1:1/x\n\n# @assert {expr}\n"))
+            .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_rupost"))
+            .args(["test", bad_eq.to_str().unwrap(), "--no-history"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "`{expr}` 必须在载入期 exit 2 拒收: {stderr}"
+        );
+        assert!(
+            stderr.contains("Invalid assertion syntax"),
+            "`{expr}` 错误消息须为断言语法问题: {stderr}"
+        );
+    }
 }
 
 /// N2（AF-5）：`rupost ast` 对同一文件同样 exit 2 并输出诊断

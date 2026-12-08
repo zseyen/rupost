@@ -54,8 +54,10 @@ pub(super) fn compare_bodies(
                 } else {
                     diffs.join("; ")
                 };
-                let summary = crate::security::redact::redact_free_text(&summary);
-                let summary = crate::security::redact::mask_pii(&summary);
+                // 键名掩码之后再走自由文本 SSOT：非敏感键下的 sk_live_ / JWT 等值形态
+                // 不得进入 stdout 与 ReplayEntryResult.body_diff。
+                let summary = crate::security::redact::RedactionPolicy::builtin()
+                    .mask_free_text_and_secrets(&summary);
                 let summary = crate::security::redact::truncate_utf8_safe(&summary, 512);
                 (Some(false), Some(summary))
             }
@@ -196,9 +198,12 @@ fn push_diff(
     *equal_flag = false;
 }
 
-/// 标量差异的单侧展示截断（40 字符，防超长字符串撑爆摘要）
+/// 标量差异的单侧展示：先按值形态脱敏再截断到 40 字符。
+/// 截断必须发生在 `mask_inline_secrets` 之后，否则超长 JWT 被切碎后正则失配，前两段会漏进摘要。
 fn short_value(v: &serde_json::Value) -> String {
-    crate::utils::text::truncate_chars(&v.to_string(), 40, "…")
+    let masked = crate::security::redact::RedactionPolicy::builtin()
+        .mask_free_text_and_secrets(&v.to_string());
+    crate::utils::text::truncate_chars(&masked, 40, "…")
 }
 
 #[cfg(test)]
@@ -314,6 +319,42 @@ mod tests {
         let (m, d) = diff_of("<html>old</html>", "<html>new</html>", &[]);
         assert_eq!(m, Some(false));
         assert!(d.unwrap().contains("body changed (non-JSON)"));
+    }
+
+    /// 非敏感键下的厂商 token / JWT 必须按值形态打码。反假：删掉 short_value
+    /// 里的 mask_free_text_and_secrets，或把它挪到 40 字符截断之后，本测试变红。
+    #[test]
+    fn test_compare_bodies_masks_inline_secrets_on_nonsensitive_keys() {
+        let (m, d) = diff_of(
+            r#"{"note":"ok sk_live_abcdefghijklmnop"}"#,
+            r#"{"note":"changed sk_live_ZZZZZZZZZZZZZZZZ"}"#,
+            &[],
+        );
+        assert_eq!(m, Some(false));
+        let diff = d.unwrap();
+        assert!(
+            !diff.contains("sk_live_abcdefghijklmnop")
+                && !diff.contains("sk_live_ZZZZZZZZZZZZZZZZ"),
+            "vendor token must not leak: {diff}"
+        );
+        assert!(
+            diff.contains("sk_live_[REDACTED]"),
+            "prefix kept for forensics: {diff}"
+        );
+
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c";
+        let (m, d) = diff_of(
+            &format!(r#"{{"detail":"{jwt}"}}"#),
+            r#"{"detail":"other"}"#,
+            &[],
+        );
+        assert_eq!(m, Some(false));
+        let diff = d.unwrap();
+        assert!(
+            !diff.contains("eyJhbGci") && !diff.contains("SflKxw"),
+            "JWT segments must not leak after pre-truncation mask: {diff}"
+        );
+        assert!(diff.contains("[REDACTED]"), "JWT replaced: {diff}");
     }
 
     #[test]

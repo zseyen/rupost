@@ -24,6 +24,8 @@ pub struct TracedLink {
     pub capture_name: String,
     /// 上游 capture 源（`body.<path>` / `header.<name>` / `cookie.<name>`）
     pub capture_source: String,
+    /// 若为 true，仅允许替换下游 CSRF 请求头（防止短 CSRF 值误替换普通头/query/body）
+    pub csrf_header_only: bool,
 }
 
 /// Cookie 链：上游 Set-Cookie 下发的 cookie 名集合（下游 Cookie 头删头依据）
@@ -101,7 +103,7 @@ fn upstream_values(entry: &HistoryEntry, entry_idx: usize, out: &mut Vec<(String
     }
 }
 
-fn is_csrf_header(name: &str) -> bool {
+pub(crate) fn is_csrf_header(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
         "x-csrf-token" | "x-xsrf-token" | "x-csrftoken"
@@ -266,6 +268,7 @@ pub fn build_trace_plan_with_policy(
                         upstream_idx: *up_idx,
                         capture_name: capture_name_from_source(&source),
                         capture_source: source,
+                        csrf_header_only: true,
                     });
                     continue;
                 }
@@ -307,6 +310,7 @@ pub fn build_trace_plan_with_policy(
                     upstream_idx: *up_idx,
                     capture_name: capture_name_from_source(source),
                     capture_source: source.clone(),
+                    csrf_header_only: false,
                 });
             }
         }

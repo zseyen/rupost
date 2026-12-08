@@ -271,6 +271,8 @@ pub fn create_incident_bundle_with_extras(
                     use std::os::unix::fs::PermissionsExt;
                     fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o700))?;
                 }
+                let mut seen_log_paths: std::collections::HashMap<String, usize> =
+                    std::collections::HashMap::new();
                 for (artifact, content) in &extra.logs {
                     if !is_safe_bundle_rel_path(&artifact.file)
                         || !artifact.file.starts_with("logs/")
@@ -280,14 +282,26 @@ pub fn create_incident_bundle_with_extras(
                             artifact.file
                         )));
                     }
+                    // 审查 P1-3：同名日志源或清洗碰撞自动消歧，避免静默覆写与 artifact_digests 重复自相矛盾
+                    let count = seen_log_paths.entry(artifact.file.clone()).or_insert(0);
+                    *count += 1;
+                    let unique_rel = if *count == 1 {
+                        artifact.file.clone()
+                    } else if let Some(stem) = artifact.file.strip_suffix(".log") {
+                        format!("{stem}-{count}.log")
+                    } else {
+                        format!("{}-{count}", artifact.file)
+                    };
+                    let mut stored_artifact = artifact.clone();
+                    stored_artifact.file = unique_rel.clone();
                     let bytes = content.as_bytes();
-                    write_private_file_atomic(&staging.join(&artifact.file), bytes)?;
+                    write_private_file_atomic(&staging.join(&unique_rel), bytes)?;
                     digests.push(ArtifactDigest {
-                        file: artifact.file.clone(),
+                        file: unique_rel,
                         sha256: sha256_hex(bytes),
                         bytes: bytes.len() as u64,
                     });
-                    log_artifacts.push(artifact.clone());
+                    log_artifacts.push(stored_artifact);
                 }
             }
         }
@@ -397,6 +411,26 @@ pub fn open_incident_bundle(dir: &std::path::Path) -> crate::Result<std::path::P
                 "复现包工件被篡改: {}（sha256 期望 {}，实际 {actual}）",
                 path.display(),
                 digest.sha256
+            )));
+        }
+    }
+    // 审查 P2-3：交叉校验 manifest 声明的扩展工件（repro_file / log_artifacts）均在 artifact_digests 中登记
+    if let Some(ref repro) = manifest.repro_file
+        && !manifest.artifact_digests.iter().any(|d| d.file == *repro)
+    {
+        return Err(RupostError::IncidentBundleError(format!(
+            "复现包 manifest 声明了 repro_file ({repro}) 但缺少完整性摘要登记"
+        )));
+    }
+    for log_art in &manifest.log_artifacts {
+        if !manifest
+            .artifact_digests
+            .iter()
+            .any(|d| d.file == log_art.file)
+        {
+            return Err(RupostError::IncidentBundleError(format!(
+                "复现包 manifest 声明了日志工件 ({}) 但缺少完整性摘要登记",
+                log_art.file
             )));
         }
     }
@@ -853,5 +887,84 @@ mod tests {
         let err = open_incident_bundle(&target).unwrap_err();
         assert!(err.to_string().contains(&log_rel), "{err}");
         assert!(err.to_string().contains("sha256"), "{err}");
+    }
+
+    /// 审查 P1-3 + P2-3 回归：同名日志归档路径自动消歧不覆写，且 manifest 声明缺摘要时拦截
+    #[test]
+    fn test_incident_bundle_log_path_collision_disambiguated_and_cross_checked() {
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().join("inc_dup_logs");
+        let failing = TestResult::error(
+            1,
+            Some("boom".into()),
+            "GET".into(),
+            "http://example.invalid/x".into(),
+            "500".into(),
+            Duration::from_millis(2),
+        );
+        let batch = vec![(PathBuf::from("x.http"), vec![failing])];
+
+        let dup_rel = format_log_artifact_rel_path(1, 1, "app.log");
+        let dup_rel2 = format_log_artifact_rel_path(1, 1, "app_log");
+        assert_eq!(dup_rel, dup_rel2);
+
+        let extras = IncidentExtras {
+            repro_http: None,
+            logs: vec![
+                (
+                    LogArtifact {
+                        file: dup_rel.clone(),
+                        file_path: "x.http".to_string(),
+                        request_number: 1,
+                        source_name: "app.log".to_string(),
+                        status: "matched".to_string(),
+                        match_mode: None,
+                        truncated: false,
+                    },
+                    "first log body\n".to_string(),
+                ),
+                (
+                    LogArtifact {
+                        file: dup_rel2,
+                        file_path: "x.http".to_string(),
+                        request_number: 1,
+                        source_name: "app_log".to_string(),
+                        status: "matched".to_string(),
+                        match_mode: None,
+                        truncated: false,
+                    },
+                    "second log body\n".to_string(),
+                ),
+            ],
+        };
+
+        create_incident_bundle_with_extras(
+            &batch,
+            &["x.http".to_string()],
+            None,
+            &[],
+            4096,
+            &target,
+            Some(&extras),
+        )
+        .unwrap();
+
+        assert!(open_incident_bundle(&target).is_ok());
+        assert_eq!(
+            fs::read_to_string(target.join("logs/1-1-app_log.log")).unwrap(),
+            "first log body\n"
+        );
+        assert_eq!(
+            fs::read_to_string(target.join("logs/1-1-app_log-2.log")).unwrap(),
+            "second log body\n"
+        );
+
+        let manifest_path = target.join("manifest.json");
+        let mut mv: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        mv["repro_file"] = serde_json::json!("repro.http");
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&mv).unwrap()).unwrap();
+        let err = open_incident_bundle(&target).unwrap_err();
+        assert!(err.to_string().contains("repro.http"), "{err}");
     }
 }

@@ -140,16 +140,18 @@ impl HttpGenerator {
 
         // 2. Request Line（可选 origin → {{base_url}}；query 敏感键凭据/T2 溯源/T1 形状）
         let rendered_url = if templatize_host {
-            Self::variabilize_url(
+            Self::variabilize_url_at(
                 &Self::templatize_host_in_url(&entry.request.url, variables),
+                entry_idx,
                 variables,
                 traced,
                 policy,
                 keep_credentials,
             )
         } else {
-            Self::variabilize_url(
+            Self::variabilize_url_at(
                 &entry.request.url,
+                entry_idx,
                 variables,
                 traced,
                 policy,
@@ -166,21 +168,15 @@ impl HttpGenerator {
                 continue;
             }
             // lossy 读回：非 ASCII（obs-text）值无损渲染——旧 to_str() 使其被静默跳过不渲染
-            let val_str = String::from_utf8_lossy(value.as_bytes()).into_owned();
+            let mut val_str = String::from_utf8_lossy(value.as_bytes()).into_owned();
             // T2/G15 Cookie 链删头：剥离上游 Set-Cookie 已接管的旧 Cookie（改走 Cookie Jar）；
-            // 若整条 Cookie 头清空则省略，若残留非上游 Cookie 则仅保留残留部分
+            // 若整条 Cookie 头清空则省略，若残留非上游 Cookie 则继续走下方统一脱敏/模板化管线
             if key_str.eq_ignore_ascii_case("cookie")
                 && let Some(plan) = traced
             {
                 match plan.strip_upstream_cookies(entry_idx, &val_str) {
                     None => continue,
-                    Some(stripped) if stripped != val_str => {
-                        let rendered = super::dynamic::template_value(&stripped)
-                            .unwrap_or_else(|| stripped.clone());
-                        block.push_str(&format!("{key_str}: {rendered}\n"));
-                        continue;
-                    }
-                    Some(_) => {}
+                    Some(stripped) => val_str = stripped,
                 }
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——
@@ -192,7 +188,11 @@ impl HttpGenerator {
                 };
                 plan.links
                     .iter()
-                    .find(|l| l.value == core)
+                    .find(|l| {
+                        l.value == core
+                            && entry_idx > l.upstream_idx
+                            && (!l.csrf_header_only || super::trace::is_csrf_header(key_str))
+                    })
                     .map(|l| match prefix {
                         Some(p) => format!("{p} {{{{{}}}}}", l.capture_name),
                         None => format!("{{{{{}}}}}", l.capture_name),
@@ -240,7 +240,8 @@ impl HttpGenerator {
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
                 // T1：JSON 字符串叶子命中动态形状 → 反向模板化（敏感键跳过，凭据警告语义不变）；
                 // T2 溯源命中优先于形状（PRD 管线序）
-                let templatized = Self::templatize_dynamic_leaves(&json, None, traced, policy);
+                let templatized =
+                    Self::templatize_dynamic_leaves(&json, None, entry_idx, traced, policy);
                 if let Ok(pretty) = serde_json::to_string_pretty(&templatized) {
                     block.push_str(&pretty);
                 } else {
@@ -366,13 +367,17 @@ impl HttpGenerator {
     fn templatize_dynamic_leaves(
         value: &serde_json::Value,
         key: Option<&str>,
+        entry_idx: usize,
         traced: Option<&super::trace::TracePlan>,
         policy: Option<&crate::security::redact::RedactionPolicy>,
     ) -> serde_json::Value {
         use serde_json::Value;
         if let Value::String(s) = value
             && let Some(plan) = traced
-            && let Some(l) = plan.links.iter().find(|l| l.value == *s)
+            && let Some(l) = plan
+                .links
+                .iter()
+                .find(|l| !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *s)
         {
             return Value::String(format!("{{{{{}}}}}", l.capture_name));
         }
@@ -393,7 +398,7 @@ impl HttpGenerator {
                     .map(|(k, v)| {
                         (
                             k.clone(),
-                            Self::templatize_dynamic_leaves(v, Some(k), traced, policy),
+                            Self::templatize_dynamic_leaves(v, Some(k), entry_idx, traced, policy),
                         )
                     })
                     .collect(),
@@ -401,7 +406,7 @@ impl HttpGenerator {
             Value::Array(items) => Value::Array(
                 items
                     .iter()
-                    .map(|v| Self::templatize_dynamic_leaves(v, key, traced, policy))
+                    .map(|v| Self::templatize_dynamic_leaves(v, key, entry_idx, traced, policy))
                     .collect(),
             ),
             other => other.clone(),
@@ -418,8 +423,20 @@ impl HttpGenerator {
     ///    - 识别 fragment 中的 query 部分并实施模板化。
     /// 3. 复合形态：标准 Query 与 Fragment Query 并存时，两部分同时脱敏，杜绝安全绕过。
     /// 4. 支持前置 `{{base_url}}` 模板变量占位符，不发生解析降级。
+    #[cfg(test)]
     fn variabilize_url(
         raw: &str,
+        variables: &mut BTreeSet<String>,
+        traced: Option<&super::trace::TracePlan>,
+        policy: Option<&crate::security::redact::RedactionPolicy>,
+        keep_credentials: bool,
+    ) -> String {
+        Self::variabilize_url_at(raw, 0, variables, traced, policy, keep_credentials)
+    }
+
+    fn variabilize_url_at(
+        raw: &str,
+        entry_idx: usize,
         variables: &mut BTreeSet<String>,
         traced: Option<&super::trace::TracePlan>,
         policy: Option<&crate::security::redact::RedactionPolicy>,
@@ -436,6 +453,7 @@ impl HttpGenerator {
         let rebuilt_before = if let Some((base_path, query_str)) = before_hash.split_once('?') {
             let (rebuilt_query, query_changed) = Self::variabilize_query_pairs(
                 query_str,
+                entry_idx,
                 variables,
                 traced,
                 policy,
@@ -456,6 +474,7 @@ impl HttpGenerator {
             if let Some((spa_path, spa_query)) = ah.split_once('?') {
                 let (rebuilt_spa_query, spa_changed) = Self::variabilize_query_pairs(
                     spa_query,
+                    entry_idx,
                     variables,
                     traced,
                     policy,
@@ -470,8 +489,14 @@ impl HttpGenerator {
             } else if ah.contains('=') {
                 // OAuth implicit 形态：#access_token=SECRET（无 '?'）——与 redact 侧
                 // 双形态对齐（审查 P1-4），否则同一凭据 export 掩码、generate 明文
-                let (rebuilt, frag_changed) =
-                    Self::variabilize_query_pairs(ah, variables, traced, policy, keep_credentials);
+                let (rebuilt, frag_changed) = Self::variabilize_query_pairs(
+                    ah,
+                    entry_idx,
+                    variables,
+                    traced,
+                    policy,
+                    keep_credentials,
+                );
                 if frag_changed {
                     changed = true;
                     rebuilt
@@ -497,6 +522,7 @@ impl HttpGenerator {
     /// 返回 `(模板化后的 query 串, 是否发生变化)`
     fn variabilize_query_pairs(
         query: &str,
+        entry_idx: usize,
         variables: &mut BTreeSet<String>,
         traced: Option<&super::trace::TracePlan>,
         policy: Option<&crate::security::redact::RedactionPolicy>,
@@ -517,7 +543,10 @@ impl HttpGenerator {
                 Some((k, v)) => {
                     // T2 最高优先：溯源命中 query 值 → {{capture}}
                     if let Some(plan) = traced
-                        && let Some(l) = plan.links.iter().find(|l| l.value == *v)
+                        && let Some(l) = plan
+                            .links
+                            .iter()
+                            .find(|l| !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *v)
                     {
                         templated = true;
                         return format!("{k}={{{{{}}}}}", l.capture_name);
@@ -762,5 +791,86 @@ mod tests {
         );
         assert!(!generated.contains("sess-1111"));
         assert!(!generated.contains("csrf-day1-8888"));
+    }
+
+    /// 审查 P1-1 + P2-1 回归：部分剥离 Cookie 后残留项仍走敏感键模板化；短 CSRF 值不误伤普通字段
+    #[test]
+    fn test_partial_cookie_strip_still_redacts_and_short_csrf_scoped() {
+        use crate::history::model::{HistoryEntry, RequestSnapshot, ResponseMeta};
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+
+        let mut login_resp_headers = HeaderMap::new();
+        login_resp_headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("sid=v1111; Path=/"),
+        );
+        login_resp_headers.append(
+            reqwest::header::SET_COOKIE,
+            HeaderValue::from_static("XSRF-TOKEN=dev1; Path=/"),
+        );
+
+        let login = HistoryEntry {
+            id: "1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 10,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://example.invalid/login?env=dev1".to_string(),
+                headers: HeaderMap::new(),
+                body: None,
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 200,
+                headers: login_resp_headers,
+                body: None,
+            },
+        };
+
+        let mut order_req_headers = HeaderMap::new();
+        order_req_headers.insert(
+            HeaderName::from_static("cookie"),
+            HeaderValue::from_static("sid=v1111; pref=local999"),
+        );
+        order_req_headers.insert(
+            HeaderName::from_static("x-csrf-token"),
+            HeaderValue::from_static("dev1"),
+        );
+        order_req_headers.insert(
+            HeaderName::from_static("x-env-tag"),
+            HeaderValue::from_static("dev1"),
+        );
+
+        let order = HistoryEntry {
+            id: "2".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 12,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://example.invalid/orders?tag=dev1".to_string(),
+                headers: order_req_headers,
+                body: Some(r#"{"tag":"dev1"}"#.to_string()),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 201,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let (generated, vars) =
+            HttpGenerator::generate_with_policy(&[login, order], false, None, false).unwrap();
+
+        assert!(!generated.contains("local999"), "{generated}");
+        assert!(vars.contains(&"cookie".to_string()));
+        assert!(generated.contains("x-csrf-token: {{xsrf_token}}"), "{generated}");
+        assert!(generated.contains("x-env-tag: dev1"), "{generated}");
+        assert!(generated.contains("tag=dev1"), "{generated}");
+        assert!(generated.contains("\"tag\": \"dev1\""), "{generated}");
     }
 }

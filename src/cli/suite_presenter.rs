@@ -251,8 +251,11 @@ pub async fn present_suite_outcome(
     // 经 IncidentExtras 依赖倒置注入脱敏 repro.http 与 logs/*.log（零循环依赖）。
     if let Some(incident_out) = &options.incident_out {
         if outcome.has_failure {
-            let repro_http =
-                build_redacted_repro_http(&outcome.batch_results, &options.mask_secret_values);
+            let repro_http = build_redacted_repro_http(
+                &outcome.batch_results,
+                &options.mask_secret_values,
+                options.config_base.as_deref(),
+            );
             let extras = IncidentExtras {
                 repro_http,
                 logs: log_artifacts.to_vec(),
@@ -293,12 +296,14 @@ pub async fn present_suite_outcome(
 fn build_redacted_repro_http(
     batch_results: &[(PathBuf, Vec<TestResult>)],
     explicit_secret_values: &[String],
+    config_base: Option<&Path>,
 ) -> Option<String> {
     // 定位最后一个包含失败请求的文件（拓扑序中其前置文件均为 @depends-on 上游依赖）
     let last_failed_file_idx = batch_results
         .iter()
         .rposition(|(_, results)| results.iter().any(|r| !r.success && !r.skipped))?;
 
+    let policy = rupost::variable::ConfigLoader::find_and_load_redaction_policy_with_base(config_base);
     let mut entries = Vec::new();
     let mut secret_values: Vec<String> = explicit_secret_values.to_vec();
 
@@ -320,6 +325,11 @@ fn build_redacted_repro_http(
                 continue;
             };
             secret_values.extend(r.own_credential_values());
+            // 审查 P1-2：请求体先经策略脱敏，确保登录体 password/secret 等明文凭据绝不落盘到 repro.http
+            let mut sanitized_req = req.clone();
+            if let Some(ref body) = sanitized_req.body {
+                sanitized_req.body = Some(policy.mask_body_secrets(body));
+            }
             let (status, resp_headers, resp_body) = match &r.response {
                 Some(resp) => (
                     resp.status.code(),
@@ -336,7 +346,7 @@ fn build_redacted_repro_http(
                 id: format!("repro-{}", entries.len() + 1),
                 timestamp: chrono::Utc::now(),
                 duration_ms: r.duration.as_millis() as u64,
-                request: req.clone(),
+                request: sanitized_req,
                 source: None,
                 response: ResponseMeta {
                     status,
@@ -351,7 +361,6 @@ fn build_redacted_repro_http(
         return None;
     }
 
-    let policy = rupost::variable::ConfigLoader::find_and_load_redaction_policy();
     let (generated, _vars) =
         HttpGenerator::generate_with_policy(&entries, true, Some(&policy), false).ok()?;
 

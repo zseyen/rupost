@@ -102,7 +102,7 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // 三文件齐全
+    // 核心三文件 + M2 repro.http 齐全
     assert!(
         incident_path.is_dir(),
         "incident bundle dir must be created"
@@ -110,7 +110,8 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
     let manifest_path = incident_path.join("manifest.json");
     let report_path = incident_path.join("report.json");
     let snapshot_path = incident_path.join("snapshot.json");
-    for f in [&manifest_path, &report_path, &snapshot_path] {
+    let repro_path = incident_path.join("repro.http");
+    for f in [&manifest_path, &report_path, &snapshot_path, &repro_path] {
         assert!(f.is_file(), "incident artifact missing: {}", f.display());
     }
 
@@ -124,6 +125,7 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         serde_json::json!(["manifest.json", "report.json", "snapshot.json"]),
         "manifest: {manifest}"
     );
+    assert_eq!(manifest["repro_file"], "repro.http", "manifest: {manifest}");
     assert_eq!(manifest["total"], 1, "manifest: {manifest}");
     assert_eq!(manifest["failed"], 1, "manifest: {manifest}");
     assert_eq!(manifest["skipped"], 0, "manifest: {manifest}");
@@ -139,17 +141,18 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         "manifest: {manifest}"
     );
 
-    // WP-R6：digests 恰两文件（manifest 不自表）、hex 格式、独立计算一致
+    // WP-R6 / M2：digests 含 report.json、snapshot.json 与 repro.http（manifest 不自表）、独立哈希一致
     let digests = manifest["artifact_digests"].as_array().unwrap();
-    assert_eq!(digests.len(), 2, "manifest: {manifest}");
+    assert_eq!(digests.len(), 3, "manifest: {manifest}");
     assert!(
         digests.iter().all(|d| d["file"] != "manifest.json"),
         "manifest 不入表: {manifest}"
     );
-    // 每个工件独立哈希比对（审查修正：report.json 原先未被独立验证）
+    // 每个工件独立哈希比对（审查修正：report.json 与 repro.http 均独立验证）
     for (file, path) in [
         ("snapshot.json", &snapshot_path),
         ("report.json", &report_path),
+        ("repro.http", &repro_path),
     ] {
         let entry = digests
             .iter()
@@ -173,8 +176,8 @@ async fn test_failed_run_emits_redacted_replayable_incident_bundle() {
         "report must prove the request carried the token (exact-Bearer mock hit): {report_str}"
     );
 
-    // A3：任一工件文件都不得含原始凭据
-    for f in [&manifest_path, &report_path, &snapshot_path] {
+    // A3：任一工件文件（含 repro.http）都不得含原始凭据
+    for f in [&manifest_path, &report_path, &snapshot_path, &repro_path] {
         let content = std::fs::read(f).unwrap();
         let content = String::from_utf8_lossy(&content);
         assert!(

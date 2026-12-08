@@ -112,7 +112,15 @@ impl ConfigLoader {
     /// `find_and_load` 携根因告警；`find_and_load_plugin_config` 回退 default）——
     /// 修改解析行为时三处联动。
     pub fn find_and_load_redaction_policy() -> RedactionPolicy {
-        Self::find_and_load_redaction_policy_with_sink(&StderrWarningSink)
+        Self::find_and_load_redaction_policy_with_base(None)
+    }
+
+    /// 带「套件相邻」优先的脱敏策略发现（与 `--save-snapshot` / `[logs]` 同源）。
+    pub fn find_and_load_redaction_policy_with_base(base: Option<&Path>) -> RedactionPolicy {
+        let Some(path) = Self::find_config_path_with_base(base) else {
+            return RedactionPolicy::builtin();
+        };
+        Self::load_redaction_policy_from_path_with_sink(&path, &StderrWarningSink)
     }
 
     /// M0 C1-1：日志取证配置文档发现（F-20 优先级同源——用户级信任高于仓库级）：

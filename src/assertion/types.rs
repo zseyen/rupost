@@ -193,7 +193,7 @@ pub enum AssertValue {
     Bool(bool),
     Null,
     None, // 空值语义（用于表示 None、null、undefined 等缺失或空值）
-    Array,
+    Array(Vec<AssertValue>),
     Object,
 }
 
@@ -205,16 +205,39 @@ impl fmt::Display for AssertValue {
             AssertValue::Bool(b) => write!(f, "{}", b),
             AssertValue::Null => write!(f, "null"),
             AssertValue::None => write!(f, "None"),
-            AssertValue::Array => write!(f, "array"),
+            AssertValue::Array(_) => write!(f, "array"),
             AssertValue::Object => write!(f, "object"),
         }
     }
 }
 
 impl AssertValue {
+    /// JSON 数组元素的精确标量等值判定（严格类型匹配，不做子串模糊匹配）
+    fn array_element_equals(&self, target: &AssertValue) -> bool {
+        match (self, target) {
+            (AssertValue::Number(a), AssertValue::Number(b)) => a == b,
+            (AssertValue::String(a), AssertValue::String(b)) => a == b,
+            (AssertValue::Bool(a), AssertValue::Bool(b)) => a == b,
+            (AssertValue::Null | AssertValue::None, AssertValue::Null | AssertValue::None) => true,
+            _ => false,
+        }
+    }
+
     /// 比较两个值
     pub fn compare(&self, op: CompareOp, other: &AssertValue) -> Result<bool, AssertError> {
         match (self, other) {
+            // JSON 数组精确元素成员判断（置于 Null/None 通配臂之前以支持数组含 null 场景）
+            (AssertValue::Array(items), target)
+                if matches!(op, CompareOp::Contains | CompareOp::NotContains) =>
+            {
+                let found = items.iter().any(|item| item.array_element_equals(target));
+                Ok(match op {
+                    CompareOp::Contains => found,
+                    CompareOp::NotContains => !found,
+                    _ => unreachable!(),
+                })
+            }
+
             // 数字比较：两侧均由十进制文本解析而来，精确相等即是正确语义。
             // f64::EPSILON 是 1.0 附近的 ULP，不是通用容差——会让 1e-20 == 0 假相等。
             (AssertValue::Number(a), AssertValue::Number(b)) => Ok(match op {
@@ -224,7 +247,13 @@ impl AssertValue {
                 CompareOp::Less => a < b,
                 CompareOp::GreaterOrEqual => a >= b,
                 CompareOp::LessOrEqual => a <= b,
-                CompareOp::Contains | CompareOp::NotContains | CompareOp::Matches => {
+                CompareOp::Contains | CompareOp::NotContains => {
+                    return Err(AssertError::TypeMismatch {
+                        expected: "string or array".to_string(),
+                        actual: "number".to_string(),
+                    });
+                }
+                CompareOp::Matches => {
                     return Err(AssertError::TypeMismatch {
                         expected: "string".to_string(),
                         actual: "number".to_string(),
@@ -312,6 +341,14 @@ impl AssertValue {
                     )));
                 }
             }),
+
+            // contains / !contains 非字符串且非数组左值统一给出清晰提示
+            _ if matches!(op, CompareOp::Contains | CompareOp::NotContains) => {
+                Err(AssertError::TypeMismatch {
+                    expected: "string or array".to_string(),
+                    actual: format!("{:?}", self),
+                })
+            }
 
             // 类型不匹配
             _ => Err(AssertError::TypeMismatch {

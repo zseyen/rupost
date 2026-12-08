@@ -197,7 +197,13 @@ pub fn json_value_to_assert_value(value: &serde_json::Value) -> Result<AssertVal
         serde_json::Value::String(s) => Ok(AssertValue::String(s.clone())),
         serde_json::Value::Bool(b) => Ok(AssertValue::Bool(*b)),
         serde_json::Value::Null => Ok(AssertValue::Null),
-        serde_json::Value::Array(_) => Ok(AssertValue::Array),
+        serde_json::Value::Array(items) => {
+            let converted = items
+                .iter()
+                .map(json_value_to_assert_value)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(AssertValue::Array(converted))
+        }
         serde_json::Value::Object(_) => Ok(AssertValue::Object),
     }
 }

@@ -1,11 +1,15 @@
 use colored::Colorize;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
-use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::crypto::ring::default_provider;
+use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use url::Url;
+use x509_parser::pem::Pem;
 use x509_parser::prelude::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -109,6 +113,105 @@ fn parse_http_response_header(bytes: &[u8]) -> Option<(u16, String)> {
     let status_code_str = parts.next()?;
     let status_code = status_code_str.parse::<u16>().ok()?;
     Some((status_code, version))
+}
+
+/// 从环境变量读取 `SSL_CERT_FILE` 路径（空值视为未设置）
+fn ssl_cert_file_from_env() -> Option<PathBuf> {
+    std::env::var_os("SSL_CERT_FILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// 解析 PEM 字节流中的所有 `CERTIFICATE` 块并追加到 `RootCertStore`
+fn load_pem_certs_into_store(bytes: &[u8], root_store: &mut RootCertStore) -> Result<usize, String> {
+    let mut loaded = 0usize;
+    for item in Pem::iter_from_buffer(bytes) {
+        let pem = item.map_err(|e| format!("Invalid PEM certificate entry: {e}"))?;
+        if pem.label == "CERTIFICATE" {
+            let der = CertificateDer::from(pem.contents);
+            root_store
+                .add(der)
+                .map_err(|e| format!("Invalid X.509 certificate in PEM: {e}"))?;
+            loaded += 1;
+        }
+    }
+    if loaded == 0 {
+        return Err("No CERTIFICATE blocks found in PEM file".to_string());
+    }
+    Ok(loaded)
+}
+
+/// 构建诊断用 TLS 信任根（内嵌 webpki-roots + 可选 `SSL_CERT_FILE` 自签 CA）
+fn build_tls_root_store(ssl_cert_file: Option<&Path>) -> Result<RootCertStore, String> {
+    let mut root_store = RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    if let Some(path) = ssl_cert_file {
+        let bytes = std::fs::read(path).map_err(|e| {
+            format!(
+                "Failed to read SSL_CERT_FILE '{}': {e}",
+                path.display()
+            )
+        })?;
+        load_pem_certs_into_store(&bytes, &mut root_store).map_err(|e| {
+            format!(
+                "Failed to load SSL_CERT_FILE '{}': {e}",
+                path.display()
+            )
+        })?;
+    }
+
+    Ok(root_store)
+}
+
+fn build_tls_connector() -> Result<TlsConnector, String> {
+    let root_store = build_tls_root_store(ssl_cert_file_from_env().as_deref())?;
+    let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Failed to set TLS protocol versions: {:?}", e))?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    Ok(TlsConnector::from(Arc::new(config)))
+}
+
+async fn probe_http_ttfb<S>(
+    stream: &mut S,
+    request_payload: &str,
+    timeout: Duration,
+    transport_suffix: &str,
+) -> Result<(Duration, u16, String), String>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let ttfb_start = Instant::now();
+    stream
+        .write_all(request_payload.as_bytes())
+        .await
+        .map_err(|e| format!("Failed to send request{transport_suffix}: {e}"))?;
+    stream.flush().await.ok();
+
+    let mut buffer = [0u8; 1024];
+    let n = match tokio::time::timeout(timeout, stream.read(&mut buffer)).await {
+        Ok(Ok(n)) => n,
+        Ok(Err(e)) => {
+            return Err(format!("Failed to read response{transport_suffix}: {e}"));
+        }
+        Err(_) => {
+            return Err(format!("HTTP TTFB timeout after {:?}", timeout));
+        }
+    };
+
+    if n == 0 {
+        return Err(format!(
+            "Connection closed by server{transport_suffix} before HTTP response was received (EOF)"
+        ));
+    }
+
+    let ttfb = ttfb_start.elapsed();
+    let (status, version) = parse_http_response_header(&buffer[..n]).ok_or_else(|| {
+        format!("Invalid HTTP response header{transport_suffix} from server")
+    })?;
+    Ok((ttfb, status, version))
 }
 
 /// 诊断目标的解析产物（严格/宽容两条诊断路径共用的 URL 语义单一来源）
@@ -218,18 +321,7 @@ async fn probe_after_connect(
 
     if is_https {
         // 3. TLS 握手诊断
-        let mut root_store = RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-        let config = ClientConfig::builder_with_provider(Arc::new(
-            tokio_rustls::rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("Failed to set TLS protocol versions: {:?}", e))?
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-        let connector = TlsConnector::from(Arc::new(config));
+        let connector = build_tls_connector()?;
         let server_name = ServerName::try_from(host.to_string())
             .map_err(|e| format!("Invalid server name '{}': {}", host, e))?;
 
@@ -261,101 +353,30 @@ async fn probe_after_connect(
         }
 
         // 4. HTTP TTFB (HTTPS)
-        let ttfb_start = Instant::now();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        if let Err(e) = tls_stream.write_all(request_payload.as_bytes()).await {
-            return handle_stage_error(
-                format!("Failed to send request over TLS: {}", e),
-                tls_handshake_duration,
-                cert_info,
-            );
-        }
-        tls_stream.flush().await.ok();
-
-        let mut buffer = [0u8; 1024];
-        let n = match tokio::time::timeout(default_timeout, tls_stream.read(&mut buffer)).await {
-            Ok(Ok(n)) => n,
-            Ok(Err(e)) => {
-                return handle_stage_error(
-                    format!("Failed to read response over TLS: {}", e),
-                    tls_handshake_duration,
-                    cert_info,
-                );
+        match probe_http_ttfb(&mut tls_stream, &request_payload, default_timeout, " over TLS")
+            .await
+        {
+            Ok((measured_ttfb, status, version)) => {
+                ttfb = Some(measured_ttfb);
+                http_status = Some(status);
+                http_version = Some(version);
             }
-            Err(_) => {
-                return handle_stage_error(
-                    format!("HTTP TTFB timeout after {:?}", default_timeout),
-                    tls_handshake_duration,
-                    cert_info,
-                );
+            Err(err) => {
+                return handle_stage_error(err, tls_handshake_duration, cert_info);
             }
-        };
-
-        if n == 0 {
-            return handle_stage_error(
-                "Connection closed by server over TLS before HTTP response was received (EOF)"
-                    .to_string(),
-                tls_handshake_duration,
-                cert_info,
-            );
-        }
-
-        ttfb = Some(ttfb_start.elapsed());
-
-        if let Some((status, version)) = parse_http_response_header(&buffer[..n]) {
-            http_status = Some(status);
-            http_version = Some(version);
-        } else {
-            return handle_stage_error(
-                "Invalid HTTP response header over TLS from server".to_string(),
-                tls_handshake_duration,
-                cert_info,
-            );
         }
     } else {
         // 4. HTTP TTFB (HTTP)
-        let ttfb_start = Instant::now();
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = tcp_stream;
-        if let Err(e) = stream.write_all(request_payload.as_bytes()).await {
-            return handle_stage_error(format!("Failed to send request: {}", e), None, None);
-        }
-        stream.flush().await.ok();
-
-        let mut buffer = [0u8; 1024];
-        let n = match tokio::time::timeout(default_timeout, stream.read(&mut buffer)).await {
-            Ok(Ok(n)) => n,
-            Ok(Err(e)) => {
-                return handle_stage_error(format!("Failed to read response: {}", e), None, None);
+        match probe_http_ttfb(&mut stream, &request_payload, default_timeout, "").await {
+            Ok((measured_ttfb, status, version)) => {
+                ttfb = Some(measured_ttfb);
+                http_status = Some(status);
+                http_version = Some(version);
             }
-            Err(_) => {
-                return handle_stage_error(
-                    format!("HTTP TTFB timeout after {:?}", default_timeout),
-                    None,
-                    None,
-                );
+            Err(err) => {
+                return handle_stage_error(err, None, None);
             }
-        };
-
-        if n == 0 {
-            return handle_stage_error(
-                "Connection closed by server before HTTP response was received (EOF)".to_string(),
-                None,
-                None,
-            );
-        }
-
-        ttfb = Some(ttfb_start.elapsed());
-
-        if let Some((status, version)) = parse_http_response_header(&buffer[..n]) {
-            http_status = Some(status);
-            http_version = Some(version);
-        } else {
-            return handle_stage_error(
-                "Invalid HTTP response header from server".to_string(),
-                None,
-                None,
-            );
         }
     }
 
@@ -644,4 +665,88 @@ pub fn print_diagnose_report(report: &DiagnosticsReport) {
         "{}",
         "=========================================\n".cyan().bold()
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::duplex;
+
+    const TEST_CA_PEM: &str = "\
+-----BEGIN CERTIFICATE-----
+MIIBhzCCAS2gAwIBAgIUUluXYQu7Vm3QL0XHHQbT0V4bZiQwCgYIKoZIzj0EAwIw
+GTEXMBUGA1UEAwwOUnVwb3N0IFRlc3QgQ0EwHhcNMjYxMjA4MDgyMzIxWhcNMzYx
+MjA1MDgyMzIxWjAZMRcwFQYDVQQDDA5SdXBvc3QgVGVzdCBDQTBZMBMGByqGSM49
+AgEGCCqGSM49AwEHA0IABAH6617nHd0QHBD7EjsEZL7TtKpzSBfHJR60kS5JjSgh
+knwBeP1x4Yd5ECNA4dr3ysFr0Xooz/GTlnzYqUkgXHijUzBRMB0GA1UdDgQWBBSf
+152azvmXhPtmAEJg45ImD4JUBjAfBgNVHSMEGDAWgBSf152azvmXhPtmAEJg45Im
+D4JUBjAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCICdTTXErb5xc
+CaCxaZs6YJhYG16dcGfgzuHfqgXKvxvzAiEA7Py2iHdyv1K7nFe4WEWH8dU0Tk2w
+3uCBW8qF/Xf3LI4=
+-----END CERTIFICATE-----
+";
+
+    #[test]
+    fn test_build_tls_root_store_without_env_uses_webpki_roots() {
+        let store = build_tls_root_store(None).expect("default root store should build");
+        assert_eq!(store.len(), webpki_roots::TLS_SERVER_ROOTS.len());
+    }
+
+    #[test]
+    fn test_build_tls_root_store_loads_custom_pem_ca() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca_path = dir.path().join("ca.pem");
+        std::fs::write(&ca_path, TEST_CA_PEM).unwrap();
+
+        let store = build_tls_root_store(Some(&ca_path)).expect("custom CA PEM should load");
+        assert_eq!(store.len(), webpki_roots::TLS_SERVER_ROOTS.len() + 1);
+    }
+
+    #[test]
+    fn test_build_tls_root_store_rejects_missing_or_invalid_pem() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.pem");
+        let err = build_tls_root_store(Some(&missing)).unwrap_err();
+        assert!(err.contains("Failed to read SSL_CERT_FILE"), "{err}");
+
+        let invalid = dir.path().join("empty.pem");
+        std::fs::write(&invalid, "not a pem certificate").unwrap();
+        let err = build_tls_root_store(Some(&invalid)).unwrap_err();
+        assert!(err.contains("No CERTIFICATE blocks found"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn test_probe_http_ttfb_parses_status_and_reports_eof() {
+        let (mut client, mut server) = duplex(1024);
+        tokio::spawn(async move {
+            let mut req_buf = [0u8; 256];
+            let _ = server.read(&mut req_buf).await;
+            let _ = server
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        });
+
+        let (_dur, status, ver) =
+            probe_http_ttfb(&mut client, "GET / HTTP/1.1\r\n\r\n", Duration::from_secs(2), "")
+                .await
+                .expect("valid HTTP response should succeed");
+        assert_eq!(status, 200);
+        assert_eq!(ver, "HTTP/1.1");
+
+        // EOF 检测应保留 transport_label（服务端读完请求后直接关闭连接）
+        let (mut client_eof, mut server_eof) = duplex(64);
+        tokio::spawn(async move {
+            let mut req_buf = [0u8; 64];
+            let _ = server_eof.read(&mut req_buf).await;
+        });
+        let err = probe_http_ttfb(
+            &mut client_eof,
+            "GET / HTTP/1.1\r\n\r\n",
+            Duration::from_secs(2),
+            " over TLS",
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("over TLS") && err.contains("EOF"), "{err}");
+    }
 }

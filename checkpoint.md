@@ -9,10 +9,10 @@
 
 * **项目定位**: 基于文档（`.http` 与 `.md`）驱动的极简高性能 API 测试、回归与排障引擎。
 * **分支与代码基线**:
-  * **主干分支**: `main`（`1b6f1e92`，tag **`v0.6.1`**）；单包 `Cargo.toml` `0.6.1`（`rupost-ai` 已合并至 `src/ai/core`，测试套件 84→24 归组）；已包含外部走查回流批（N4-partial/N6/N8/N11）、全库审计规则加固批（R1/R2/A1–A3/S1）、**Wave 1 G26**（多值 Header 合并提取）、**Wave 2 `C2-CS-1…4`**（`!contains` / 空满足可观测 / 多通道分发 / `init smoke` 模板与部署后门禁指南）、**Wave 3 / M1**（`preflight` 子命令 + `@seed` 三阶段执行机 + `--phase m1` 走查修复 + PR #24 Bot S1/B1–B5 修复）以及 `release-plz` 联动发版流水线。
+  * **主干与开发链基线**: `main`（`1b6f1e92`，tag **`v0.6.1`**，单包 `0.6.1`）；其上已合流 **7 笔提交**（至 `wtkokrlo` `0cc4416d`）：① 文档治理与纯设计决定总库 [`doc/adr/README.md`](doc/adr/README.md)（ADR-001~014、29 份历史文档清理、`CONTRIBUTING.md` 落地、`progress_summary.md` 瘦身）；② `v0.6.2` 首批缺陷修复——[PR #25](https://github.com/zseyen/rupost/pull/25) JSON 叶子脱敏（`4902abe5`）、[#28](https://github.com/zseyen/rupost/issues/28) `===`/`!==` 载入期拒收（`89a294d3`）、[#27](https://github.com/zseyen/rupost/issues/27) `diagnose` `SSL_CERT_FILE` 支持 + `#16` 收敛（`4b30d0c9`）、[#34](https://github.com/zseyen/rupost/issues/34) `--explain` 降噪与 TUI 非 TTY 友好提示（`afa76a59`）；当前工作区 `@`（`lrlrvwom`）正收尾 `diagnose_render.rs` / `html_style.rs` 拆分及 `P1-3`/`P1-4`。
   * **历史/特性分支**: `feat/landing-page`、`m1-preflight-seed` 等现有书签当前保持冻结暂不处理，快照登记于 [`2026-12-08-unexecuted-work-master-inventory.md`](doc/plans/2026-12-08-unexecuted-work-master-inventory.md) §六。
-  * **质量基线**: `cargo nextest run` **1543 测试 0 失败**（26 二进制靶标，2026-12-07 Wave 1+2 收口实测，耗时 34.93s；含单包与 5 域套件合并、G26 多值 Header、NEG-1 `!contains`、空满足可观测、smoke 模板、650 行生产行数棘轮 `production_file_lines_ratchet` 等）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + 依赖边登记簿（含 `variable->http`、`runner->logs`、`preflight->variable`）+ `Other` 变体棘轮（59）；Windows CI 全绿。
-  * **下一步工作入口**: 统一收敛至 [**未执行工作全景盘点与分类管理文档**](doc/plans/2026-12-08-unexecuted-work-master-inventory.md)——①**主线核心开发（CAT-2）**：确认 M0 3 项 CLI 尾项与 Q15/Q16 后进入 **Wave 4 / M2**（`repro.http` v2 + Cookie/CSRF 联动 → `v0.7.0`），后续按信号推进 Wave 5 / P1；②**缺陷与发布实证（CAT-3）**：`v0.6.1` 多通道安装实测与 `plugin_pipeline_test` SIG9 并发竞态修复；③**架构消债与季度治理（CAT-4）**：[architecture_review §10/§11](doc/architecture/architecture_review_2026-11.md)（C2 两项安全裁决必答 + 棘轮白名单重审 + 6 个存量超限文件错峰拆解）；④**反悔条款时钟**（发布日 2026-11-30，~2027-02-28 复核 wedge 叙事）。
+  * **质量基线**: `cargo nextest run` **1543+ 测试 0 失败**（含单包与 5 域套件合并、G26 多值 Header、NEG-1 `!contains`、650 行生产行数棘轮等）；clippy/fmt 零漂移；fitness 头值保真棘轮四层 + 依赖边登记簿 + `Other` 变体棘轮（59）；Windows CI 全绿。
+  * **下一步工作入口**: 统一收敛至 [**未执行工作全景盘点与分类管理文档**](doc/plans/2026-12-08-unexecuted-work-master-inventory.md) 与 [**#26/#29/#30/#32 开发实施规格**](doc/plans/2026-12-08-issue-26-29-30-32-dev-spec.md)——① 落地已拍板的 `#29`（数组 `contains`）、`#30`（快照可配置脱敏）与 `#26`（`replay` 基线文案）；② 确认 M0 3 项 CLI 尾项后进入 **Wave 4 / M2**（Q15-A/Q16-A 已冻结，`repro.http` v2 + Cookie/CSRF 联动 → `v0.7.0`）；③ 推进 `plugin_pipeline_test` SIG9 竞态修复与 `v0.6.1` 多平台实测；④ 季度治理与反悔条款复核（~2027-02-28）。
 * **质量保障金字塔**:
   * **全量回归**: `cargo nextest run --profile default` **1543 测试 0 失败**（2026-12-07 门禁；26 二进制靶标，含审计批修 + Wave 1 G26 + Wave 2 NEG-1/smoke 等全量守护用例；`plugin_pipeline/dod` 并发负载抖动已登记 backlog，重跑全绿）。
   * **集成冒烟测试**: `tests/verify_features.sh` 15 步核心特性全通过（含插件体系 Stdio IPC 冒烟）。
@@ -58,7 +58,7 @@
 ---
 
 ## 3. 全场景架构与微内核插件体系规划 (Cross-Scenario & Plugin Ecosystem)
-* **最新决策白皮书**: [`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/05-comprehensive-architecture-and-requirements-summary.md`](doc/plans/2026-11-10-cross-scenario-engine-and-plugins/05-comprehensive-architecture-and-requirements-summary.md)
+* **权威架构决策与契约锚点**: [`doc/adr/README.md`](doc/adr/README.md)（ADR-004 / ADR-005）与 [`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/`](doc/plans/2026-11-10-cross-scenario-engine-and-plugins/03-plugin-spi-and-degradation.md)（`02`/`03` 契约）
 * **核心架构裁决**:
   1. **三异构场景适配**: 开发环境（插件最全）、发布环境（单二进制确定性门禁）、调试环境（单二进制即拷即走，离线数据黑匣子保真）。
   2. **插件技术选型**: 确定采用 **方案 D (Unix Stdio IPC 管道协议)**。零外部 Crate 依赖，二进制不膨胀，语言绝对自由（Python/Node/Go/Shell/Rust）。

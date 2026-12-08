@@ -96,11 +96,11 @@
 
 ## 三、建议执行检查表
 
-- [x] **P1-1**：新增 1 页纸 `CONTRIBUTING.md`（主链路 + 验证命令 + 棘轮速查）
-- [x] **P1-2**：修复 `AGENTS.md`（含 `.agents/AGENTS.md`）硬编码本机路径 `file:///Users/zsyzzx/...` 为相对路径
-- [ ] **P1-3**：清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描，并重写报错提示为自包含修法 *(已嵌入 `doc/plans/2026-12-08-unexecuted-work-master-inventory.md` §4.2 C，随触碰时顺路执行)*
-- [ ] **P1-4**：去除用户可见报错中的内部编号（如 `F-09`），确立“新注释不写历史代号”纪律 *(已嵌入主清单 §4.2 C，随对应模块补丁顺路执行)*
-- [x] **P1-5**：瘦身 `doc/plans/progress_summary.md`（170KB → 仅留近两版摘要）
+- [x] **P1-1**：新增 1 页纸 `CONTRIBUTING.md`（主链路 + 验证命令 + 棘轮速查）*（已完成 `4989be54`）*
+- [x] **P1-2**：修复 `AGENTS.md`（含 `.agents/AGENTS.md`）硬编码本机路径 `file:///Users/zsyzzx/...` 为相对路径 *（已完成 `4989be54`）*
+- [x] **P1-3**：清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描，并重写报错提示为自包含修法 *（已在当前工作区 `@` `lrlrvwom` 实现，待提交）*
+- [x] **P1-4**：去除用户可见报错中的内部编号（`src/runner/app.rs` 去 `F-09`），确立“新注释不写历史代号”纪律 *（已在当前工作区 `@` `lrlrvwom` 实现，待提交）*
+- [x] **P1-5**：瘦身 `doc/plans/progress_summary.md`（170KB → 仅留近两版摘要）*（已完成 `4989be54`）*
 - [ ] **P2-1**：完成 4 组高混淆模块重命名/归口（`diagnostics`、`reporter`、`logger`、`cli/runner`）*(已嵌入主清单 §4.2 C，随功能窗口顺路执行)*
 - [ ] **P2-2**：拆分 `TestSuiteOptions` 为 `SuitePresentationOptions` + 4 个执行子结构 *(已嵌入主清单 §4.2 C，绑定 Wave 4 M2 签名变更窗口)*
 - [ ] **P3-1**：收敛 `src/lib.rs` 顶层暴露面与 `src/runner/` 装配胶水层 *(已嵌入主清单 §4.2 C，绑定 Wave 5)*

@@ -1,8 +1,8 @@
 # RuPost 未执行工作全景盘点与分类管理文档（2026-12-08）
 
-> **状态**：`Active`（全仓库只读走查定稿，作为当前唯一未执行工作总索引）
+> **状态**：`Active`（全仓库实证走查同步，作为当前唯一未执行工作总索引）
 > **基线日期**：`2026-12-08`
-> **代码与版本实证基线**：`main` @ `1b6f1e92`（tag **`v0.6.1`**，工作区 `default` 干净；单包 `Cargo.toml` `0.6.1`，`rupost-ai` 已合并至 `src/ai/core`）
+> **代码与版本实证基线**：`main` @ `1b6f1e92`（tag **`v0.6.1`**）+ 当前工作链已提交 `4989be54`（ADR/清理 29 份文档）、`4902abe5`（PR #25）、`89a294d3`（#28）、`4b30d0c9`（#27/#16）、`afa76a59`（#34 UX ③④）、`0cc4416d`（收敛 `doc/adr/`）及当前工作区 `@` 未提交代码改动（`diagnose_render.rs`、`html_style.rs`、`P1-3`/`P1-4`）
 > **事实源分工**：本文件为截至 `2026-12-08` 的**未执行事项分类管理总纲**；已完成历史记录仍归 [`progress_summary.md`](./progress_summary.md)，长期需求池归 [`future_backlog.md`](./future_backlog.md)，战略重心与四档边界归 [`2026-11-25-wedge-first-refocus.md`](./2026-11-25-wedge-first-refocus.md)。
 > **显式边界**：**现有分支与书签本次暂不处理**（仅在 §五 登记状态备查，不纳入当前执行队列）。
 
@@ -26,16 +26,16 @@
 
 | GitHub 编号 | 主题 | 归口分类 | 本清单编号 / 状态 |
 | :---: | :--- | :---: | :--- |
-| [PR #25](https://github.com/zseyen/rupost/pull/25) | JSON 响应体非敏感键下厂商 token（`sk_live_*`）泄漏至失败报告片段（红灯单测） | **CAT-3** | `B-PR25`（高优安全缺陷，待补产品修复） |
-| [#26](https://github.com/zseyen/rupost/issues/26) | `replay` 用 incident 包「验证修复」仍按快照响应比对，修好后反而 Status mismatch | **CAT-2** | `F-GH26`（产品裁决，联动 M2 `repro.http`） |
-| [#27](https://github.com/zseyen/rupost/issues/27) | `diagnose` 不认 `SSL_CERT_FILE`，与 `t`/`GET` 自签 CA 信任路径不一致 | **CAT-3** | `B-GH27`（中优一致性缺陷） |
-| [#28](https://github.com/zseyen/rupost/issues/28) | N2 漏网：`@assert status === 200` 未在载入期拒绝，请求已发出后才 Type mismatch | **CAT-3** | `B-GH28`（中高优契约/非幂等安全缺陷） |
-| [#29](https://github.com/zseyen/rupost/issues/29) | `contains` / `!contains` 不支持 JSON 数组（Type mismatch），NEG-1 继承限制 | **CAT-2** | `F-GH29`（产品裁决：支持数组或文档/报错澄清） |
-| [#30](https://github.com/zseyen/rupost/issues/30) | `--save-snapshot` 默认不脱敏（仅 `--incident-out` / `--mask-secrets` 干净） | **CAT-3** | `B-GH30`（安全边界产品裁决） |
+| [PR #25](https://github.com/zseyen/rupost/pull/25) | JSON 响应体非敏感键下厂商 token（`sk_live_*`）泄漏至失败报告片段（红灯单测） | **CAT-3** | `B-PR25`（✅ 已修复于 `4902abe5`，待推送关单） |
+| [#26](https://github.com/zseyen/rupost/issues/26) | `replay` 用 incident 包「验证修复」仍按快照响应比对，修好后反而 Status mismatch | **CAT-2** | `F-GH26`（✅ 已裁决选 A，详见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md)） |
+| [#27](https://github.com/zseyen/rupost/issues/27) | `diagnose` 不认 `SSL_CERT_FILE`，与 `t`/`GET` 自签 CA 信任路径不一致 | **CAT-3** | `B-GH27`（✅ 已修复于 `4b30d0c9`，待推送关单） |
+| [#28](https://github.com/zseyen/rupost/issues/28) | N2 漏网：`@assert status === 200` 未在载入期拒绝，请求已发出后才 Type mismatch | **CAT-3** | `B-GH28`（✅ 已修复于 `89a294d3`，exit 2 / 0 外发） |
+| [#29](https://github.com/zseyen/rupost/issues/29) | `contains` / `!contains` 不支持 JSON 数组（Type mismatch），NEG-1 继承限制 | **CAT-2** | `F-GH29`（✅ 已裁决选 A，详见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md)） |
+| [#30](https://github.com/zseyen/rupost/issues/30) | `--save-snapshot` 默认不脱敏（仅 `--incident-out` / `--mask-secrets` 干净） | **CAT-3** | `B-GH30`（✅ 已裁决：统一可配置机制，详见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md)） |
 | [#31](https://github.com/zseyen/rupost/issues/31) | N10：SIGTERM 退出约 143、无半截工件，缺可识别「被中断」提示 | **CAT-3** | `B-N10`（已登记，关联 `#31`） |
-| [#32](https://github.com/zseyen/rupost/issues/32) | M2 里程碑：走查 W13/W14 仍缺 `repro.http`（0/2 红，预期未交付） | **CAT-2** | Stage B Wave 4 / M2（已登记，关联 `#32`） |
+| [#32](https://github.com/zseyen/rupost/issues/32) | M2 里程碑：走查 W13/W14 仍缺 `repro.http`（0/2 红，预期未交付） | **CAT-2** | Stage B Wave 4 / M2（✅ Q15-A/Q16-A 已冻结，待开发） |
 | [#33](https://github.com/zseyen/rupost/issues/33) | `CHANGELOG.md` 中 M1 仍在 `[Unreleased]`，实际已含于 `v0.6.1` | **CAT-1** | `D-6`（✅ 已将 M1 并入 `[0.6.1]` 节） |
-| [#34](https://github.com/zseyen/rupost/issues/34) | `v0.6.1` 走查待办汇总（A 迁移说明 / B 7 项 UX 摩擦 / C 已知保留 / D 4 项测试覆盖债） | **CAT-1 / CAT-3** | 拆解入 `D-15`、`B-UX-GH34`、`B-Verify-061` |
+| [#34](https://github.com/zseyen/rupost/issues/34) | `v0.6.1` 走查待办汇总（A 迁移说明 / B 7 项 UX 摩擦 / C 已知保留 / D 4 项测试覆盖债） | **CAT-1 / CAT-3** | `D-15`（✅）、`B-UX-GH34`（③④ ✅ 于 `afa76a59`，余 ①②⑤）、`B-Verify-061` |
 
 ---
 
@@ -89,7 +89,7 @@
 | **D-13** | **`--mode parallel` 粒度澄清**：明示当前并行粒度为**文件级**而非单文件内请求级 | `doc/guides/batch_testing.md` | ✅ 已补充 |
 | **D-14** | **文档示例契约化进 CI**（防 KI-1~KI-18 漂移复发）与 `install.sh` 远端 URL 组装双路径发布自证 | `ci.yml` / `release.yml` / `README.md` | ⏳ 属 CI/工作流工程项，待工程窗口落地 |
 | **D-15** | **`v0.6.1` 迁移与已知边界文档补齐**（[#34](https://github.com/zseyen/rupost/issues/34) A/B/C 节）：集中写明 N8(`exit 1→2`)/G26(多值头合并)/N6(1MiB 截断) 迁移指南；强调 `--only @Name` 配合 `--var-state`/`--with-deps`、插件 TOFU 非交互预信任方法；核对 `rupost validate` 无失效引用，补齐 H1 祖先 `rupost.toml` 发现说明 | `doc/guides/debug_guide.md` §12 | ✅ 已补齐（2026-12-08） |
-| **D-16** | **ADR 知识沉淀与无用/冗余文档清理收口**：新建统一 [`doc/adr/README.md`](../adr/README.md)（ADR-001 ~ ADR-014），萃取竞品分析（9 份）与过时草案核心裁决，更新 `doc/README.md` / `doc/plans/README.md` 消除死链，并输出受锚点保护的精确删除清单 | `doc/adr/README.md`、`doc/README.md`、`doc/plans/README.md` | ✅ 已完成沉淀与索引更新（待本地执行 `rm` 命令） |
+| **D-16** | **ADR 知识沉淀与无用/冗余文档清理收口**：新建统一 [`doc/adr/README.md`](../adr/README.md)（ADR-001 ~ ADR-014），萃取竞品分析（9 份）与过时草案核心裁决，清理 29 份历史文档并收敛 `doc/adr/` 仅保留方案与设计决定 | `doc/adr/README.md`、`doc/README.md`、`doc/architecture/2026-12-08-doc-cleanup-and-adr-migration-record.md` | ✅ 已完成（`4989be54`、`0cc4416d`） |
 
 ---
 
@@ -107,12 +107,14 @@
 
 ---
 
-### 3.1.5 GitHub v0.6.1 走查新增能力裁决项（[#26](https://github.com/zseyen/rupost/issues/26) / [#29](https://github.com/zseyen/rupost/issues/29)）
+### 3.1.5 GitHub v0.6.1 走查新增能力开发项（[#26](https://github.com/zseyen/rupost/issues/26) / [#29](https://github.com/zseyen/rupost/issues/29)，方案已冻结）
 
-| 编号 | 来源 | 内容与待裁决方案 | 关联模块 |
+> 详细开发契约与验收用例见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md)。
+
+| 编号 | 来源 | 已冻结方案与实现要点 | 关联模块 |
 | :---: | :---: | :--- | :--- |
-| **F-GH26** | [#26](https://github.com/zseyen/rupost/issues/26) | **`replay`「验证修复」语义对齐**：当前 `replay` 比对的是快照响应（原 500 修好变 200 反而 exit 1 Status mismatch）。待拍板：① 输出显式标注比对基准；② 增设 `--reassert` / 重跑原断言模式；③ 统一文档、`ai triage` 与 M2 `repro.http` 推荐路径 | `src/runner/engine/replayer.rs`、`src/cli/commands/replay.rs` |
-| **F-GH29** | [#29](https://github.com/zseyen/rupost/issues/29) | **`contains` / `!contains` JSON 数组支持**：当前对数组字段（如 `body.tags contains "a"`）报 `Type mismatch`（NEG-1 继承限制）。待拍板：① 支持数组元素成员匹配；② 或明确限定仅字符串并在报错/文档中给出清晰提示 | `src/assertion/evaluator.rs`、`src/ws/matcher.rs` |
+| **F-GH26** | [#26](https://github.com/zseyen/rupost/issues/26) | **选 A（保持 `replay` 为快照基线 Diff 工具）**：输出显式标注 `baseline (snapshot)` vs `target`，`--help` / 文档 / `ai triage` 明确「验证修复」走 M2 `rupost t ./inc/repro.http` | `src/runner/engine/replayer.rs`、`src/cli/commands/replay.rs` |
+| **F-GH29** | [#29](https://github.com/zseyen/rupost/issues/29) | **选 A（JSON 数组精确元素成员判断）**：`contains` / `!contains` 支持 JSON 数组精确元素成员匹配（严格标量类型等值，不做子串模糊匹配；`!contains` 保持缺字段通过语义），同步覆盖 HTTP 与 WebSocket | `src/assertion/evaluator.rs`、`src/ws/matcher.rs` |
 
 ---
 
@@ -120,7 +122,7 @@
 
 > **定位**：W2 核心支柱闭环，解决跨环境 H 类状态机复现与隔天 Cookie/CSRF 失效问题（[#32](https://github.com/zseyen/rupost/issues/32) 走查 W13/W14 缺 `repro.http` 0/2 红）。
 > **源码实证**：`src/` 中 `IncidentExtras`、`XSRF-TOKEN` 均 0 命中，`repro.http` 仅存于 `src/history/incident.rs:352` 的测试字面量。
-> **开工前置决策**（`05-risks-open-questions-and-gaps.md` §6.3）：① **Q15** `file_seq` 采用 1-based（推荐默认）还是 0-based；② **Q16** G15 Cookie/CSRF 刷新保留在 M2（推荐默认）还是挪至 P1。
+> **前置决策已全部冻结**（见 [`05-risks-open-questions-and-gaps.md`](./2026-12-03-lifecycle-repro-logs-preflight/05-risks-open-questions-and-gaps.md) §6.3 与 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md)）：**Q15-A**（`file_seq` 冻结为 1-based）、**Q16-A**（G15 Cookie/CSRF 刷新保留在 M2）。
 
 | 原子批次 | 开发内容 | 涉及模块 / 文件 | 验收标准（DoD） |
 | :---: | :--- | :--- | :--- |
@@ -174,13 +176,13 @@
 
 | 编号 | 严重度 | 现象与现状 | 处方 / 触发条件 |
 | :---: | :---: | :--- | :--- |
-| **B-PR25** | **高（安全）** | [PR #25](https://github.com/zseyen/rupost/pull/25)：`redact_and_truncate_body` 对 JSON 响应体仅按敏感键名与 PII 打码，字符串叶子未跑 `mask_inline_secrets`，导致非敏感键下的厂商 token（如 `{"sk":"sk_live_..."}`）原样进入 terminal/JSON/JUnit/HTML 失败片段（与 `logs query` 出口不一致） | PR #25 已含红灯单测 `json_body_redacts_vendor_token_under_plain_key`；在 JSON 字符串叶子补接 `mask_inline_secrets` 后转绿并合入 |
-| **B-GH28** | **中高（契约/安全）** | [#28](https://github.com/zseyen/rupost/issues/28)（N2 漏网）：`@assert status === 200` 被解析为 `==` + 右值 `"= 200"`，绕过载入期 N2 校验真实外发非幂等请求后才在求值期报 `Type mismatch`（exit 1） | 解析器把比较运算符后紧跟 `=`（`===`/`!==`）判为非法运算符，载入期 exit 2、0 外发 |
-| **B-GH27** | **中（一致性）** | [#27](https://github.com/zseyen/rupost/issues/27)：配置 `SSL_CERT_FILE=$CA` 指向自签 CA→leaf 时，`rupost t`/`GET` 握手成功，但 `rupost diagnose https://...` 仍报 `UnknownIssuer`（两套 TLS 信任路径不一致） | 统一 `diagnose` 与 `http` 客户端的自定义 CA 信任加载（尊重 `SSL_CERT_FILE`），或在 `diagnose --help` 明确文档化边界 |
-| **B-GH30** | **中（安全裁决）** | [#30](https://github.com/zseyen/rupost/issues/30)：`--save-snapshot` 不带 `--mask-secrets` 时请求头与回显 body 仍存明文（仅 `--incident-out` 强制脱敏） | 产品裁决：① 默认脱敏；② 或 CLI/文档强提示必须加 `--mask-secrets`；③ 或保持现状并明确与 `--incident-out` 的边界 |
+| **B-PR25** | **高（安全）** | [PR #25](https://github.com/zseyen/rupost/pull/25)：`redact_and_truncate_body` 对 JSON 响应体字符串叶子漏跑 `mask_inline_secrets` | ✅ **已修复（2026-12-08）**：JSON 字符串叶子统一复用 `mask_free_text_and_secrets`，单测转绿 |
+| **B-GH28** | **中高（契约/安全）** | [#28](https://github.com/zseyen/rupost/issues/28)（N2 漏网）：`@assert status === 200` 绕过载入期 N2 校验 | ✅ **已修复（2026-12-08）**：`find_operator_span` 拒收连续 `=` 运算符（`===`/`!==`/`>==`/`<==`），载入期 exit 2、0 外发 |
+| **B-GH27** | **中（一致性）** | [#27](https://github.com/zseyen/rupost/issues/27)：`rupost diagnose` 不认 `SSL_CERT_FILE` | ✅ **已修复（2026-12-08）**：`build_tls_root_store` 自动加载 `SSL_CERT_FILE` PEM 证书；顺路拆出 `diagnose_render.rs` 并收敛 `probe_http_ttfb` |
+| **B-GH30** | **中（安全）** | [#30](https://github.com/zseyen/rupost/issues/30)：`--save-snapshot` 默认明文落盘与 `[history] mode` 机制不统一 | ✅ **方案已冻结（待开发）**：统一对齐 `[history] mode`（配置决定默认脱敏/明文，CLI 旗标覆盖，`0600` 权限，明文落盘 stderr 告警；`--incident-out` 保持强制脱敏不可关闭），详见 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md) |
 | **B-SIG9** | 中（稳定性） | `plugin_pipeline_test` / `plugin_driver_test` 在高负载并发下偶发 SIG9 假红（已触发“频率上升”条款，串行 3/3 绿） | 按既定处方修复进程组 SIGKILL 与输出/reap 的时序竞态：**击杀前确认结果未产出**（禁加容忍假守护） |
 | **B-N10** | 低（UX） | [#31](https://github.com/zseyen/rupost/issues/31)：`SIGTERM` 中途终止直接 exit 143 无提示（已实证无半截工件，数据完整性安全） | 是否立项可识别的「被中断」提示待裁决 |
-| **B-UX-GH34** | 低-中（UX） | [#34](https://github.com/zseyen/rupost/issues/34) B 节走查 UX 摩擦 5 项产品小修：① 未定义变量默认字面量外发风险（`--strict-vars` 非默认）；② `--fail-fast` 按文件停（非按请求停）直觉偏差；③ AI `--explain` 无配置时 stderr 出现带时间戳 `WARN rupost::ai::explain:` tracing 噪声；④ TUI 非 TTY 启动报原始 `No such device or address` 缺友好提示；⑤ `init smoke` 首跑默认 `127.0.0.1:8080` + 空满足提示对新手不直观 | 随补丁/M2 窗口择优批量收口（其中 ③④ 改动极小，可优先修） |
+| **B-UX-GH34** | 低-中（UX） | [#34](https://github.com/zseyen/rupost/issues/34) B 节走查 UX 摩擦 5 项产品小修：① 未定义变量默认字面量外发风险（`--strict-vars` 非默认）；② `--fail-fast` 按文件停（非按请求停）直觉偏差；~~③ AI `--explain` 无配置时 stderr `WARN` tracing 噪声；④ TUI 非 TTY 启动报原始 `ENXIO`~~；⑤ `init smoke` 首跑默认 `127.0.0.1:8080` + 空满足提示对新手不直观 | **③④ 已于 2026-12-08 修复**；①②⑤ 随后续补丁/M2 窗口择优收口 |
 | **B-F22** | 低-中（安全） | `@seed secret` 捕获**值**未进 run 级 `secret_values` 通道（现仅键名进 `sensitive_keys` + N14/内置键兜底） | 触发条件：实测出现“捕获密钥经后续响应回显漏掩码” |
 | **B-N4-Bare** | 低（安全） | `collect_sensitive_header_values` 仅产出整串头值（如 `Bearer tok8char`），服务端以无前缀**裸短值**回显时不命中 | 触发条件：真实泄漏反馈或下一轮安全审计升级（需同步翻转决策表契约） |
 | **B-AF3c** | 低（安全） | N16 fail-closed 仅拦 header 面；快照 body 内嵌字面 `[REDACTED]` 重放时仍透传 | 触发条件：真实重放误用反馈 |
@@ -192,7 +194,7 @@
 #### A. C2 存量超限生产文件拆解（受 `tests/architecture_fitness_test.rs` `LEGACY_LARGE_PROD_FILES` 棘轮守护）
 | 文件 | 当前上限（生产行） | 拆分方案 | 建议错峰窗口 |
 | :--- | :---: | :--- | :--- |
-| `src/report/html.rs` | 780 | 剥离 289 行静态 `embedded_css()` 至 `src/report/html_style.rs` | 零逻辑风险，随时可拆 |
+| `src/report/html.rs` | 780 | 剥离 289 行静态 `embedded_css()` 至 `src/report/html_style.rs` | ✅ **已完成（2026-12-08）**，已从豁免名单移除 |
 | `src/runner/engine/replayer.rs` | 818 | 拆为 `replayer/diff.rs` + `replayer/mod.rs` | Wave 4（M2 期间或收口后） |
 | `src/plugin/registry.rs` | 904 | 拆为 `registry/manifest.rs` + `registry/discovery.rs` | Wave 5 |
 | `src/plugin/driver.rs` | 692 | `DepPattern` 诊断提示独立为 `driver/dep_hint.rs` | Wave 5 |
@@ -200,7 +202,7 @@
 | `src/plugin/pipeline.rs` | 659 | Stdin/Env 载荷组装与脱敏分类独立为 `pipeline/payload.rs` | Wave 5 |
 
 #### B. 嵌入式技术债与兼容清理（`architecture_review_2026-11.md` §10 / §10.1）
-- **`#16`（半完成）**：`src/http/diagnose.rs` 诊断域函数族收敛。
+- **`#16`（已完成）**：`src/http/diagnose.rs` 拆出 `diagnose_render.rs` 并收敛 HTTPS/HTTP TTFB 探测为 `probe_http_ttfb`（2026-12-08）。
 - **`#17`**：`src/variable/config.rs`（`ConfigLoader` 20 个 `pub fn`）缺失/损坏/非法三态骨架统一。
 - **`G2 (#6)`**：`__default_scheme` 魔法键（13 处引用）转为显式 `ExecutionContext`/`RunParams` 字段（绑定 M2 改 `Runner::run` 签名窗口）。
 - **`N1 (#7)`**：`RupostError::Other(String)`（棘轮基线 `59`）与 `Result<_, String>`（棘轮基线 `42`）按童子军规则渐进收敛并下调棘轮。
@@ -208,8 +210,8 @@
 - **纯条件触发项（无触发不动）**：`#15` 抽取 `mock/session.rs`（同时改 Web+TUI Mock 时）、`#18` `tests/common/mock_plugin.rs` DSL 文档与 fail-loud、4 个同构 lossy 头值收集 helper SSOT 收口。
 
 #### C. 认知成本审计消债（来源：`doc/architecture/2026-12-08-cognitive-load-and-simplification-audit.md`，嵌入功能窗口顺路完成）
-- **`P1-3`（fitness 自包含引导 + 失效扫描清理）**：清理 `tests/architecture_fitness_test.rs` 中已失效的 `crates/` 子仓扫描逻辑，并将棘轮报错文案改写为自包含修法（不强迫查阅历史编号），随下一次触碰 `tests/architecture_fitness_test.rs` 时执行。
-- **`P1-4`（源码报错与注释去黑话化）**：去除用户可见报错中的内部编号（如将 `src/runner/app.rs` 的 `"F-09 静态依赖违规：..."` 改为 `"@seed 静态依赖校验失败：..."`），新注释禁止写历史需求/缺陷代号，随对应模块补丁顺路清理。
+- **`P1-3`（✅ 已完成 2026-12-08）**：已清理 `tests/architecture_fitness_test.rs` 中失效的 `crates/` 子仓扫描逻辑，并将棘轮报错文案改写为自包含修法。
+- **`P1-4`（部分完成 2026-12-08）**：已将 `src/runner/app.rs` 的 `"F-09 静态依赖违规：..."` 改为 `"@seed 静态依赖校验失败：..."`，其余模块随对应补丁顺路清理。
 - **`P2-1`（4 组高混淆模块重命名/归口）**：`diagnostics/warning_sink.rs` → `utils/warnings.rs`、`reporter.rs` → `report/terminal.rs`、`logger.rs` → `tracing_init.rs`、`cli/runner.rs` → `cli/inline_exec.rs`（随触及对应模块的功能窗口顺路重命名）。
 - **`P2-2`（拆解 `TestSuiteOptions`）**：剥离纯表现层参数为 `SuitePresentationOptions`，其余收敛为 `ExecutionOptions` / `VariableOptions` / `PluginOptions` / `SeedOptions` 4 个子结构（**绑定 Wave 4 M2 改 `Runner::run` / `BatchRunRequest` 签名窗口**，与 `G2` 同步推进）。
 - **`P3-1`（收敛 `src/lib.rs` 与 `src/runner/` 胶水层）**：区分对外稳定领域 API 与内部适配器，合并 `suite_setup.rs` + `executor_factory.rs`（**绑定 Wave 5**）。
@@ -262,8 +264,12 @@
 
 ## 七、推荐执行顺序（跳过分支处理）
 
-1. **已完成（CAT-1 基础文档清理）**：D-1 ~ D-13（含 `#33` CHANGELOG M1 归位）已执行完毕；剩余 `D-15`（`#34` 迁移说明与边界文档）可随补丁批一并补齐。
-2. **第一批（CAT-3 高优缺陷快修 → `v0.6.2` 候选）**：优先修掉已复现的安全与契约缺口——`B-PR25`（[PR #25](https://github.com/zseyen/rupost/pull/25) JSON 叶子厂商 token 脱敏）、`B-GH28`（[#28](https://github.com/zseyen/rupost/issues/28) `===`/`!==` 载入期拒收）、`B-GH27`（[#27](https://github.com/zseyen/rupost/issues/27) `diagnose` `SSL_CERT_FILE` 对齐），顺手收口 `B-UX-GH34` ③④（`--explain` tracing 噪声 / TUI 非 TTY 提示）与 `D-15`。
-3. **第二批（CAT-2 阶段 A + 阶段 B → `v0.7.0`）**：拍板 M0 3 个 CLI 旗标、Q15/Q16 以及 [#26](https://github.com/zseyen/rupost/issues/26) / [#29](https://github.com/zseyen/rupost/issues/29) / [#30](https://github.com/zseyen/rupost/issues/30) 产品裁决 → 按 TDD 落地 **Wave 4 / M2**（`C4-M2-1` → `C4-M2-2` → `C4-M2-3`，闭合 [#32](https://github.com/zseyen/rupost/issues/32) W13/W14），顺路带上 `replayer.rs` 拆解与 `G2 (__default_scheme)` 消债 → 发布 **`v0.7.0`**。
-4. **第三批（CAT-3 其余收口 + CAT-2 阶段 C）**：修复 `B-SIG9` 并发竞态 + 完成 `B-Verify-061` 多平台实证 → 按信号推进 **Wave 5 / P1**（`--storage-state`、`import har`、`logs capture`、`--session`/`prune`、`replay --pre-exec`、`--log-window-slack-secs`、AI feature 门控）。
-5. **持续治理（CAT-4）**：季度巡检答复 C2 两项安全裁决、复核棘轮白名单，并于 `~2027-02-28` 复核反悔条款。
+1. **已完成（CAT-1 + CAT-3 高优快修批 + CAT-4 P1 认知降噪）**：
+   - 文档与 ADR：`D-1 ~ D-13`、`D-15`、`D-16`（含 `#33` CHANGELOG 归位、29 份历史文档清理、`doc/adr/` 收敛为纯设计决策）已全部落地；
+   - 缺陷快修：`B-PR25`（`4902abe5`）、`B-GH28`（`89a294d3`）、`B-GH27`/`#16`（`4b30d0c9` + `@`）、`B-UX-GH34` ③④（`afa76a59`）已落地；
+   - 认知与架构消债：`P1-1 ~ P1-5` 与 `src/report/html.rs` 拆分（`html_style.rs`）均已落地（部分在当前 `@` 待提交）。
+2. **下一批（已冻结的 `#29` / `#30` / `#26` 开发 + Wave 4 / M2 `#32` → `v0.7.0`）**：
+   - 按 [`2026-12-08-issue-26-29-30-32-dev-spec.md`](./2026-12-08-issue-26-29-30-32-dev-spec.md) 落地 `F-GH29`（数组精确元素 `contains`/`!contains`）、`B-GH30`（`--save-snapshot` 对齐 `[history] mode`）、`F-GH26`（`replay` 基准标注与分流提示）；
+   - 拍板 M0 3 个 CLI 旗标（`F-M0-1~3`），按 TDD 落地 **Wave 4 / M2**（`C4-M2-1` → `C4-M2-2` → `C4-M2-3`，已冻结 Q15-A / Q16-A，闭合 [#32](https://github.com/zseyen/rupost/issues/32) W13/W14），顺路带上 `replayer.rs` 拆解、`P2-2` 与 `G2 (__default_scheme)` 消债 → 发布 **`v0.7.0`**。
+3. **后续批（CAT-3 其余收口 + CAT-2 阶段 C）**：修复 `B-SIG9` 并发竞态 + 完成 `B-Verify-061` 多平台实证 → 按信号推进 **Wave 5 / P1**（`--storage-state`、`import har`、`logs capture`、`--session`/`prune`、`replay --pre-exec`、`--log-window-slack-secs`、AI feature 门控）。
+4. **持续治理（CAT-4）**：季度巡检答复 C2 两项安全裁决、复核棘轮白名单，并于 `~2027-02-28` 复核反悔条款。

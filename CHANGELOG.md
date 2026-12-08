@@ -6,6 +6,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **JSON 字符串叶子脱敏补漏（PR `#25`）**：`RedactionPolicy::mask_json_pii_in_place` 在字符串叶子节点统一复用 `mask_free_text_and_secrets`，修复非敏感键下厂商 token（如 `sk_live_*`）及内嵌 URL 凭据泄漏到失败报告片段的问题。
+- **断言解析期拦截 `===`/`!==` 等连续等号运算符（`#28`）**：`find_operator_span` 拒绝比较运算符后紧跟 `=` 的形态，确保 `@assert status === 200` 在载入期直接 exit 2 拒收且 0 请求外发。
+- **`rupost diagnose` 对齐 `SSL_CERT_FILE` 自签 CA 信任路径（`#27`）**：构建诊断用 TLS `RootCertStore` 时自动读取环境变量 `SSL_CERT_FILE` 中的 PEM 证书，并在文件不可读或无有效证书时明确报错。
+- **认知与 UX 摩擦收口（`#34` ③④）**：`--explain` 未配置 AI 时消除带时间戳的 `WARN rupost::ai::explain:` tracing 噪声并改为一次性干净提示；`rupost tui` 在非交互式终端（非 TTY）启动前给出明确可读指引，避免底层 `raw_mode` 报 `ENXIO`。
+
+### Changed
+
+- **模块拆解与架构消债（C2 / `#16` / P1-3 / P1-4）**：将 `src/report/html.rs` 内嵌静态样式表拆至 `src/report/html_style.rs` 并从生产行数棘轮豁免名单移除；将 `src/http/diagnose.rs` 的控制台渲染拆至 `src/http/diagnose_render.rs` 并合并 HTTPS/HTTP TTFB 探测逻辑；清理 `tests/architecture_fitness_test.rs` 失效 `crates/` 扫描与历史编号文案，去除 `src/runner/app.rs` 用户报错中的内部代号 `F-09`。
+
 ## [0.6.1] - 2026-12-07
 
 ### Added

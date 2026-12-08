@@ -9,6 +9,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  packages: write
 
 # 不取消正在进行的发版任务，避免 tag/PR 状态半途中断
 concurrency:
@@ -19,9 +20,9 @@ jobs:
   release-plz-release:
     name: Release-plz Release (Tag)
     runs-on: ubuntu-latest
-    # 仅在 Release PR 合入后打 v* tag；若希望打 tag 自动触发 release.yml，
-    # 需在仓库 Secrets 配置拥有 contents:write 的 PAT `RELEASE_PLZ_TOKEN`
-    # （GitHub 默认 GITHUB_TOKEN 推送的 tag 不会触发其他 workflow）。
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,11 +31,29 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Run release-plz release
+        id: release
         uses: release-plz/action@v0.5
         with:
           command: release
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract created tag
+        id: tag
+        if: steps.release.outputs.releases_created == 'true'
+        run: |
+          TAG=$(echo '${{ steps.release.outputs.releases }}' | jq -r '.[0].tag // empty')
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  # 零 Secret 全自动触发：release-plz 打出新 tag 后直接通过 workflow_call 调用 release.yml
+  # （即使未配置 RELEASE_PLZ_TOKEN PAT，也能在合并 Release PR 后全自动完成构建与发布）
+  call-release-workflow:
+    name: Build & Publish Release
+    needs: release-plz-release
+    if: needs.release-plz-release.outputs.releases_created == 'true' && needs.release-plz-release.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-plz-release.outputs.tag }}
+    secrets: inherit
 
   release-plz-pr:
     name: Release-plz PR (Version Bump)
@@ -52,4 +71,4 @@ jobs:
         with:
           command: release-pr
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

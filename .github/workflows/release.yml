@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.6.2)'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -16,6 +22,8 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: symbols
   CARGO_PROFILE_RELEASE_LTO: thin
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_REF: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
 jobs:
   create-release:
@@ -23,9 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - name: Verify tag matches Cargo.toml and CHANGELOG
         run: |
-          TAG_VER="${GITHUB_REF_NAME#v}"
+          TAG_VER="${RELEASE_TAG#v}"
           CARGO_VER=$(grep -m1 '^version' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
           if [ "$TAG_VER" != "$CARGO_VER" ]; then
             echo "::error::Tag version ($TAG_VER) != Cargo.toml version ($CARGO_VER)"
@@ -40,6 +50,7 @@ jobs:
       - uses: taiki-e/create-gh-release-action@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ env.RELEASE_REF }}
 
   upload-assets:
     name: Upload Assets (${{ matrix.target }})
@@ -65,6 +76,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -87,6 +100,7 @@ jobs:
           bin: rupost
           target: ${{ matrix.target }}
           token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ env.RELEASE_REF }}
 
   # 2026-11-30：taiki-e action 不产 checksum——install.sh 强校验 fail-closed
   # （无 sidecar 即 REFUSED），本 job 在资产齐后补齐每产物 .sha256
@@ -101,12 +115,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist && cd dist
-          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --pattern 'rupost-*'
+          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'rupost-*'
           for f in rupost-*; do
             case "$f" in *.sha256) continue ;; esac
             sha256sum "$f" > "$f.sha256"
           done
-          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber ./*.sha256
+          gh release upload "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --clobber ./*.sha256
 
   # C2-CS-3：复用 musl 静态产物构建并推送 multi-arch Docker 镜像至 GHCR
   publish-docker:
@@ -121,7 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p docker-ctx/amd64 docker-ctx/arm64
-          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
             --pattern 'rupost-x86_64-unknown-linux-musl.tar.gz' \
             --pattern 'rupost-aarch64-unknown-linux-musl.tar.gz' \
             --dir docker-ctx
@@ -137,7 +151,7 @@ jobs:
           WORKDIR /workspace
           ENTRYPOINT ["/usr/local/bin/rupost"]
           EOF
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           TAGS="ghcr.io/zseyen/rupost:${VERSION}"
           case "${VERSION}" in
             *-*) ;;

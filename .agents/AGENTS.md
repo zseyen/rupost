@@ -107,24 +107,24 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ### 5. 核心技能单一事实来源矩阵 (Skills SSOT)
 所有 Agent 技能均统一存放于 `.agent/skills/` 目录下（`.agents/skills/` 保持符号链接兼容）：
-- [`ai-integration-guidelines`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/ai-integration-guidelines/SKILL.md)：AI 分阶段集成、MCP 与 Prompt 工程。
-- [`brainstorming`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/brainstorming/SKILL.md)：创意孵化、PRD 设计、架构预审。
-- [`cli-aesthetic-ux`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/cli-aesthetic-ux/SKILL.md)：终端高级美学、HSL 配色、响应式终端规范。
-- [`frontend-design`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/frontend-design/SKILL.md)：Web 前端纯 ASCII 视觉与高质感交互。
-- [`rupost-architecture`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/rupost-architecture/SKILL.md)：Clean Architecture 微内核与中间件设计。
-- [`rust-async-patterns`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/rust-async-patterns/SKILL.md)：Tokio 异步模型、并发与内存安全。
-- [`superpower`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/superpower/SKILL.md)：工作流编排与技能加载中枢。
-- [`tui-design-guidelines`](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/tui-design-guidelines/SKILL.md)：TUI M-V-VM 架构、Ratatui 离屏验证与无 Emoji 约束。
+- [`ai-integration-guidelines`](.agent/skills/ai-integration-guidelines/SKILL.md)：AI 分阶段集成、MCP 与 Prompt 工程。
+- [`brainstorming`](.agent/skills/brainstorming/SKILL.md)：创意孵化、PRD 设计、架构预审。
+- [`cli-aesthetic-ux`](.agent/skills/cli-aesthetic-ux/SKILL.md)：终端高级美学、HSL 配色、响应式终端规范。
+- [`frontend-design`](.agent/skills/frontend-design/SKILL.md)：Web 前端纯 ASCII 视觉与高质感交互。
+- [`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md)：Clean Architecture 微内核与中间件设计。
+- [`rust-async-patterns`](.agent/skills/rust-async-patterns/SKILL.md)：Tokio 异步模型、并发与内存安全。
+- [`superpower`](.agent/skills/superpower/SKILL.md)：工作流编排与技能加载中枢。
+- [`tui-design-guidelines`](.agent/skills/tui-design-guidelines/SKILL.md)：TUI M-V-VM 架构、Ratatui 离屏验证与无 Emoji 约束。
 
 ## 协作流程与规则
 
-在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守并执行 [研发流程规范](file:///Users/zsyzzx/project/rust/rupost/doc/dev/development_workflow.md) 与 [开发规范（实战教训提炼版）](file:///Users/zsyzzx/project/rust/rupost/doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）。该流程规范由以下核心环节构成：
+在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守并执行 [研发流程规范](doc/dev/development_workflow.md) 与 [开发规范（实战教训提炼版）](doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）。该流程规范由以下核心环节构成：
 
 1. **功能分析与架构设计 (Stage 0 & 1)**：所有新功能或重大变更必须先由 **架构师** 通过 `brainstorming` 流程输出 PRD 与设计文档（存放在 `doc/plans/`），并确保设计符合 **Clean Architecture** 规范。
 2. **关键代码与单元测试 (Stage 2 & 3)**：在动工前先设计核心 Trait 与数据模型，单元测试必须在 `mod tests` 编写，并通过 Mock 隔离外部网络与文件 IO。
 3. **具体实现与 E2E 校验 (Stage 4 & 5)**：极致简洁实现，利用 `jj` 命令进行原子化提交，并在 `tests/` 下编写真实环境的 E2E 校验。
-4. **进度归档与文档更新 (Stage 6)**：将已完成功能记录到唯一的进度事实来源 [progress_summary.md](file:///Users/zsyzzx/project/rust/rupost/doc/plans/progress_summary.md) 中，并同步更新 [README.md](file:///Users/zsyzzx/project/rust/rupost/README.md) 与 `checkpoint.md`。
-5. **代码结构学习与指引**：开发与功能维护前，应仔细阅读项目物理目录与文件职责说明 [directory_structure.md](file:///Users/zsyzzx/project/rust/rupost/doc/architecture/directory_structure.md)，明确理解核心文件的分工定位。
+4. **进度归档与文档更新 (Stage 6)**：将已完成功能记录到唯一的进度事实来源 [progress_summary.md](doc/plans/progress_summary.md) 中，并同步更新 [README.md](README.md) 与 `checkpoint.md`。
+5. **代码结构学习与指引**：开发与功能维护前，应仔细阅读项目物理目录与文件职责说明 [directory_structure.md](doc/architecture/directory_structure.md)，明确理解核心文件的分工定位。
 
 ---
 
@@ -160,7 +160,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 8. TUI 开发与体验打磨规范 (TUI Architecture)
 
-*   **TUI Architecture**: 关于 TUI 组件的设计思想（M-V-VM）、自适应布局比例划分、无状态 Widget 封装、ASCII 经典化 aesthetics 约束、Left/Right 键树与 Tab 快捷冲突路由、流式 Word-Wrap 预折行性能优化、向心回弹光标重定位算法以及离屏 `TestBackend` 功能验证，请参考专门的 [TUI Design & Component Guidelines](file:///Users/zsyzzx/project/rust/rupost/.agent/skills/tui-design-guidelines/SKILL.md) 规则文档。
+*   **TUI Architecture**: 关于 TUI 组件的设计思想（M-V-VM）、自适应布局比例划分、无状态 Widget 封装、ASCII 经典化 aesthetics 约束、Left/Right 键树与 Tab 快捷冲突路由、流式 Word-Wrap 预折行性能优化、向心回弹光标重定位算法以及离屏 `TestBackend` 功能验证，请参考专门的 [TUI Design & Component Guidelines](.agent/skills/tui-design-guidelines/SKILL.md) 规则文档。
 
 ---
 

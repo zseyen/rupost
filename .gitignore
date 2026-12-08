@@ -6,5 +6,7 @@
 /.zcode
 test_scratch/
 .DS_Store
+.pytest_cache/
+.gh_sync_tmp.txt
 
 tests_e2e/workdirs/

@@ -504,29 +504,103 @@ mod tests {
         let resp_missing = create_test_response(200, r#"{}"#, 50);
 
         // 字符串数组：精确元素命中，不做子串模糊匹配
-        assert!(evaluate_assertion(&parse_assertion(r#"body.tags contains "vip""#).unwrap(), &resp).passed);
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.tags contains "vi""#).unwrap(), &resp).passed);
-        assert!(evaluate_assertion(&parse_assertion(r#"body.tags !contains "vi""#).unwrap(), &resp).passed);
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.tags !contains "vip""#).unwrap(), &resp).passed);
+        assert!(
+            evaluate_assertion(
+                &parse_assertion(r#"body.tags contains "vip""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.tags contains "vi""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            evaluate_assertion(
+                &parse_assertion(r#"body.tags !contains "vi""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.tags !contains "vip""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
 
         // 数字与布尔数组：严格标量类型相等（2 != "2"）
-        assert!(evaluate_assertion(&parse_assertion("body.nums contains 2").unwrap(), &resp).passed);
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.nums contains "2""#).unwrap(), &resp).passed);
-        assert!(evaluate_assertion(&parse_assertion(r#"body.nums !contains "2""#).unwrap(), &resp).passed);
-        assert!(evaluate_assertion(&parse_assertion("body.flags contains true").unwrap(), &resp).passed);
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.flags contains "true""#).unwrap(), &resp).passed);
+        assert!(
+            evaluate_assertion(&parse_assertion("body.nums contains 2").unwrap(), &resp).passed
+        );
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.nums contains "2""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            evaluate_assertion(
+                &parse_assertion(r#"body.nums !contains "2""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            evaluate_assertion(&parse_assertion("body.flags contains true").unwrap(), &resp).passed
+        );
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.flags contains "true""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
 
         // 空数组与缺席字段
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.empty contains "a""#).unwrap(), &resp).passed);
-        assert!(evaluate_assertion(&parse_assertion(r#"body.empty !contains "a""#).unwrap(), &resp).passed);
-        assert!(evaluate_assertion(&parse_assertion(r#"body.tags !contains "vip""#).unwrap(), &resp_missing).passed);
-        assert!(!evaluate_assertion(&parse_assertion(r#"body.tags contains "vip""#).unwrap(), &resp_missing).passed);
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.empty contains "a""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            evaluate_assertion(
+                &parse_assertion(r#"body.empty !contains "a""#).unwrap(),
+                &resp
+            )
+            .passed
+        );
+        assert!(
+            evaluate_assertion(
+                &parse_assertion(r#"body.tags !contains "vip""#).unwrap(),
+                &resp_missing
+            )
+            .passed
+        );
+        assert!(
+            !evaluate_assertion(
+                &parse_assertion(r#"body.tags contains "vip""#).unwrap(),
+                &resp_missing
+            )
+            .passed
+        );
 
         // Object 左值报 TypeMismatch 且提示仅支持 string / array
-        let obj_res = evaluate_assertion(&parse_assertion(r#"body.obj contains "a""#).unwrap(), &resp);
+        let obj_res =
+            evaluate_assertion(&parse_assertion(r#"body.obj contains "a""#).unwrap(), &resp);
         assert!(!obj_res.passed);
         let msg = obj_res.message.unwrap_or_default();
-        assert!(msg.contains("Type mismatch") && msg.contains("string or array"), "unexpected msg: {msg}");
+        assert!(
+            msg.contains("Type mismatch") && msg.contains("string or array"),
+            "unexpected msg: {msg}"
+        );
     }
 
     #[test]

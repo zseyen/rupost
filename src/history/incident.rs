@@ -102,7 +102,9 @@ fn is_safe_bundle_rel_path(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.starts_with('/')
         && !rel.contains('\\')
-        && !rel.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        && !rel
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
 }
 
 /// 复现包清单（Incident schema 1.0）：文件名、时间、来源、计数与脱敏声明。
@@ -838,7 +840,12 @@ mod tests {
         assert_eq!(manifest.repro_file.as_deref(), Some("repro.http"));
         assert_eq!(manifest.log_artifacts.len(), 1);
         assert_eq!(manifest.log_artifacts[0].file, log_rel);
-        assert!(manifest.artifact_digests.iter().any(|d| d.file == "repro.http"));
+        assert!(
+            manifest
+                .artifact_digests
+                .iter()
+                .any(|d| d.file == "repro.http")
+        );
         assert!(manifest.artifact_digests.iter().any(|d| d.file == log_rel));
         assert!(open_incident_bundle(&target).is_ok());
 

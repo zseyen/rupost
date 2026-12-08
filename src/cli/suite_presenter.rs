@@ -251,10 +251,8 @@ pub async fn present_suite_outcome(
     // 经 IncidentExtras 依赖倒置注入脱敏 repro.http 与 logs/*.log（零循环依赖）。
     if let Some(incident_out) = &options.incident_out {
         if outcome.has_failure {
-            let repro_http = build_redacted_repro_http(
-                &outcome.batch_results,
-                &options.mask_secret_values,
-            );
+            let repro_http =
+                build_redacted_repro_http(&outcome.batch_results, &options.mask_secret_values);
             let extras = IncidentExtras {
                 repro_http,
                 logs: log_artifacts.to_vec(),
@@ -354,13 +352,8 @@ fn build_redacted_repro_http(
     }
 
     let policy = rupost::variable::ConfigLoader::find_and_load_redaction_policy();
-    let (generated, _vars) = HttpGenerator::generate_with_policy(
-        &entries,
-        true,
-        Some(&policy),
-        false,
-    )
-    .ok()?;
+    let (generated, _vars) =
+        HttpGenerator::generate_with_policy(&entries, true, Some(&policy), false).ok()?;
 
     // 纵深兜底：对显式与自身凭据值再扫一遍，确保即便 Request Body 携带明文凭据也绝不落盘
     Some(redact_explicit_secrets(&generated, &secret_values))

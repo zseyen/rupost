@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
 ### Added
 
 - **复现包 `repro.http` v2 与 1-based `logs/` 归档（`#32`、Q15-A）**：`--incident-out` 经 `suite_presenter` 基于内存原值生成脱敏 `repro.http`（含文件前缀闭包、`@depends-on` 上游非 teardown 请求与 `# Variables:` 契约头），连同 1-based `logs/<file_seq>-<req_seq>-<src>.log` 通过 `IncidentExtras` 依赖反转注入 `create_incident_bundle_with_extras`，并全量写入 `artifact_digests` 由 `open_incident_bundle` 校验。

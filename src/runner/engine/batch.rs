@@ -9,9 +9,88 @@ use crate::runner::types::ExecutionPhase;
 use crate::runner::types::TestResult;
 use crate::variable::VariableContext;
 use crate::variable::resolver::VariableResolver;
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// F-06 ensure 探活：GET + 继承 seed 身份字段（headers / timeout / plugins），不继承 seed/captures
+pub(crate) fn build_ensure_probe(
+    req: &ParsedRequest,
+    probe_url: &Option<String>,
+) -> ParsedRequest {
+    let mut metadata = crate::parser::RequestMetadata::default();
+    metadata.timeout = req.metadata.timeout;
+    metadata.plugins = req.metadata.plugins.clone();
+    ParsedRequest {
+        method: Some("GET".to_string()),
+        url: probe_url.clone().unwrap_or_else(|| req.url.clone()),
+        headers: req.headers.clone(),
+        body: None,
+        metadata,
+        line_number: req.line_number,
+        base_path: req.base_path.clone(),
+        redacted_var_hints: req.redacted_var_hints.clone(),
+    }
+}
+
+/// fail-fast 未启动文件：按请求表合成完整结果形状（seed 实值 + 其余 skipped）
+fn synthesize_unstarted_file_results(
+    path: &Path,
+    parsed: &ParsedFile,
+    seed_results: &HashMap<(PathBuf, usize), TestResult>,
+) -> Vec<TestResult> {
+    let mut list = Vec::new();
+    for (pos, req) in parsed.requests.iter().enumerate() {
+        let n = pos + 1;
+        if let Some(sr) = seed_results.get(&(path.to_path_buf(), n)) {
+            list.push(sr.clone());
+            continue;
+        }
+        let name = req.name().map(|s| s.to_string());
+        let method = req.method_or_default().to_string();
+        let mut r = TestResult::skipped(n, name, method, req.url.clone());
+        r.phase = ExecutionPhase::of(&req.metadata);
+        r.warnings
+            .push("主阶段未启动（fail-fast）".to_string());
+        list.push(r);
+    }
+    list
+}
+
+/// Stage1 seed 结果并入主阶段报告：已有完整列表则原位替换；缺失/空列表则合成完整形状
+fn merge_seed_results_into_report(
+    results: &mut Vec<(PathBuf, Vec<TestResult>)>,
+    seed_results: &HashMap<(PathBuf, usize), TestResult>,
+    file_shapes: &HashMap<PathBuf, ParsedFile>,
+) {
+    let seed_paths: HashSet<PathBuf> = seed_results.keys().map(|(p, _)| p.clone()).collect();
+    for path in seed_paths {
+        let needs_synth = match results.iter().find(|(p, _)| p == &path) {
+            None => true,
+            Some((_, fr)) if fr.is_empty() => true,
+            Some(_) => false,
+        };
+        if needs_synth {
+            if let Some(parsed) = file_shapes.get(&path) {
+                let list = synthesize_unstarted_file_results(&path, parsed, seed_results);
+                if let Some((_, fr)) = results.iter_mut().find(|(p, _)| p == &path) {
+                    *fr = list;
+                } else {
+                    results.push((path, list));
+                }
+            }
+            continue;
+        }
+        if let Some((_, file_results)) = results.iter_mut().find(|(p, _)| p == &path) {
+            for ((_, n), result) in seed_results.iter().filter(|((p, _), _)| p == &path) {
+                match file_results.iter_mut().find(|r| r.request_number == *n) {
+                    Some(slot) => *slot = result.clone(),
+                    None => file_results.push(result.clone()),
+                }
+            }
+        }
+    }
+}
 
 /// 批量执行运行模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,16 +205,7 @@ impl BatchExecutor {
                     // F-06 ensure 探测：PUT/PATCH 缺省同 URL GET；2xx 跳写 /
                     // 404 写入 / 其余状态码判 seed 失败
                     if let SeedKind::Ensure { probe_url } = &kind {
-                        let probe = crate::parser::ParsedRequest {
-                            method: Some("GET".to_string()),
-                            url: probe_url.clone().unwrap_or_else(|| req.url.clone()),
-                            headers: Vec::new(),
-                            body: None,
-                            metadata: crate::parser::RequestMetadata::default(),
-                            line_number: req.line_number,
-                            base_path: req.base_path.clone(),
-                            redacted_var_hints: Vec::new(),
-                        };
+                        let probe = build_ensure_probe(req, probe_url);
                         let pr = self
                             .executor
                             .execute_one(
@@ -236,6 +306,9 @@ impl BatchExecutor {
         }
         let mut parallel_cookie_state: Option<serde_json::Value> = None;
         let mut parallel_started_files: Option<Vec<PathBuf>> = None;
+        let mut serial_started: Vec<PathBuf> = Vec::new();
+        // 主阶段会 move/remove files_map——保留形状供 fail-fast 补插合成完整报告
+        let file_shapes = request.files_map.clone();
 
         // ───── M1 C2-3 Stage 1：Seed Barrier（串行）─────
         // 语义（02-architecture-and-tech-choices.md §3.2）：按文件拓扑序 + 文件内序串行执行全部非 skip 的 @seed；
@@ -287,6 +360,8 @@ impl BatchExecutor {
         } else {
             match request.mode {
                 BatchMode::Parallel => {
+                    // 02 §3.2：Seed Cookie Store 冻结为并行 worker 初始快照
+                    let initial_cookie = self.executor.export_cookie_state()?;
                     let scheduler = ParallelScheduler::new(
                         &self.executor,
                         request.execution_order.clone(),
@@ -295,7 +370,8 @@ impl BatchExecutor {
                         request.context,
                         request.concurrency,
                         request.fail_fast,
-                    );
+                    )
+                    .with_initial_cookie(initial_cookie);
                     let out = scheduler.run().await?;
                     results = out.results;
                     parallel_started_files = Some(out.started_files);
@@ -304,6 +380,7 @@ impl BatchExecutor {
                 BatchMode::Serial => {
                     'outer: for file_path in &request.execution_order {
                         if let Some(parsed_file) = request.files_map.remove(file_path) {
+                            serial_started.push(file_path.clone());
                             let res = match self
                                 .executor
                                 .execute_all(parsed_file, request.context)
@@ -334,30 +411,25 @@ impl BatchExecutor {
             }
         }
 
-        // Stage 1 结果原位替换占位（编号契约零破坏；teardown 同技法 P0-2）
-        for ((path, n), result) in seed_results {
-            if let Some((_, file_results)) = results.iter_mut().find(|(p, _)| *p == path) {
-                match file_results.iter_mut().find(|r| r.request_number == n) {
-                    Some(slot) => *slot = result,
-                    None => file_results.push(result),
-                }
-            } else {
-                results.push((path, vec![result]));
-            }
-        }
+        // Stage 1 结果并入报告（缺文件时合成完整形状，禁止短向量 seed-only）
+        merge_seed_results_into_report(&mut results, &seed_results, &file_shapes);
 
         // ───── M3 Finally：@teardown 确定性清理 ─────
         // M1 C2-3 门控：--seed-only / --dry-run 不做清理（seed_only 测试锁
         // 「只发 seed PUT」；dry-run 全程 0 外发）；seed 失败熔断时保留清理权。
         // 已实际执行（或已启动，包括 parallel+fail_fast 被取消的在途文件）的文件，
         // 按执行序的**逆序**执行其 teardown；
-        // serial 的 fail_fast break 已由 'outer 标签记录中断点。
+        // serial 的 fail-fast break 已由 'outer 标签记录中断点。
         let skip_teardowns = seed_only || request.dry_run;
         let started: Vec<PathBuf> = if skip_teardowns {
             Vec::new()
+        } else if let Some(p) = parallel_started_files {
+            p
+        } else if !serial_started.is_empty() {
+            serial_started
         } else {
-            parallel_started_files
-                .unwrap_or_else(|| results.iter().map(|(p, _)| p.clone()).collect())
+            // seed_failed 挂起路径：主阶段未跑，仍保留 teardown 清理权
+            results.iter().map(|(p, _)| p.clone()).collect()
         };
         // 并行分支若带有捕获的会话 Cookie，只装配临时 teardown 执行器消费，
         // 避免污染主执行器的持久化仓库（守护 cookie_persistence_test 契约 2a/2b）。
@@ -441,5 +513,106 @@ impl BatchExecutor {
         results.sort_by_key(|(path, _)| order_map.get(path).cloned().unwrap_or(usize::MAX));
 
         Ok(results)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::types::{ParsedPluginDirective, ParsedPluginStage};
+    use std::time::Duration;
+
+    /// B1：ensure 探活继承 headers / timeout / plugins，不继承 seed / captures / body
+    #[test]
+    fn build_ensure_probe_inherits_identity_table() {
+        let mut meta = crate::parser::RequestMetadata {
+            timeout: Some(Duration::from_secs(3)),
+            seed: Some(SeedKind::Ensure {
+                probe_url: Some("http://x/probe".into()),
+            }),
+            ..Default::default()
+        };
+        meta.plugins.push(ParsedPluginDirective {
+            directive: "auth".into(),
+            name: "bearer".into(),
+            stage: ParsedPluginStage::Prepare,
+            optional: false,
+            params: HashMap::new(),
+        });
+        meta.captures
+            .push(crate::parser::types::ParsedVariableCapture {
+                name: "id".into(),
+                source: "body.id".into(),
+            });
+        let req = ParsedRequest {
+            method: Some("PUT".into()),
+            url: "http://x/item".into(),
+            headers: vec![("Authorization".into(), "Bearer secret".into())],
+            body: Some("{\"a\":1}".into()),
+            metadata: meta,
+            line_number: 10,
+            base_path: Some("/suite".into()),
+            redacted_var_hints: vec![("Authorization".into(), "Bearer {{t}}".into())],
+        };
+
+        let probe = build_ensure_probe(&req, &Some("http://x/probe".into()));
+        assert_eq!(probe.method.as_deref(), Some("GET"));
+        assert_eq!(probe.url, "http://x/probe");
+        assert_eq!(probe.headers, req.headers);
+        assert!(probe.body.is_none());
+        assert_eq!(probe.metadata.timeout, Some(Duration::from_secs(3)));
+        assert_eq!(probe.metadata.plugins.len(), 1);
+        assert_eq!(probe.metadata.plugins[0].name, "bearer");
+        assert!(probe.metadata.seed.is_none(), "探活不得带 seed 标记");
+        assert!(
+            probe.metadata.captures.is_empty(),
+            "探活不得继承 captures"
+        );
+        assert_eq!(probe.base_path, req.base_path);
+        assert_eq!(probe.redacted_var_hints, req.redacted_var_hints);
+
+        let same = build_ensure_probe(&req, &None);
+        assert_eq!(same.url, "http://x/item");
+    }
+
+    /// B3：未启动文件合成完整形状（seed 实值 + main skipped），禁止短向量
+    #[test]
+    fn synthesize_unstarted_keeps_full_shape() {
+        let path = PathBuf::from("b.http");
+        let mut seed_req = ParsedRequest::new(1);
+        seed_req.method = Some("PUT".into());
+        seed_req.url = "http://x/seed".into();
+        seed_req.metadata.seed = Some(SeedKind::Env);
+        let mut main_req = ParsedRequest::new(2);
+        main_req.method = Some("GET".into());
+        main_req.url = "http://x/main".into();
+        let mut parsed = ParsedFile::new();
+        parsed.requests = vec![seed_req, main_req];
+
+        let mut seed_results = HashMap::new();
+        let mut seed_ok =
+            TestResult::skipped(1, Some("s".into()), "PUT".into(), "http://x/seed".into());
+        seed_ok.phase = ExecutionPhase::Seed;
+        seed_ok.skipped = false;
+        seed_ok.success = true;
+        seed_results.insert((path.clone(), 1), seed_ok);
+
+        let list = synthesize_unstarted_file_results(&path, &parsed, &seed_results);
+        assert_eq!(list.len(), 2, "必须保留完整请求表长度");
+        assert_eq!(list[0].phase, ExecutionPhase::Seed);
+        assert!(!list[0].skipped);
+        assert!(list[1].skipped);
+        assert!(
+            list[1].warnings.iter().any(|w| w.contains("fail-fast")),
+            "{:?}",
+            list[1].warnings
+        );
+
+        let mut results = Vec::new();
+        let mut shapes = HashMap::new();
+        shapes.insert(path.clone(), parsed);
+        merge_seed_results_into_report(&mut results, &seed_results, &shapes);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].1.len(), 2, "补插不得变成 seed-only 短向量");
     }
 }

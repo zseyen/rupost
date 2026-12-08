@@ -12,6 +12,9 @@
 //! 段经 `ConfigLoader` 既有 `load_toml_document` 单点读取。
 
 use crate::RupostError;
+use crate::security::redact::{
+    RedactionPolicy, is_sensitive_key, redact_explicit_secrets, redact_url,
+};
 use crate::variable::types::VariableContext;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -180,15 +183,35 @@ fn scope_for(
     (required, patterns)
 }
 
-/// 文件 SHA-256 校验（相对路径按当前工作目录解析——rupost.toml 所在目录即 cwd）
-fn check_file(item_path: &str, expected: &str) -> PreflightItem {
+/// 解析预检文件路径：绝对路径原样；相对路径相对 `toml_dir`（发现到的 rupost.toml 父目录）
+fn resolve_preflight_file_path(
+    item_path: &str,
+    toml_dir: Option<&std::path::Path>,
+) -> std::path::PathBuf {
+    let p = std::path::Path::new(item_path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else if let Some(dir) = toml_dir {
+        dir.join(p)
+    } else {
+        p.to_path_buf()
+    }
+}
+
+/// 文件 SHA-256 校验（相对路径相对 toml 目录，见 [`resolve_preflight_file_path`]）
+fn check_file(
+    item_path: &str,
+    expected: &str,
+    toml_dir: Option<&std::path::Path>,
+) -> PreflightItem {
     let fail = |detail: String| PreflightItem {
         kind: "file",
         name: item_path.to_string(),
         ok: false,
         detail,
     };
-    let bytes = match std::fs::read(item_path) {
+    let resolved = resolve_preflight_file_path(item_path, toml_dir);
+    let bytes = match std::fs::read(&resolved) {
         Ok(b) => b,
         Err(e) => return fail(format!("文件缺失或不可读: {e}")),
     };
@@ -196,7 +219,8 @@ fn check_file(item_path: &str, expected: &str) -> PreflightItem {
     let mut h = Sha256::new();
     h.update(&bytes);
     let actual = format!("{:x}", h.finalize());
-    if actual.eq_ignore_ascii_case(expected.trim()) {
+    let expected = expected.trim();
+    if actual.eq_ignore_ascii_case(expected) {
         PreflightItem {
             kind: "file",
             name: item_path.to_string(),
@@ -206,10 +230,36 @@ fn check_file(item_path: &str, expected: &str) -> PreflightItem {
     } else {
         fail(format!(
             "SHA-256 不匹配（期望 {}…，实际 {}…）",
-            &expected.trim()[..16.min(expected.len())],
+            &expected[..16.min(expected.len())],
             &actual[..16.min(actual.len())]
         ))
     }
+}
+
+/// 从变量上下文收集敏感键对应的原值（按值掩码清单，供失败 detail 出口复用）
+fn collect_context_secrets(ctx: &VariableContext) -> Vec<String> {
+    ctx.variables()
+        .iter()
+        .filter(|(k, _)| is_sensitive_key(k))
+        .map(|(_, v)| v.clone())
+        .collect()
+}
+
+/// 预检失败 detail 出口 SSOT：自由文本 Secrets Masker + 上下文敏感值按值擦除
+fn mask_preflight_detail(text: &str, secrets: &[String]) -> String {
+    redact_explicit_secrets(
+        &RedactionPolicy::builtin().mask_free_text_and_secrets(text),
+        secrets,
+    )
+}
+
+/// 变量正则不符时的「实际值」展示：敏感键整体 `[REDACTED]`，
+/// 否则走策略版断言值脱敏（URL + 内联凭据/JWT + PII），再叠加上下文按值擦除
+fn mask_var_pattern_actual(name: &str, value: &str, secrets: &[String]) -> String {
+    let shown = RedactionPolicy::builtin()
+        .redact_assertion_value(name, Some(value))
+        .unwrap_or_else(|| "[REDACTED]".to_string());
+    redact_explicit_secrets(&shown, secrets)
 }
 
 /// 渲染探活目标中的模板变量（`{{base_url}}` 等），若仍含未解析占位符则直接报错阻断
@@ -217,12 +267,15 @@ fn render_endpoint_with_context(
     ep: &PreflightEndpointToml,
     ctx: &VariableContext,
 ) -> crate::Result<PreflightEndpointToml> {
+    let secrets = collect_context_secrets(ctx);
     let mut out = ep.clone();
     if let Some(raw_url) = &ep.url {
         let rendered = crate::variable::VariableResolver::substitute(raw_url, ctx);
         if rendered.contains("{{") && rendered.contains("}}") {
+            // 失败出口：已展开片段可能含 token query——走 redact_url + 按值掩码
+            let safe = mask_preflight_detail(&redact_url(&rendered), &secrets);
             return Err(RupostError::PreflightFailed(format!(
-                "探活 URL 含未解析变量: {rendered}"
+                "探活 URL 含未解析变量: {safe}"
             )));
         }
         out.url = Some(rendered);
@@ -230,8 +283,9 @@ fn render_endpoint_with_context(
     if let Some(raw_host) = &ep.host {
         let rendered = crate::variable::VariableResolver::substitute(raw_host, ctx);
         if rendered.contains("{{") && rendered.contains("}}") {
+            let safe = mask_preflight_detail(&rendered, &secrets);
             return Err(RupostError::PreflightFailed(format!(
-                "探活主机名含未解析变量: {rendered}"
+                "探活主机名含未解析变量: {safe}"
             )));
         }
         out.host = Some(rendered);
@@ -265,10 +319,16 @@ pub fn probe_endpoint(ep: &PreflightEndpointToml) -> (bool, String) {
                         (false, format!("HTTP {sc}（期望 2xx）"))
                     }
                 }
-                Err(e) => (
-                    false,
-                    format!("HTTP 探活失败（含 TLS 握手门：证书无效/过期同样判红）: {e}"),
-                ),
+                Err(e) => {
+                    // reqwest 错误串常内嵌完整 URL（含 query token）——出口必过 Secrets Masker
+                    let raw = format!(
+                        "HTTP 探活失败（含 TLS 握手门：证书无效/过期同样判红）: {e}"
+                    );
+                    (
+                        false,
+                        RedactionPolicy::builtin().mask_free_text_and_secrets(&raw),
+                    )
+                }
             }
         });
         match http.join() {
@@ -304,24 +364,26 @@ fn to_socket_addrs_first(host_port: &str) -> std::io::Result<std::net::SocketAdd
 // ---------- 高阶入口 ----------
 
 /// 加载 rupost.toml [preflight] 段（缺失 → None；畸形 → ParseError）。
+/// 同时返回 toml 父目录，供 `[preflight].files` 相对路径解析（与 cwd 解耦）。
 /// `base` 为配置发现基点（M1-0：套件相邻上溯优先于 cwd 链，与变量/[logs] 同语义）
 pub fn load_section_with_base(
     base: Option<&std::path::Path>,
-) -> Result<Option<PreflightSectionToml>, RupostError> {
+) -> Result<(Option<PreflightSectionToml>, Option<std::path::PathBuf>), RupostError> {
     let path = match crate::variable::ConfigLoader::find_config_path_with_base(base) {
         Some(p) => p,
-        None => return Ok(None),
+        None => return Ok((None, None)),
     };
+    let toml_dir = path.parent().map(|p| p.to_path_buf());
     let raw = std::fs::read_to_string(&path)
         .map_err(|e| RupostError::ParseError(format!("rupost.toml 读取失败: {e}")))?;
     let doc: PreflightTomlDocument = toml::from_str(&raw)
         .map_err(|e| RupostError::ParseError(format!("rupost.toml [preflight] 段解析失败: {e}")))?;
-    Ok(doc.preflight)
+    Ok((doc.preflight, toml_dir))
 }
 
 /// 预检执行（库内高阶入口）：一次性全量检查，不短路——清单完整性优先
 pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostError> {
-    let section = load_section_with_base(opts.config_base.as_deref())?;
+    let (section, toml_dir) = load_section_with_base(opts.config_base.as_deref())?;
     let Some(section) = section else {
         // 未配置预检 = 无检查项 → 就绪（W09 配置错误场景走解析失败分支）
         return Ok(PreflightReport {
@@ -341,6 +403,7 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
     );
     overlay_variables(&mut ctx, opts.site_file.as_deref(), &opts.var_specs)?;
     let keys: Vec<String> = ctx.variables().keys().cloned().collect();
+    let secrets = collect_context_secrets(&ctx);
 
     let (required, patterns) = scope_for(&section, opts.env.as_deref());
     let mut items = Vec::new();
@@ -371,7 +434,7 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
         }
     }
 
-    // 2. 变量正则（缺变量同样判红——detail 区分于正则不符）
+    // 2. 变量正则（缺变量同样判红——detail 区分于正则不符；失败不回显明文原值）
     for (name, pattern) in &patterns {
         let engine = regex::Regex::new(pattern).map_err(|e| {
             RupostError::ParseError(format!("[preflight.var_patterns] {name} 非法正则: {e}"))
@@ -383,12 +446,15 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
                 ok: true,
                 detail: "格式匹配".to_string(),
             }),
-            Some(v) => items.push(PreflightItem {
-                kind: "var_pattern",
-                name: name.clone(),
-                ok: false,
-                detail: format!("格式不符（期望 /{pattern}/，实际 {v:?}）"),
-            }),
+            Some(v) => {
+                let shown = mask_var_pattern_actual(name, v.as_str(), &secrets);
+                items.push(PreflightItem {
+                    kind: "var_pattern",
+                    name: name.clone(),
+                    ok: false,
+                    detail: format!("格式不符（期望 /{pattern}/，实际 {shown:?}）"),
+                });
+            }
             None => items.push(PreflightItem {
                 kind: "var_pattern",
                 name: name.clone(),
@@ -398,16 +464,21 @@ pub fn run_preflight(opts: &PreflightOptions) -> Result<PreflightReport, RupostE
         }
     }
 
-    // 3. 文件 SHA-256
+    // 3. 文件 SHA-256（相对路径相对 toml 目录）
     for f in &section.files {
-        items.push(check_file(&f.path, &f.sha256));
+        items.push(check_file(&f.path, &f.sha256, toml_dir.as_deref()));
     }
 
-    // 4. 探活（HTTP / TCP；先渲染 {{var}} 再探活，一次性全跑）
+    // 4. 探活（HTTP / TCP；先渲染 {{var}} 再探活，一次性全跑；失败 detail 再过按值掩码）
     for ep in &section.endpoints {
         let (ok, detail) = match render_endpoint_with_context(ep, &ctx) {
             Ok(rendered) => probe_endpoint(&rendered),
             Err(err) => (false, err.to_string()),
+        };
+        let detail = if ok {
+            detail
+        } else {
+            mask_preflight_detail(&detail, &secrets)
         };
         items.push(PreflightItem {
             kind: "endpoint",
@@ -524,7 +595,7 @@ a = "^2$"
         assert_eq!(patterns.get("a").map(String::as_str), Some("^1$"));
     }
 
-    /// 文件 SHA-256 三态：匹配 / 不匹配（指名期望与实际前缀）/ 缺失
+    /// 文件 SHA-256：匹配 / 不匹配 / 缺失 / trim 短期望不 panic / 相对 toml_dir
     #[test]
     fn file_check_table() {
         let dir = tempfile::tempdir().unwrap();
@@ -536,13 +607,26 @@ a = "^2$"
             h.update(b"payload");
             format!("{:x}", h.finalize())
         };
-        assert!(check_file(f.to_str().unwrap(), &good).ok);
-        let bad = check_file(f.to_str().unwrap(), &"0".repeat(64));
+        assert!(check_file(f.to_str().unwrap(), &good, None).ok);
+        let bad = check_file(f.to_str().unwrap(), &"0".repeat(64), None);
         assert!(!bad.ok);
         assert!(bad.detail.contains("SHA-256 不匹配"), "{}", bad.detail);
-        let missing = check_file("/nonexistent/nope.bin", &good);
+        let missing = check_file("/nonexistent/nope.bin", &good, None);
         assert!(!missing.ok);
         assert!(missing.detail.contains("缺失"), "{}", missing.detail);
+
+        // B5：trim 后短于 16 的期望串不得 panic
+        let short = check_file(f.to_str().unwrap(), "   abc   ", None);
+        assert!(!short.ok);
+        assert!(short.detail.contains("SHA-256 不匹配"), "{}", short.detail);
+        assert!(short.detail.contains("abc"), "{}", short.detail);
+
+        // B4：相对路径相对 toml_dir，而非进程 cwd
+        let rel = check_file("fw.bin", &good, Some(dir.path()));
+        assert!(rel.ok, "相对 toml_dir 应命中: {}", rel.detail);
+        let wrong_base = tempfile::tempdir().unwrap();
+        let miss_rel = check_file("fw.bin", &good, Some(wrong_base.path()));
+        assert!(!miss_rel.ok, "错误基点必须判红");
     }
 
     /// TCP 探活二态：临时监听口绿 / 关闭口红（离线安全）
@@ -638,5 +722,61 @@ a = "^2$"
         let empty_ctx = VariableContext::new();
         let err = render_endpoint_with_context(&ep, &empty_ctx).unwrap_err();
         assert!(err.to_string().contains("未解析变量"), "{err}");
+    }
+
+    /// 失败 detail 脱敏契约（安全审计 MEDIUM）：
+    /// 敏感键原值 / query token / 内联形态不得进入 terminal、JSON、PreflightFailed 拼接面
+    #[test]
+    fn failure_detail_never_echoes_secrets_table() {
+        let secret = "super-secret-token-ns-live";
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature_pad_pad_pad";
+
+        // 1) 敏感键变量名 → 实际值整体 [REDACTED]
+        let shown = mask_var_pattern_actual("api_token", secret, &[secret.to_string()]);
+        assert_eq!(shown, "[REDACTED]");
+        assert!(!shown.contains(secret));
+
+        // 2) 非敏感键但值含 JWT 形态 → 自由文本 Secrets Masker 擦除
+        let shown = mask_var_pattern_actual("device_sn", jwt, &[]);
+        assert!(
+            !shown.contains(jwt),
+            "JWT 形态不得原样回显: {shown}"
+        );
+        assert!(
+            shown.contains("[REDACTED]") || shown.contains("***"),
+            "应留下掩码痕迹: {shown}"
+        );
+
+        // 3) 探活 URL 未解析错误：已展开的 token query 必须脱敏
+        let mut ctx = VariableContext::new();
+        ctx.insert("api_token", secret);
+        let ep = PreflightEndpointToml {
+            name: "health".into(),
+            url: Some("https://api.example.com/h?api_token={{api_token}}&x={{missing}}".into()),
+            host: None,
+            port: None,
+            timeout_ms: Some(500),
+        };
+        let err = render_endpoint_with_context(&ep, &ctx).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("未解析变量"), "{msg}");
+        assert!(
+            !msg.contains(secret),
+            "未解析探活 URL 错误不得含 token 原值: {msg}"
+        );
+
+        // 4) mask_preflight_detail：reqwest 风格错误串内嵌 URL query 必须擦除
+        let raw = format!(
+            "HTTP 探活失败（含 TLS 握手门：证书无效/过期同样判红）: error sending request for url (https://api.example.com/h?api_key={secret}): connection refused"
+        );
+        let masked = mask_preflight_detail(&raw, &[secret.to_string()]);
+        assert!(
+            !masked.contains(secret),
+            "探活失败 detail 不得含 query 原值: {masked}"
+        );
+        assert!(
+            masked.contains("[REDACTED]") || masked.contains("%5BREDACTED%5D"),
+            "应留下 URL/值掩码痕迹: {masked}"
+        );
     }
 }

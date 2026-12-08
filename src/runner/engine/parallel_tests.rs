@@ -135,6 +135,23 @@ async fn test_parallel_scheduler_deduplicates_duplicate_execution_order_without_
     assert_eq!(output.results[0].0, f1);
 }
 
+/// B2：依赖 Cookie 优先，否则回退 Stage1 初始快照
+#[test]
+fn resolve_worker_cookie_prefers_dep_then_seed() {
+    use super::resolve_worker_cookie;
+    let seed = serde_json::json!([{"name":"session","value":"from-seed"}]);
+    let dep = serde_json::json!([{"name":"session","value":"from-dep"}]);
+    assert_eq!(
+        resolve_worker_cookie(Some(dep.clone()), Some(seed.clone())),
+        Some(dep)
+    );
+    assert_eq!(
+        resolve_worker_cookie(None, Some(seed.clone())),
+        Some(seed)
+    );
+    assert_eq!(resolve_worker_cookie(None, None), None);
+}
+
 #[test]
 fn test_effective_concurrency_clamps_zero_and_overflow() {
     // N1：0 → 1（防御 Semaphore::new(0) 永久挂起的最后一条防线）

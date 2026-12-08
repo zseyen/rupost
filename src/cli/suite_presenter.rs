@@ -127,6 +127,12 @@ pub async fn present_suite_outcome(
                 .max_snapshot_body_bytes
                 .unwrap_or(DEFAULT_MAX_SNAPSHOT_BODY_BYTES),
         )?;
+        // Issue #30：明文快照落盘向 stderr 提示风险与脱敏/复现包指引（权限已由 write_private_file_atomic 锁 0600）
+        if !options.mask_snapshot && options.mask_secret_values.is_empty() {
+            eprintln!(
+                "[!] 快照已以明文写入: {snapshot_path}（权限 0600，仅限本机调试；分享或 CI 归档请加 --mask-secrets、配置 [history] mode = \"redacted\"，或改用强制脱敏的 --incident-out）"
+            );
+        }
     }
 
     // 报告文件输出（表现层职责）

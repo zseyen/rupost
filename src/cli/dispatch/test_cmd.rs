@@ -55,6 +55,7 @@ pub(super) async fn run_test_cmd(
         contract_baseline,
         contract_strict,
         mask_secrets,
+        no_mask_secrets,
         mask_secret_value,
         max_snapshot_body_bytes,
         timing,
@@ -114,6 +115,18 @@ pub(super) async fn run_test_cmd(
         }
     }
 
+    // Issue #30：--save-snapshot 与 [history] mode 统一可配置脱敏机制（CLI 显式旗标 > 配置）
+    let config_history_redacted = if save_snapshot.is_some() && !mask_secrets && !no_mask_secrets {
+        rupost::variable::ConfigLoader::find_history_mode_with_base(suite_base.as_deref())?
+    } else {
+        false
+    };
+    let mask_snapshot = rupost::variable::config::resolve_snapshot_masking(
+        mask_secrets,
+        no_mask_secrets,
+        config_history_redacted,
+    );
+
     let options = TestSuiteOptions {
         config_base: suite_base.clone(),
         paths,
@@ -138,7 +151,7 @@ pub(super) async fn run_test_cmd(
         incident_out,
         contract_baseline,
         contract_strict,
-        mask_snapshot: mask_secrets,
+        mask_snapshot,
         mask_secret_values: mask_secret_value,
         max_snapshot_body_bytes,
         timing_off,

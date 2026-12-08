@@ -80,6 +80,7 @@
    - `doc/guides/`（面向用户的实战手册，除已删除的 `user_story_walkthrough.md`）
    - `doc/dev/`（研发工作流、工程规范与 CI 说明）
    - `doc/plans/{README,progress_summary,future_backlog,2026-11-25-wedge-first-refocus,2026-12-05-unified-roadmap-coldstart-m1-m2,2026-12-08-unexecuted-work-master-inventory}.md` 与 `lifecycle/{README,01,03,04,05}`（Wave 4 / M2 与 Wave 5 / P1 开发依据）
+   - `doc/competition/README.md`（浓缩后的竞品清单 SSOT；只删同目录 9 份旧分析，保留该文件与目录）
 
 ---
 
@@ -88,7 +89,17 @@
 在仓库根目录执行以下命令完成物理删除并校验零断链：
 
 ```bash
-rm -rf doc/competition doc/plans/rupost_product_strategy.md
+rm -f \
+  doc/competition/2026-10-25-competitive-landscape-review.md \
+  doc/competition/2026-10-27-terminal-api-clients-ain-atac-slumber-deep-dive.md \
+  doc/competition/2026-11-06-competitor-feature-matrix.md \
+  doc/competition/2026-12-03-lifecycle-competitor-differentiation.md \
+  doc/competition/competitive_analysis.md \
+  doc/competition/competitor-analysis-and-differentiation.md \
+  doc/competition/hurl_comparison.md \
+  doc/competition/reqable_analysis.md \
+  doc/competition/traffic_replay_analysis.md \
+  doc/plans/rupost_product_strategy.md
 
 rm -f \
   doc/plans/2026-11-30-release-followup.md \

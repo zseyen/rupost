@@ -543,10 +543,9 @@ impl HttpGenerator {
                 Some((k, v)) => {
                     // T2 最高优先：溯源命中 query 值 → {{capture}}
                     if let Some(plan) = traced
-                        && let Some(l) = plan
-                            .links
-                            .iter()
-                            .find(|l| !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *v)
+                        && let Some(l) = plan.links.iter().find(|l| {
+                            !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *v
+                        })
                     {
                         templated = true;
                         return format!("{k}={{{{{}}}}}", l.capture_name);
@@ -868,7 +867,10 @@ mod tests {
 
         assert!(!generated.contains("local999"), "{generated}");
         assert!(vars.contains(&"cookie".to_string()));
-        assert!(generated.contains("x-csrf-token: {{xsrf_token}}"), "{generated}");
+        assert!(
+            generated.contains("x-csrf-token: {{xsrf_token}}"),
+            "{generated}"
+        );
         assert!(generated.contains("x-env-tag: dev1"), "{generated}");
         assert!(generated.contains("tag=dev1"), "{generated}");
         assert!(generated.contains("\"tag\": \"dev1\""), "{generated}");

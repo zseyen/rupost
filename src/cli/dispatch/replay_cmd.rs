@@ -103,9 +103,11 @@ pub(super) async fn run_replay_cmd(args: ReplayArgs) -> Result<()> {
             if let Some(excerpt) = log_ctx_map.get(&entry.request_number) {
                 ctx.log_excerpt = Some(excerpt.clone());
             }
+            let warned = session.no_key_warned;
             session
                 .explain_context_with_client(ctx, client.as_deref())
                 .await;
+            crate::cli::suite_presenter::note_explain_skipped_without_ai(&session, warned);
         }
     }
     if report.failed > 0 {

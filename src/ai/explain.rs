@@ -172,14 +172,9 @@ impl ExplainSession {
         }
 
         let Some(client) = client else {
-            // PRD US1 And：未配置 AI 时输出一次性友好提示（无 tracing 时间戳噪声）
-            if !self.no_key_warned {
-                eprintln!(
-                    "{} AI 归因已跳过（未检测到可用 AI 配置）",
-                    "[Warning]".yellow().bold()
-                );
-                self.no_key_warned = true;
-            }
+            // PRD US1 And：未配置 AI 时只置位一次性标记。友好提示由 CLI 表现层打印
+            // （核心层禁止裸 eprintln；tracing::warn! 会带上时间戳噪声）。
+            self.no_key_warned = true;
             return;
         };
 

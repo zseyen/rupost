@@ -46,7 +46,8 @@ def test_digests_match_python_hashlib(failing_incident):
     """Python hashlib（独立实现）逐工件交叉验证 rust 侧 sha256 摘要。"""
     manifest, incident = failing_incident
     digests = manifest["artifact_digests"]
-    assert len(digests) == 2
+    # v2 复现包默认带脱敏 repro.http，摘要从 report/snapshot 两件扩到三件
+    assert {d["file"] for d in digests} == {"report.json", "snapshot.json", "repro.http"}
     assert all(d["file"] != "manifest.json" for d in digests)
     for d in digests:
         blob = (incident / d["file"]).read_bytes()
@@ -70,6 +71,8 @@ def test_manifest_schema_exact_keys(failing_incident):
         "masking",
         "max_snapshot_body_bytes",
         "artifact_digests",
+        "repro_file",
     }
+    assert raw["repro_file"] == "repro.http"
     assert raw["schema_version"] == "1.0"
     assert raw["masking"] == "secrets"

@@ -5,6 +5,10 @@ pub enum RupostError {
     #[error("解析错误: {0}")]
     ParseError(String),
 
+    /// 运行环境或配置期错误（如非法 `SSL_CERT_FILE`——与语法/参数错同流 exit 2）
+    #[error("配置错误: {0}")]
+    InvalidConfig(String),
+
     #[error("无效的 URL: {0}")]
     InvalidUrl(String),
 

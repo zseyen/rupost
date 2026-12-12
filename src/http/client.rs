@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::Result;
+use crate::http::diagnose::validate_ssl_cert_file_env;
 use crate::http::request::Request;
 use crate::http::response::Response;
 use crate::http::timing_connector::{
     ACTIVE_TIMING_SLOT, ConnectSpan, RequestTimingSlot, TimingConnectorLayer, TimingDnsResolver,
 };
 use crate::http::types::Method;
+use crate::{Result, RupostError};
 use reqwest_cookie_store::CookieStoreMutex;
 
 /// 构造轻量基础 `reqwest::Client`（统一 Rustls TLS 与超时策略，供探测与辅助模块复用）。
@@ -81,14 +82,40 @@ impl Client {
             .connector_layer(TimingConnectorLayer)
     }
 
+    /// Create a new client without cookie support, returning an error instead of panicking
+    /// on invalid TLS/environment configuration (e.g. broken `SSL_CERT_FILE`).
+    pub fn try_new(user_agent: Option<&str>) -> Result<Self> {
+        validate_ssl_cert_file_env()?;
+        let ua = user_agent.unwrap_or(concat!("rupost/", env!("CARGO_PKG_VERSION")));
+        let inner = Self::base_builder(ua)
+            .build()
+            .map_err(|e| RupostError::InvalidConfig(format!("Failed to build HTTP client: {e}")))?;
+        Ok(Self { inner })
+    }
+
     /// Create a new client without cookie support.
     pub fn new(user_agent: Option<&str>) -> Self {
+        Self::try_new(user_agent).expect("Failed to build HTTP client")
+    }
+
+    /// Create a new client with cookie store support, returning an error instead of panicking
+    /// on invalid TLS/environment configuration (e.g. broken `SSL_CERT_FILE`).
+    pub fn try_with_cookie_store(
+        cookie_store: Arc<CookieStoreMutex>,
+        user_agent: Option<&str>,
+    ) -> Result<Self> {
+        validate_ssl_cert_file_env()?;
         let ua = user_agent.unwrap_or(concat!("rupost/", env!("CARGO_PKG_VERSION")));
-        Self {
-            inner: Self::base_builder(ua)
-                .build()
-                .expect("Failed to build HTTP client"),
-        }
+        let inner = Self::base_builder(ua)
+            .cookie_store(true)
+            .cookie_provider(cookie_store)
+            .build()
+            .map_err(|e| {
+                RupostError::InvalidConfig(format!(
+                    "Failed to build HTTP client with cookie store: {e}"
+                ))
+            })?;
+        Ok(Self { inner })
     }
 
     /// Create a new client with cookie store support.
@@ -99,14 +126,8 @@ impl Client {
         cookie_store: Arc<CookieStoreMutex>,
         user_agent: Option<&str>,
     ) -> Self {
-        let ua = user_agent.unwrap_or(concat!("rupost/", env!("CARGO_PKG_VERSION")));
-        Self {
-            inner: Self::base_builder(ua)
-                .cookie_store(true)
-                .cookie_provider(cookie_store)
-                .build()
-                .expect("Failed to build HTTP client with cookie store"),
-        }
+        Self::try_with_cookie_store(cookie_store, user_agent)
+            .expect("Failed to build HTTP client with cookie store")
     }
 
     fn build_reqwest(&self, request: Request) -> Result<reqwest::RequestBuilder> {
@@ -245,5 +266,25 @@ mod tests {
         srv.abort();
         assert!(!truncated);
         assert!(out.contains("ok") && out.contains("tail"), "lossy: {out}");
+    }
+
+    /// F3：validate_ssl_cert_file_path 对缺失或空 PEM 文件返回 InvalidConfig 而非 panic。
+    #[test]
+    fn test_validate_ssl_cert_file_path_rejects_missing_and_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nope.pem");
+        let err = crate::http::validate_ssl_cert_file_path(&missing).unwrap_err();
+        assert!(
+            matches!(err, RupostError::InvalidConfig(ref m) if m.contains("Failed to read SSL_CERT_FILE")),
+            "expected InvalidConfig for missing file, got: {err:?}"
+        );
+
+        let empty = dir.path().join("empty.pem");
+        std::fs::write(&empty, "").unwrap();
+        let err = crate::http::validate_ssl_cert_file_path(&empty).unwrap_err();
+        assert!(
+            matches!(err, RupostError::InvalidConfig(ref m) if m.contains("Failed to load SSL_CERT_FILE")),
+            "expected InvalidConfig for empty file, got: {err:?}"
+        );
     }
 }

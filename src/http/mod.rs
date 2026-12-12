@@ -18,6 +18,7 @@ pub use client::DEFAULT_MAX_RESPONSE_BODY_BYTES;
 pub(crate) use client::{read_body_capped, resolve_max_response_body_bytes};
 pub use diagnose::{
     CertInfo, DiagnosticsReport, diagnose_url, diagnose_url_lenient, print_diagnose_report,
+    validate_ssl_cert_file_env, validate_ssl_cert_file_path,
 };
 pub use headers::{collect_header_values, extract_header_joined};
 pub use llm_adapter::{LlmProvider, LlmStreamAdapter};
@@ -38,6 +39,8 @@ use crate::Result;
 
 /// 执行网络诊断命令的机制层函数
 pub async fn run_diagnose(url: &str, report: &str) -> Result<()> {
+    // 配置期早失败：若环境变量 SSL_CERT_FILE 非法，统一返回 InvalidConfig（exit 2）
+    validate_ssl_cert_file_env()?;
     let report_data = diagnose_url(url)
         .await
         .map_err(crate::RupostError::NetworkError)?;

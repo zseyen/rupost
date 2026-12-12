@@ -22,6 +22,7 @@ async fn main() -> Result<()> {
         let code = if matches!(
             e,
             rupost::RupostError::ParseError(_)
+                | rupost::RupostError::InvalidConfig(_)
                 | rupost::RupostError::IncidentBundleError(_)
                 | rupost::RupostError::ContractBaselineError(_)
                 | rupost::RupostError::LogSourceError(_)

@@ -39,7 +39,7 @@ impl ReplayExecutor {
             None => None,
         };
         Ok(Self {
-            client: Client::new(None),
+            client: Client::try_new(None)?,
             target_url,
             parsed_target,
             verbose,

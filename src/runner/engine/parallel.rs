@@ -135,6 +135,7 @@ impl<'a> ParallelScheduler<'a> {
 
     /// 执行并行调度
     pub async fn run(self) -> Result<ParallelRunOutput> {
+        crate::http::validate_ssl_cert_file_env()?;
         let mut results = Vec::new();
         let mut join_set = JoinSet::new();
         if self.concurrency > MAX_CONCURRENCY {
@@ -252,7 +253,29 @@ impl<'a> ParallelScheduler<'a> {
                     let worker_cookie =
                         resolve_worker_cookie(dep_cookie_state, initial_cookie_state.clone());
                     let worker_executor =
-                        Self::build_executor_with_state(&worker_config, worker_cookie);
+                        match Self::try_build_executor_with_state(&worker_config, worker_cookie) {
+                            Ok(ex) => ex,
+                            Err(e) => {
+                                has_failed_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+                                let _ = my_sender.send(Some(TaskOutput {
+                                    success: false,
+                                    captured_vars: HashMap::new(),
+                                    cookie_state: None,
+                                }));
+                                return (
+                                    file_path.clone(),
+                                    vec![TestResult::error(
+                                        1,
+                                        None,
+                                        "BATCH".to_string(),
+                                        display_path(&file_path),
+                                        format!("Failed to initialize worker HTTP client: {e}"),
+                                        std::time::Duration::from_secs(0),
+                                    )],
+                                    false,
+                                );
+                            }
+                        };
 
                     // 6. 执行真正的测试
                     let res = worker_executor
@@ -437,15 +460,15 @@ impl<'a> ParallelScheduler<'a> {
         Some((merged_vars, last_cookie_state))
     }
 
-    /// 辅助函数 2：根据主配置与前置 Cookie 状态实例化 Worker `TestExecutor`
-    fn build_executor_with_state(
+    /// 辅助函数 2：根据主配置与前置 Cookie 状态实例化 Worker `TestExecutor`（可失败）
+    fn try_build_executor_with_state(
         config: &WorkerExecutorConfig,
         cookie_state: Option<serde_json::Value>,
-    ) -> TestExecutor {
+    ) -> Result<TestExecutor> {
         let mut executor = if config.has_cookies {
-            TestExecutor::with_ephemeral_cookies()
+            TestExecutor::try_with_ephemeral_cookies()?
         } else {
-            TestExecutor::new()
+            TestExecutor::try_new()?
         }
         .with_debug(config.debug)
         .with_debug_on_failure(config.debug_on_failure)
@@ -464,7 +487,15 @@ impl<'a> ParallelScheduler<'a> {
             // 与 TUI 侧对齐（此前静默）：导入失败 → 本 worker 无前置会话
             tracing::warn!("{}: 导入失败: {}", crate::middleware::ERR_COOKIE_PERSIST, e);
         }
-        executor
+        Ok(executor)
+    }
+
+    fn build_executor_with_state(
+        config: &WorkerExecutorConfig,
+        cookie_state: Option<serde_json::Value>,
+    ) -> TestExecutor {
+        Self::try_build_executor_with_state(config, cookie_state)
+            .expect("Failed to initialize worker TestExecutor")
     }
 
     /// 辅助函数 3：提取前置和后置的 Context 差集增量

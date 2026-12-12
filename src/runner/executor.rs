@@ -124,10 +124,10 @@ impl TestExecutor {
         }
     }
 
-    /// Create a new executor without cookie support.
-    pub fn new() -> Self {
-        Self {
-            client: Client::new(None),
+    /// Create a new executor without cookie support (fallible on invalid TLS/env config).
+    pub fn try_new() -> Result<Self> {
+        Ok(Self {
+            client: Client::try_new(None)?,
             cookie_middleware: None,
             routing_middleware: None,
             middlewares: MiddlewarePipeline::new(),
@@ -140,7 +140,12 @@ impl TestExecutor {
             plugin_options: crate::plugin::pipeline::PluginRuntimeOptions::default(),
             suite_hook_cache: Arc::new(crate::plugin::pipeline::SuiteHookCache::new()),
             warning_sink: Arc::new(crate::diagnostics::StderrWarningSink),
-        }
+        })
+    }
+
+    /// Create a new executor without cookie support.
+    pub fn new() -> Self {
+        Self::try_new().expect("Failed to create TestExecutor")
     }
 
     /// 注入诊断告警接收端（Web/TUI 传入 `BufferedWarningSink` 防止 `stderr` 撕裂）。
@@ -218,7 +223,33 @@ impl TestExecutor {
         let cookie_store = middleware.cookie_store();
         let cookie_middleware = Arc::new(middleware);
         Ok(Self {
-            client: Client::with_cookie_store(cookie_store, None),
+            client: Client::try_with_cookie_store(cookie_store, None)?,
+            cookie_middleware: Some(cookie_middleware.clone()),
+            routing_middleware: None,
+            middlewares: {
+                let mut pipeline = MiddlewarePipeline::new();
+                pipeline.push_arc(cookie_middleware);
+                pipeline
+            },
+            observer: Arc::new(crate::history::recorder::HistoryObserver),
+            debug: false,
+            debug_on_failure: false,
+            strict_vars: false,
+            stream_sender: None,
+            plugin_registry: None,
+            plugin_options: crate::plugin::pipeline::PluginRuntimeOptions::default(),
+            suite_hook_cache: Arc::new(crate::plugin::pipeline::SuiteHookCache::new()),
+            warning_sink: Arc::new(crate::diagnostics::StderrWarningSink),
+        })
+    }
+
+    /// Create a new executor with ephemeral (in-memory only) cookies (fallible on invalid TLS/env config).
+    pub fn try_with_ephemeral_cookies() -> Result<Self> {
+        let middleware = CookieMiddleware::new_ephemeral();
+        let cookie_store = middleware.cookie_store();
+        let cookie_middleware = Arc::new(middleware);
+        Ok(Self {
+            client: Client::try_with_cookie_store(cookie_store, None)?,
             cookie_middleware: Some(cookie_middleware.clone()),
             routing_middleware: None,
             middlewares: {
@@ -240,28 +271,8 @@ impl TestExecutor {
 
     /// Create a new executor with ephemeral (in-memory only) cookies.
     pub fn with_ephemeral_cookies() -> Self {
-        let middleware = CookieMiddleware::new_ephemeral();
-        let cookie_store = middleware.cookie_store();
-        let cookie_middleware = Arc::new(middleware);
-        Self {
-            client: Client::with_cookie_store(cookie_store, None),
-            cookie_middleware: Some(cookie_middleware.clone()),
-            routing_middleware: None,
-            middlewares: {
-                let mut pipeline = MiddlewarePipeline::new();
-                pipeline.push_arc(cookie_middleware);
-                pipeline
-            },
-            observer: Arc::new(crate::history::recorder::HistoryObserver),
-            debug: false,
-            debug_on_failure: false,
-            strict_vars: false,
-            stream_sender: None,
-            plugin_registry: None,
-            plugin_options: crate::plugin::pipeline::PluginRuntimeOptions::default(),
-            suite_hook_cache: Arc::new(crate::plugin::pipeline::SuiteHookCache::new()),
-            warning_sink: Arc::new(crate::diagnostics::StderrWarningSink),
-        }
+        Self::try_with_ephemeral_cookies()
+            .expect("Failed to create TestExecutor with ephemeral cookies")
     }
 
     /// 批量执行所有请求（TUI 流式版）：逐请求完成即回调 `on_result`

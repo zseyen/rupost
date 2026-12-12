@@ -98,7 +98,7 @@ pub(crate) fn assemble_plugin_runtime(
 /// 基于选项构建测试套件的主 `TestExecutor`（含 Cookie 策略、调试模式与插件装配）。
 pub(crate) fn build_suite_executor(options: &TestSuiteOptions) -> Result<TestExecutor> {
     let executor = if options.no_cookies {
-        TestExecutor::new()
+        TestExecutor::try_new()?
     } else if let Some(cookie_path) = &options.cookie_file {
         let resolved = resolve_cookie_path(PathBuf::from(cookie_path), options.env.as_deref())?;
         TestExecutor::with_cookies(resolved)?
@@ -109,7 +109,7 @@ pub(crate) fn build_suite_executor(options: &TestSuiteOptions) -> Result<TestExe
             );
         }
         tracing::debug!("Cookies are ephemeral for this run; pass --cookie-file to persist");
-        TestExecutor::with_ephemeral_cookies()
+        TestExecutor::try_with_ephemeral_cookies()?
     };
 
     let (registry, plugin_runtime) = assemble_plugin_runtime(options);

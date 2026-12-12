@@ -116,31 +116,55 @@ fn parse_http_response_header(bytes: &[u8]) -> Option<(u16, String)> {
 }
 
 /// 从环境变量读取 `SSL_CERT_FILE` 路径（空值视为未设置）
-fn ssl_cert_file_from_env() -> Option<PathBuf> {
+pub(crate) fn ssl_cert_file_from_env() -> Option<PathBuf> {
     std::env::var_os("SSL_CERT_FILE")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
 
+/// 校验单个 `SSL_CERT_FILE` 路径是否可读且包含至少一个合法 X.509 PEM 证书块（SSOT）。
+/// 供 `Client::try_*` 与 `diagnose` 共享，非法时统一返回 `RupostError::InvalidConfig`（exit 2）。
+pub fn validate_ssl_cert_file_path(path: &Path) -> crate::Result<()> {
+    let bytes = std::fs::read(path).map_err(|e| {
+        RupostError::InvalidConfig(format!(
+            "Failed to read SSL_CERT_FILE '{}': {e}",
+            path.display()
+        ))
+    })?;
+    let mut root_store = RootCertStore::empty();
+    load_pem_certs_into_store(&bytes, &mut root_store).map_err(|e| {
+        RupostError::InvalidConfig(format!(
+            "Failed to load SSL_CERT_FILE '{}': {e}",
+            path.display()
+        ))
+    })?;
+    Ok(())
+}
+
+/// 校验环境变量 `SSL_CERT_FILE`（未设置或为空串时放行；非法路径/空文件/无证书块返回 `InvalidConfig`）。
+pub fn validate_ssl_cert_file_env() -> crate::Result<Option<PathBuf>> {
+    let Some(path) = ssl_cert_file_from_env() else {
+        return Ok(None);
+    };
+    validate_ssl_cert_file_path(&path)?;
+    Ok(Some(path))
+}
+
 /// 解析 PEM 字节流中的所有 `CERTIFICATE` 块并追加到 `RootCertStore`
-fn load_pem_certs_into_store(bytes: &[u8], root_store: &mut RootCertStore) -> crate::Result<usize> {
+fn load_pem_certs_into_store(bytes: &[u8], root_store: &mut RootCertStore) -> Result<usize, String> {
     let mut loaded = 0usize;
     for item in Pem::iter_from_buffer(bytes) {
-        let pem = item.map_err(|e| {
-            RupostError::NetworkError(format!("Invalid PEM certificate entry: {e}"))
-        })?;
+        let pem = item.map_err(|e| format!("Invalid PEM certificate entry: {e}"))?;
         if pem.label == "CERTIFICATE" {
             let der = CertificateDer::from(pem.contents);
-            root_store.add(der).map_err(|e| {
-                RupostError::NetworkError(format!("Invalid X.509 certificate in PEM: {e}"))
-            })?;
+            root_store
+                .add(der)
+                .map_err(|e| format!("Invalid X.509 certificate in PEM: {e}"))?;
             loaded += 1;
         }
     }
     if loaded == 0 {
-        return Err(RupostError::NetworkError(
-            "No CERTIFICATE blocks found in PEM file".to_string(),
-        ));
+        return Err("No CERTIFICATE blocks found in PEM file".to_string());
     }
     Ok(loaded)
 }
@@ -152,13 +176,13 @@ fn build_tls_root_store(ssl_cert_file: Option<&Path>) -> crate::Result<RootCertS
 
     if let Some(path) = ssl_cert_file {
         let bytes = std::fs::read(path).map_err(|e| {
-            RupostError::NetworkError(format!(
+            RupostError::InvalidConfig(format!(
                 "Failed to read SSL_CERT_FILE '{}': {e}",
                 path.display()
             ))
         })?;
         load_pem_certs_into_store(&bytes, &mut root_store).map_err(|e| {
-            RupostError::NetworkError(format!(
+            RupostError::InvalidConfig(format!(
                 "Failed to load SSL_CERT_FILE '{}': {e}",
                 path.display()
             ))

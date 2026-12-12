@@ -208,3 +208,46 @@ async fn test_diagnose_lenient_preserves_partial_stages_on_http_failure() {
     );
     assert_eq!(report.http_status, None, "未完成的 HTTP 状态码必须为 None");
 }
+
+/// F3：当 `SSL_CERT_FILE` 指向不存在或空文件时，`rupost t`、内联请求与 `rupost diagnose`
+/// 均不得 panic（SIGABRT/101/134），必须统一返回配置错误 exit 2 并输出可读诊断信息。
+#[test]
+fn test_invalid_ssl_cert_file_exits_two_without_panic() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let missing_pem = dir.path().join("nonexistent_ca.pem");
+    let empty_pem = dir.path().join("empty_ca.pem");
+    std::fs::write(&empty_pem, "").expect("write empty pem");
+
+    let suite = dir.path().join("smoke.http");
+    std::fs::write(&suite, "GET https://127.0.0.1:1/health\n").expect("write suite");
+
+    for (label, pem_path) in [("missing", &missing_pem), ("empty", &empty_pem)] {
+        let cases: Vec<(&str, Vec<&str>)> = vec![
+            ("test", vec!["t", suite.to_str().unwrap()]),
+            ("inline", vec!["GET", "https://127.0.0.1:1/health"]),
+            ("diagnose", vec!["d", "https://127.0.0.1:1/health"]),
+        ];
+        for (cmd_label, args) in cases {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_rupost"))
+                .env("SSL_CERT_FILE", pem_path)
+                .args(&args)
+                .output()
+                .expect("spawn rupost");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "[{label}/{cmd_label}] invalid SSL_CERT_FILE must exit 2, got {:?}, stderr={stderr}",
+                out.status.code()
+            );
+            assert!(
+                !stderr.contains("panicked at"),
+                "[{label}/{cmd_label}] must not panic: {stderr}"
+            );
+            assert!(
+                stderr.contains("SSL_CERT_FILE"),
+                "[{label}/{cmd_label}] stderr must mention SSL_CERT_FILE: {stderr}"
+            );
+        }
+    }
+}

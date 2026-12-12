@@ -112,7 +112,7 @@ struct CliRunner {
 impl CliRunner {
     fn new(params: &RunParams) -> Result<Self> {
         let executor = if params.no_cookies {
-            TestExecutor::new()
+            TestExecutor::try_new()?
         } else if let Some(path) = &params.cookie_file {
             // 与测试套件路径一致：cookie 文件按环境隔离（cookies_dev.json 等）
             let resolved = rupost::middleware::resolve_cookie_path(
@@ -121,7 +121,7 @@ impl CliRunner {
             )?;
             TestExecutor::with_cookies(resolved)?
         } else {
-            TestExecutor::with_ephemeral_cookies()
+            TestExecutor::try_with_ephemeral_cookies()?
         }
         .with_debug(params.debug)
         .with_debug_on_failure(params.debug_on_failure);

@@ -13,6 +13,7 @@ description: "You MUST use this before any jj (Juju VCS) operation in the rupost
 
 | 坑 | 规约 | 事故 |
 | :--- | :--- | :--- |
+| Pager 阻塞 | 所有 `jj` 检视/提交命令统一加 `--no-pager`（如 `jj --no-pager log ...`） | 2026-12-13 非交互 shell 下 `jj log` 触发默认 pager 卡在 `Press RETURN to continue` 永久挂起 |
 | 描述编辑器 | 所有会写描述的命令**必须带 `-m`**：`jj describe -m "..."`、`jj squash --from X --into Y -m "..."`、`jj split -m "..."` | 2026-12-07 squash 未带 `-m`，默认编辑器 nano 在非交互 shell 下 exit 1，**整个操作回滚** |
 | 分支命令 | 用 `jj bookmark set <名> -r <revset>` | jj ≥0.45 把 `branch` 改名 `bookmark`，旧子命令直接报 unrecognized |
 | squash/split 范围 | `jj squash -r` 只接受**单个** revision；多提交合并用 `--from <revset> --into <rev> -m`；拆分用 `jj split -m "..." <文件集>`（文件集形态非交互安全） | `jj squash -r 'a::b'` 多版本直接报错 |
@@ -54,7 +55,7 @@ jj bookmark set main -r <change_id>
 ## 开工前检查（10 秒）
 
 ```bash
-jj st                      # 工作副本有哪些变更
-jj log -r 'main::@'        # 本地领先 main 的真实拓扑
-jj workspace list          # 并行工作区
+jj --no-pager st                      # 工作副本有哪些变更
+jj --no-pager log -r 'main::@'        # 本地领先 main 的真实拓扑
+jj --no-pager workspace list          # 并行工作区
 ```

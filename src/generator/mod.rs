@@ -1,5 +1,6 @@
 pub mod dynamic;
 pub mod http;
+pub mod repro_secrets;
 pub mod trace;
 
 use crate::Result;

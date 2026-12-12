@@ -1,10 +1,14 @@
+use super::repro_secrets::{
+    ReproSecretAllocator, SecretTemplateMode, sanitize_key_slug,
+    sanitize_residual_cookie_for_comment,
+};
 use crate::Result;
 use crate::history::model::HistoryEntry;
-use crate::security::redact::is_sensitive_key;
+use crate::security::redact::{RedactionPolicy, is_pii_key, is_sensitive_key};
 use colored::Colorize;
 use std::collections::{BTreeSet, HashMap};
 
-fn is_key_sensitive(key: &str, policy: Option<&crate::security::redact::RedactionPolicy>) -> bool {
+fn is_key_sensitive(key: &str, policy: Option<&RedactionPolicy>) -> bool {
     if let Some(p) = policy {
         p.is_sensitive(key)
     } else {
@@ -47,8 +51,40 @@ impl HttpGenerator {
     pub fn generate_with_policy(
         entries: &[HistoryEntry],
         templatize_host: bool,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
+    ) -> Result<(String, Vec<String>)> {
+        Self::generate_internal(
+            entries,
+            templatize_host,
+            policy,
+            keep_credentials,
+            SecretTemplateMode::Standard,
+        )
+    }
+
+    /// N2b（方案 Y）：复现包 `repro.http` 专用生成入口。
+    /// Header / URL Query / Fragment / JSON Body / Form Body 中未命中 T2 `@capture` 的凭据敏感字段
+    /// 统一模板化为 `{{repro_<slug>}}`（跨请求同值复用、同键异值递增），并屏蔽明文凭据 stderr 误告警。
+    pub fn generate_for_repro(
+        entries: &[HistoryEntry],
+        policy: Option<&RedactionPolicy>,
+    ) -> Result<(String, Vec<String>)> {
+        Self::generate_internal(
+            entries,
+            true,
+            policy,
+            false,
+            SecretTemplateMode::ReproScoped,
+        )
+    }
+
+    fn generate_internal(
+        entries: &[HistoryEntry],
+        templatize_host: bool,
+        policy: Option<&RedactionPolicy>,
+        keep_credentials: bool,
+        mode: SecretTemplateMode,
     ) -> Result<(String, Vec<String>)> {
         let mut output = String::new();
         let mut variables = BTreeSet::new();
@@ -58,6 +94,9 @@ impl HttpGenerator {
         let trace_plan = super::trace::build_trace_plan_with_policy(entries, policy);
         let has_trace =
             !trace_plan.links.is_empty() || !trace_plan.upstream_cookie_names.is_empty();
+        let mut repro_alloc = (mode == SecretTemplateMode::ReproScoped).then(|| {
+            ReproSecretAllocator::new(trace_plan.links.iter().map(|l| l.capture_name.as_str()))
+        });
 
         for (i, entry) in entries.iter().enumerate() {
             if i > 0 {
@@ -82,6 +121,7 @@ impl HttpGenerator {
                 if has_trace { Some(&trace_plan) } else { None },
                 policy,
                 keep_credentials,
+                repro_alloc.as_mut(),
             ));
         }
 
@@ -100,7 +140,7 @@ impl HttpGenerator {
         Ok((output, names))
     }
 
-    #[allow(clippy::too_many_arguments)] // E-3：keep_credentials 沿既有链路透传，重构签名超出本批范围
+    #[allow(clippy::too_many_arguments)] // E-3/N2b：沿既有内部管线透传，不破坏公开 API
     fn format_entry(
         entry: &HistoryEntry,
         entry_idx: usize,
@@ -109,9 +149,10 @@ impl HttpGenerator {
         used_names: &mut HashMap<String, usize>,
         captures: Option<&[&super::trace::TracedLink]>,
         traced: Option<&super::trace::TracePlan>,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
         // E-3：保留明文凭据豁免（--keep-credentials 透传）
         keep_credentials: bool,
+        mut repro_alloc: Option<&mut ReproSecretAllocator>,
     ) -> String {
         let mut block = String::new();
 
@@ -147,6 +188,7 @@ impl HttpGenerator {
                 traced,
                 policy,
                 keep_credentials,
+                repro_alloc.as_deref_mut(),
             )
         } else {
             Self::variabilize_url_at(
@@ -156,6 +198,7 @@ impl HttpGenerator {
                 traced,
                 policy,
                 keep_credentials,
+                repro_alloc.as_deref_mut(),
             )
         };
         block.push_str(&format!("{} {}\n", entry.request.method, rendered_url));
@@ -169,8 +212,9 @@ impl HttpGenerator {
             }
             // lossy 读回：非 ASCII（obs-text）值无损渲染——旧 to_str() 使其被静默跳过不渲染
             let mut val_str = String::from_utf8_lossy(value.as_bytes()).into_owned();
-            // T2/G15 Cookie 链删头：剥离上游 Set-Cookie 已接管的旧 Cookie（改走 Cookie Jar）；
-            // 若整条 Cookie 头清空则省略，若残留非上游 Cookie 则继续走下方统一脱敏/模板化管线
+            // T2/G15/F2 方案 B：剥离上游 Set-Cookie 已接管的旧 Cookie（改走 Cookie Jar）；
+            // 若整条 Cookie 头清空则省略；若剥离后仍有非上游 Cookie 残留，对敏感键值掩码后注释化，
+            // 防止显式 Cookie 头覆盖 Cookie Jar 导致会话丢失（403）。
             if key_str.eq_ignore_ascii_case("cookie")
                 && let Some(plan) = traced
             {
@@ -186,8 +230,14 @@ impl HttpGenerator {
                         if stripped != val_str {
                             tracing::debug!(
                                 entry_idx,
-                                "stripped upstream-managed cookies from Cookie header"
+                                "commented out residual non-upstream cookies to preserve Cookie Jar"
                             );
+                            let safe_residual =
+                                sanitize_residual_cookie_for_comment(&stripped, policy);
+                            block.push_str(&format!(
+                                "# Cookie: {safe_residual}  # Note: commented out so upstream Cookie Jar session is not overridden\n"
+                            ));
+                            continue;
                         }
                         val_str = stripped;
                     }
@@ -221,13 +271,26 @@ impl HttpGenerator {
             // ignore=["token"] 豁免全部含 token 的键，粒度自负（security/redact.rs 字段 doc）
             // （E-3：--keep-credentials 显式豁免——保留字面值免手工回填）
             if is_key_sensitive(key_str, policy) && !keep_credentials {
-                let var = Self::var_name_from_key(key_str);
-                variables.insert(var.clone());
-                match Self::split_auth_scheme(&val_str) {
-                    Some(scheme) => {
-                        block.push_str(&format!("{key_str}: {scheme} {{{{{var}}}}}\n"));
+                let auth_scheme = Self::split_auth_scheme(&val_str);
+                let core = auth_scheme
+                    .and_then(|_| val_str.split_once(' ').map(|(_, rest)| rest.trim()))
+                    .unwrap_or(val_str.as_str());
+                let var_opt = if let Some(alloc) = repro_alloc.as_deref_mut() {
+                    alloc.allocate(key_str, core, variables)
+                } else {
+                    let var = Self::var_name_from_key(key_str);
+                    variables.insert(var.clone());
+                    Some(var)
+                };
+                if let Some(var) = var_opt {
+                    match auth_scheme {
+                        Some(scheme) => {
+                            block.push_str(&format!("{key_str}: {scheme} {{{{{var}}}}}\n"));
+                        }
+                        None => block.push_str(&format!("{key_str}: {{{{{var}}}}}\n")),
                     }
-                    None => block.push_str(&format!("{key_str}: {{{{{var}}}}}\n")),
+                } else {
+                    block.push_str(&format!("{key_str}: {val_str}\n"));
                 }
             } else {
                 // T1：非敏感 Header 值命中动态形状 → 反向模板化（凭据模板化优先已由分支保证）
@@ -239,28 +302,55 @@ impl HttpGenerator {
 
         // 4. Body
         if let Some(body) = entry.request.body.as_ref().filter(|b| !b.trim().is_empty()) {
-            // Body 暂不做键级模板化（Header/URL query 已模板化）：含敏感键时落盘前明确警告
-            let body_sensitive = ["password", "passwd", "secret", "api_key", "apikey", "token"]
-                .iter()
-                .any(|k| body.to_ascii_lowercase().contains(k));
-            if body_sensitive {
-                eprintln!(
-                    "{} 请求体疑似包含明文凭据（Header/URL query 已模板化，Body 未模板化）——落盘前请手工替换为 {{{{变量}}}}",
-                    "⚠".yellow()
-                );
+            // Standard 模式下 Body 不做键级模板化：含敏感键时落盘前明确警告；
+            // ReproScoped 模式已结构化模板化（并由外层兜底），不再误报明文警告。
+            if repro_alloc.is_none() {
+                let body_sensitive = ["password", "passwd", "secret", "api_key", "apikey", "token"]
+                    .iter()
+                    .any(|k| body.to_ascii_lowercase().contains(k));
+                if body_sensitive {
+                    eprintln!(
+                        "{} 请求体疑似包含明文凭据（Header/URL query 已模板化，Body 未模板化）——落盘前请手工替换为 {{{{变量}}}}",
+                        "⚠".yellow()
+                    );
+                }
             }
             block.push('\n');
+            let is_form_urlencoded = entry
+                .request
+                .headers
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.to_ascii_lowercase().contains("x-www-form-urlencoded"));
             // Try to pretty print JSON
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
-                // T1：JSON 字符串叶子命中动态形状 → 反向模板化（敏感键跳过，凭据警告语义不变）；
-                // T2 溯源命中优先于形状（PRD 管线序）
-                let templatized =
-                    Self::templatize_dynamic_leaves(&json, None, entry_idx, traced, policy);
+                // T2 溯源命中 > ReproScoped 敏感模板化/PII 掩码 > T1 动态形状
+                let templatized = Self::templatize_dynamic_leaves(
+                    &json,
+                    None,
+                    entry_idx,
+                    traced,
+                    policy,
+                    variables,
+                    repro_alloc.as_deref_mut(),
+                );
                 if let Ok(pretty) = serde_json::to_string_pretty(&templatized) {
                     block.push_str(&pretty);
                 } else {
                     block.push_str(body);
                 }
+            } else if is_form_urlencoded && repro_alloc.is_some() {
+                // N2b 方案 Y：Form 表单体直接复用 query 模板化管线（支持 OAuth2/表单登录）
+                let (rebuilt_form, _) = Self::variabilize_query_pairs(
+                    body,
+                    entry_idx,
+                    variables,
+                    traced,
+                    policy,
+                    keep_credentials,
+                    repro_alloc.as_deref_mut(),
+                );
+                block.push_str(&rebuilt_form);
             } else {
                 block.push_str(body);
             }
@@ -336,23 +426,7 @@ impl HttpGenerator {
 
     /// Header/Query 键名转变量名：小写、非字母数字转下划线、压缩连续下划线并去除首尾下划线（若为空则回退至 "secret"）
     fn var_name_from_key(key: &str) -> String {
-        let mut s = String::with_capacity(key.len());
-        let mut prev_underscore = false;
-        for c in key.chars() {
-            if c.is_ascii_alphanumeric() {
-                s.push(c.to_ascii_lowercase());
-                prev_underscore = false;
-            } else if !prev_underscore {
-                s.push('_');
-                prev_underscore = true;
-            }
-        }
-        let trimmed = s.trim_matches('_');
-        if trimmed.is_empty() {
-            "secret".to_string()
-        } else {
-            trimmed.to_string()
-        }
+        sanitize_key_slug(key)
     }
 
     /// 已识别认证 scheme（Bearer/Basic/Digest/Token）时返回它，变量仅承载凭证本体
@@ -375,15 +449,17 @@ impl HttpGenerator {
         templatized
     }
 
-    /// T1：递归模板化 JSON 字符串叶子（动态形状 → `{{$...}}`）；
-    /// T2 最高优先（评审 F1③）：溯源命中值即使位于敏感键之下也 → `{{capture}}`
-    /// （字面量明文被替换，严格更安全）；无命中时敏感键早退维持凭据语义
+    /// T1/T2/N2b：递归模板化 JSON 叶子。
+    /// 优先级：T2 `@capture` 溯源命中 > `ReproScoped` 凭据敏感键（`{{repro_<slug>}}`）与 PII 掩码（`***`）> T1 动态形状。
+    #[allow(clippy::too_many_arguments)]
     fn templatize_dynamic_leaves(
         value: &serde_json::Value,
         key: Option<&str>,
         entry_idx: usize,
         traced: Option<&super::trace::TracePlan>,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
+        variables: &mut BTreeSet<String>,
+        mut repro_alloc: Option<&mut ReproSecretAllocator>,
     ) -> serde_json::Value {
         use serde_json::Value;
         if let Value::String(s) = value
@@ -398,7 +474,20 @@ impl HttpGenerator {
         if let Some(k) = key
             && is_key_sensitive(k, policy)
         {
+            if let Some(alloc) = repro_alloc.as_deref_mut()
+                && let Value::String(s) = value
+                && let Some(var) = alloc.allocate(k, s, variables)
+            {
+                return Value::String(format!("{{{{{var}}}}}"));
+            }
             return value.clone();
+        }
+        if repro_alloc.is_some()
+            && let Some(k) = key
+            && is_pii_key(k)
+            && matches!(value, Value::String(_) | Value::Number(_))
+        {
+            return Value::String("***".to_string());
         }
         match value {
             Value::String(s) => {
@@ -412,7 +501,15 @@ impl HttpGenerator {
                     .map(|(k, v)| {
                         (
                             k.clone(),
-                            Self::templatize_dynamic_leaves(v, Some(k), entry_idx, traced, policy),
+                            Self::templatize_dynamic_leaves(
+                                v,
+                                Some(k),
+                                entry_idx,
+                                traced,
+                                policy,
+                                variables,
+                                repro_alloc.as_deref_mut(),
+                            ),
                         )
                     })
                     .collect(),
@@ -420,7 +517,17 @@ impl HttpGenerator {
             Value::Array(items) => Value::Array(
                 items
                     .iter()
-                    .map(|v| Self::templatize_dynamic_leaves(v, key, entry_idx, traced, policy))
+                    .map(|v| {
+                        Self::templatize_dynamic_leaves(
+                            v,
+                            key,
+                            entry_idx,
+                            traced,
+                            policy,
+                            variables,
+                            repro_alloc.as_deref_mut(),
+                        )
+                    })
                     .collect(),
             ),
             other => other.clone(),
@@ -442,19 +549,21 @@ impl HttpGenerator {
         raw: &str,
         variables: &mut BTreeSet<String>,
         traced: Option<&super::trace::TracePlan>,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
     ) -> String {
-        Self::variabilize_url_at(raw, 0, variables, traced, policy, keep_credentials)
+        Self::variabilize_url_at(raw, 0, variables, traced, policy, keep_credentials, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn variabilize_url_at(
         raw: &str,
         entry_idx: usize,
         variables: &mut BTreeSet<String>,
         traced: Option<&super::trace::TracePlan>,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
+        mut repro_alloc: Option<&mut ReproSecretAllocator>,
     ) -> String {
         let (before_hash, after_hash) = match raw.split_once('#') {
             Some((bh, ah)) => (bh, Some(ah)),
@@ -481,6 +590,7 @@ impl HttpGenerator {
                 traced,
                 policy,
                 keep_credentials,
+                repro_alloc.as_deref_mut(),
             );
             if query_changed {
                 changed = true;
@@ -502,6 +612,7 @@ impl HttpGenerator {
                     traced,
                     policy,
                     keep_credentials,
+                    repro_alloc.as_deref_mut(),
                 );
                 if spa_changed {
                     changed = true;
@@ -519,6 +630,7 @@ impl HttpGenerator {
                     traced,
                     policy,
                     keep_credentials,
+                    repro_alloc.as_deref_mut(),
                 );
                 if frag_changed {
                     changed = true;
@@ -578,30 +690,24 @@ impl HttpGenerator {
         }
     }
 
-    /// 对形如 `k1=v1&k2=v2` 的 query 字符串进行结构化反向模板化
-    /// 返回 `(模板化后的 query 串, 是否发生变化)`
+    /// 对形如 `k1=v1&k2=v2` 的 query / form 字符串进行结构化反向模板化
+    /// 返回 `(模板化后的串, 是否发生变化)`
+    #[allow(clippy::too_many_arguments)]
     fn variabilize_query_pairs(
         query: &str,
         entry_idx: usize,
         variables: &mut BTreeSet<String>,
         traced: Option<&super::trace::TracePlan>,
-        policy: Option<&crate::security::redact::RedactionPolicy>,
+        policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
+        mut repro_alloc: Option<&mut ReproSecretAllocator>,
     ) -> (String, bool) {
         let mut templated = false;
         let rebuilt: Vec<String> = query
             .split('&')
             .map(|pair| match pair.split_once('=') {
-                // E-3/P1-3：keep_credentials 时 query 敏感键同样豁免（与 header 分支
-                // 语义一致——token 在 query 的请求免手工回填）
-                Some((k, _v)) if is_key_sensitive(k, policy) && !keep_credentials => {
-                    templated = true;
-                    let var = Self::var_name_from_key(k);
-                    variables.insert(var.clone());
-                    format!("{k}={{{{{var}}}}}")
-                }
                 Some((k, v)) => {
-                    // T2 最高优先：溯源命中 query 值 → {{capture}}
+                    // T2 最高优先：溯源命中值 → {{capture}}（即便位于敏感键之下）
                     if let Some(plan) = traced
                         && let Some(l) = plan.links.iter().find(|l| {
                             !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *v
@@ -610,7 +716,21 @@ impl HttpGenerator {
                         templated = true;
                         return format!("{k}={{{{{}}}}}", l.capture_name);
                     }
-                    // T1：非敏感 query 值命中动态形状 → 反向模板化
+                    // E-3/P1-3：keep_credentials 时敏感键豁免；ReproScoped 走分配器，Standard 走语义名
+                    if is_key_sensitive(k, policy) && !keep_credentials {
+                        if let Some(alloc) = repro_alloc.as_deref_mut() {
+                            if let Some(var) = alloc.allocate(k, v, variables) {
+                                templated = true;
+                                return format!("{k}={{{{{var}}}}}");
+                            }
+                            return pair.to_string();
+                        }
+                        templated = true;
+                        let var = Self::var_name_from_key(k);
+                        variables.insert(var.clone());
+                        return format!("{k}={{{{{var}}}}}");
+                    }
+                    // T1：非敏感值命中动态形状 → 反向模板化
                     match super::dynamic::template_value(v) {
                         Some(t) => {
                             templated = true;
@@ -927,8 +1047,19 @@ mod tests {
         let (generated, vars) =
             HttpGenerator::generate_with_policy(&[login, order], false, None, false).unwrap();
 
-        assert!(!generated.contains("local999"), "{generated}");
-        assert!(vars.contains(&"cookie".to_string()));
+        // F2 方案 B：剥离上游 sid 后，残留非敏感 pref=local999 变为注释（不生成误导性的 cookie: {{cookie}}）
+        assert!(
+            generated.contains("# Cookie: pref=local999"),
+            "residual non-upstream cookie must be commented out: {generated}"
+        );
+        assert!(
+            !vars.contains(&"cookie".to_string()),
+            "must not emit misleading {{cookie}} variable when upstream jar manages session: {vars:?}"
+        );
+        assert!(
+            !generated.contains("v1111"),
+            "upstream session cookie must be stripped: {generated}"
+        );
         assert!(
             generated.contains("x-csrf-token: {{xsrf_token}}"),
             "{generated}"
@@ -1004,5 +1135,150 @@ mod tests {
             generated.contains("content-type: application/json"),
             "Content-Type must remain literal: {generated}"
         );
+    }
+
+    /// N2b 方案 Y：repro.http 统一生成 {{repro_<slug>}}，支持同值复用、同键异值递增、
+    /// T2 优先于方案 Y、Form 表单体覆盖、PII 保持 *** 且 0 明文。
+    #[test]
+    fn test_generate_for_repro_scoped_dedup_increment_t2_form_and_pii() {
+        let mut h1 = HeaderMap::new();
+        h1.insert(
+            HeaderName::from_static("x-api-key"),
+            HeaderValue::from_static("shared_key_9988"),
+        );
+        let login1 = HistoryEntry {
+            id: "1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 10,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/login".to_string(),
+                headers: h1,
+                body: Some(
+                    r#"{"user":"alice","password":"pw_admin_123","phone":"13800138000"}"#
+                        .to_string(),
+                ),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: Some(r#"{"refresh_token":"rt_upstream_999999"}"#.to_string()),
+            },
+        };
+
+        let mut h2 = HeaderMap::new();
+        h2.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_static("Bearer shared_key_9988"),
+        );
+        let exchange = HistoryEntry {
+            id: "2".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 11,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/exchange".to_string(),
+                headers: h2,
+                body: Some(
+                    r#"{"refresh_token":"rt_upstream_999999","password":"pw_subuser_456"}"#
+                        .to_string(),
+                ),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 200,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let mut h3 = HeaderMap::new();
+        h3.insert(
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        let form_req = HistoryEntry {
+            id: "3".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 12,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/oauth/token".to_string(),
+                headers: h3,
+                body: Some("grant_type=client_credentials&client_secret=cs_raw_777".to_string()),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 500,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let (generated, vars) =
+            HttpGenerator::generate_for_repro(&[login1, exchange, form_req], None).unwrap();
+
+        // 1. 同值复用：login1 x-api-key 与 exchange Authorization Bearer 共用同一变量
+        assert!(
+            generated.contains("x-api-key: {{repro_x_api_key}}"),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("authorization: Bearer {{repro_x_api_key}}"),
+            "shared secret across headers must reuse variable:\n{generated}"
+        );
+
+        // 2. 同键异值递增：两步不同 password -> repro_password & repro_password_2
+        assert!(
+            generated.contains("\"password\": \"{{repro_password}}\""),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("\"password\": \"{{repro_password_2}}\""),
+            "{generated}"
+        );
+
+        // 3. T2 优先于方案 Y：refresh_token 走 @capture，不进 repro_*
+        assert!(
+            generated.contains("# @capture refresh_token from body.refresh_token"),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("\"refresh_token\": \"{{refresh_token}}\""),
+            "{generated}"
+        );
+        assert!(
+            !vars.contains(&"repro_refresh_token".to_string()),
+            "T2 captured value must not allocate repro var: {vars:?}"
+        );
+
+        // 4. Form Body 敏感键覆盖
+        assert!(
+            generated.contains("grant_type=client_credentials&client_secret={{repro_client_secret}}"),
+            "{generated}"
+        );
+
+        // 5. PII 保持 *** 且 0 明文凭据
+        assert!(generated.contains("\"phone\": \"***\""), "{generated}");
+        for raw in [
+            "shared_key_9988",
+            "pw_admin_123",
+            "pw_subuser_456",
+            "rt_upstream_999999",
+            "cs_raw_777",
+            "13800138000",
+        ] {
+            assert!(
+                !generated.contains(raw),
+                "repro.http must not contain raw secret/PII '{raw}':\n{generated}"
+            );
+        }
     }
 }

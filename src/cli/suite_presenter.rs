@@ -350,11 +350,10 @@ fn build_redacted_repro_http(
                 continue;
             };
             secret_values.extend(r.own_credential_values());
-            // 审查 P1-2：请求体先经策略脱敏，确保登录体 password/secret 等明文凭据绝不落盘到 repro.http
-            let mut sanitized_req = req.clone();
-            if let Some(ref body) = sanitized_req.body {
-                sanitized_req.body = Some(policy.mask_body_secrets(body));
-            }
+            // N2b 方案 Y：保持原始请求体交由 HttpGenerator::generate_for_repro 按统一管线序
+            // （T2 @capture > ReproScoped 敏感占位 {{repro_<slug>}} > T1 动态形状）处理，
+            // 末尾仍经 redact_explicit_secrets 做 0 明文纵深兜底。
+            let sanitized_req = req.clone();
             let (status, resp_headers, resp_body) = match &r.response {
                 Some(resp) => (
                     resp.status.code(),
@@ -390,8 +389,7 @@ fn build_redacted_repro_http(
         return None;
     }
 
-    let (generated, vars) =
-        match HttpGenerator::generate_with_policy(&entries, true, Some(&policy), false) {
+    let (generated, vars) = match HttpGenerator::generate_for_repro(&entries, Some(&policy)) {
             Ok(res) => res,
             Err(e) => {
                 tracing::debug!(

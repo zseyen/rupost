@@ -192,13 +192,16 @@ fn build_tls_root_store(ssl_cert_file: Option<&Path>) -> crate::Result<RootCertS
     Ok(root_store)
 }
 
-fn build_tls_connector() -> crate::Result<TlsConnector> {
-    let root_store = build_tls_root_store(ssl_cert_file_from_env().as_deref())?;
+fn build_tls_connector() -> Result<TlsConnector, String> {
+    let root_store = build_tls_root_store(ssl_cert_file_from_env().as_deref()).map_err(|e| {
+        match e {
+            RupostError::InvalidConfig(msg) | RupostError::NetworkError(msg) => msg,
+            other => other.to_string(),
+        }
+    })?;
     let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
         .with_safe_default_protocol_versions()
-        .map_err(|e| {
-            RupostError::NetworkError(format!("Failed to set TLS protocol versions: {:?}", e))
-        })?
+        .map_err(|e| format!("Failed to set TLS protocol versions: {:?}", e))?
         .with_root_certificates(root_store)
         .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
@@ -209,7 +212,7 @@ async fn probe_http_ttfb<S>(
     request_payload: &str,
     timeout: Duration,
     transport_suffix: &str,
-) -> crate::Result<(Duration, u16, String)>
+) -> Result<(Duration, u16, String), String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -217,39 +220,29 @@ where
     stream
         .write_all(request_payload.as_bytes())
         .await
-        .map_err(|e| {
-            RupostError::NetworkError(format!("Failed to send request{transport_suffix}: {e}"))
-        })?;
+        .map_err(|e| format!("Failed to send request{transport_suffix}: {e}"))?;
     stream.flush().await.ok();
 
     let mut buffer = [0u8; 1024];
     let n = match tokio::time::timeout(timeout, stream.read(&mut buffer)).await {
         Ok(Ok(n)) => n,
         Ok(Err(e)) => {
-            return Err(RupostError::NetworkError(format!(
-                "Failed to read response{transport_suffix}: {e}"
-            )));
+            return Err(format!("Failed to read response{transport_suffix}: {e}"));
         }
         Err(_) => {
-            return Err(RupostError::NetworkError(format!(
-                "HTTP TTFB timeout after {:?}",
-                timeout
-            )));
+            return Err(format!("HTTP TTFB timeout after {:?}", timeout));
         }
     };
 
     if n == 0 {
-        return Err(RupostError::NetworkError(format!(
+        return Err(format!(
             "Connection closed by server{transport_suffix} before HTTP response was received (EOF)"
-        )));
+        ));
     }
 
     let ttfb = ttfb_start.elapsed();
-    let (status, version) = parse_http_response_header(&buffer[..n]).ok_or_else(|| {
-        RupostError::NetworkError(format!(
-            "Invalid HTTP response header{transport_suffix} from server"
-        ))
-    })?;
+    let (status, version) = parse_http_response_header(&buffer[..n])
+        .ok_or_else(|| format!("Invalid HTTP response header{transport_suffix} from server"))?;
     Ok((ttfb, status, version))
 }
 
@@ -360,7 +353,7 @@ async fn probe_after_connect(
 
     if is_https {
         // 3. TLS 握手诊断
-        let connector = build_tls_connector().map_err(|e| e.to_string())?;
+        let connector = build_tls_connector()?;
         let server_name = ServerName::try_from(host.to_string())
             .map_err(|e| format!("Invalid server name '{}': {}", host, e))?;
 
@@ -628,8 +621,11 @@ CaCxaZs6YJhYG16dcGfgzuHfqgXKvxvzAiEA7Py2iHdyv1K7nFe4WEWH8dU0Tk2w
             " over TLS",
         )
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
         assert!(err.contains("over TLS") && err.contains("EOF"), "{err}");
+        assert!(
+            !err.contains("网络错误:"),
+            "F6-a: inner probe error must not carry outer NetworkError prefix: {err}"
+        );
     }
 }

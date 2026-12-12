@@ -117,7 +117,7 @@ impl DiagnosticsProber {
         let dns_lookup = dns_start.elapsed();
 
         let addrs_vec: Vec<std::net::SocketAddr> = addrs_iter.collect();
-        let Some(target_addr) = addrs_vec.first().copied() else {
+        if addrs_vec.is_empty() {
             return StagedTcpProbe {
                 stream: None,
                 socket_addr: None,
@@ -125,40 +125,59 @@ impl DiagnosticsProber {
                 tcp_connect_duration: None,
                 failure: Some("No IP addresses resolved".to_string()),
             };
-        };
+        }
 
-        // 2. 测量 TCP 握手建立耗时 (带有超时限制)；失败时保留已解析的 IP
-        //    与实际尝试耗时，使部分诊断能区分"DNS 坏"与"TCP 坏"
+        // 2. 测量 TCP 握手建立耗时（F6-d：按解析顺序遍历全部 IP，遇到连接失败自动回退至下一个地址，
+        //    解决双栈 localhost 仅连 ::1 不回退 127.0.0.1 的问题；全失败时保留最后失败分类与已解析 IP）
+        Self::connect_tcp_addrs_staged(&addrs_vec, dns_lookup, timeout_dur).await
+    }
+
+    /// 依次尝试连接候选地址列表，直至首个成功或全部失败/超总预算（便于单测直接验证多地址回退）。
+    pub(crate) async fn connect_tcp_addrs_staged(
+        addrs: &[std::net::SocketAddr],
+        dns_lookup: Duration,
+        timeout_dur: Duration,
+    ) -> StagedTcpProbe {
         let tcp_start = Instant::now();
-        let stream = match timeout(timeout_dur, TcpStream::connect(target_addr)).await {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(e)) => {
-                return StagedTcpProbe {
-                    stream: None,
-                    socket_addr: Some(target_addr),
-                    dns_lookup_duration: dns_lookup,
-                    tcp_connect_duration: Some(tcp_start.elapsed()),
-                    failure: Some(format!("TCP connection failed: {}", e)),
-                };
+        let mut last_addr = addrs.first().copied();
+        let mut last_err = None;
+
+        for &target_addr in addrs {
+            last_addr = Some(target_addr);
+            let elapsed = tcp_start.elapsed();
+            let Some(remaining) = timeout_dur.checked_sub(elapsed) else {
+                last_err = Some(format!("TCP connection timeout after {:?}", timeout_dur));
+                break;
+            };
+            if remaining.is_zero() {
+                last_err = Some(format!("TCP connection timeout after {:?}", timeout_dur));
+                break;
             }
-            Err(_) => {
-                return StagedTcpProbe {
-                    stream: None,
-                    socket_addr: Some(target_addr),
-                    dns_lookup_duration: dns_lookup,
-                    tcp_connect_duration: Some(tcp_start.elapsed()),
-                    failure: Some(format!("TCP connection timeout after {:?}", timeout_dur)),
-                };
+            match timeout(remaining, TcpStream::connect(target_addr)).await {
+                Ok(Ok(stream)) => {
+                    return StagedTcpProbe {
+                        stream: Some(stream),
+                        socket_addr: Some(target_addr),
+                        dns_lookup_duration: dns_lookup,
+                        tcp_connect_duration: Some(tcp_start.elapsed()),
+                        failure: None,
+                    };
+                }
+                Ok(Err(e)) => {
+                    last_err = Some(format!("TCP connection failed: {}", e));
+                }
+                Err(_) => {
+                    last_err = Some(format!("TCP connection timeout after {:?}", timeout_dur));
+                }
             }
-        };
-        let tcp_connect = tcp_start.elapsed();
+        }
 
         StagedTcpProbe {
-            stream: Some(stream),
-            socket_addr: Some(target_addr),
+            stream: None,
+            socket_addr: last_addr,
             dns_lookup_duration: dns_lookup,
-            tcp_connect_duration: Some(tcp_connect),
-            failure: None,
+            tcp_connect_duration: Some(tcp_start.elapsed()),
+            failure: last_err.or_else(|| Some("TCP connection failed".to_string())),
         }
     }
 
@@ -256,6 +275,29 @@ mod tests {
             err.starts_with("TCP connection failed"),
             "错误分类文案不得漂移: {err}"
         );
+    }
+
+    /// F6-d：多解析地址（如双栈 ::1 拒绝、127.0.0.1 可连）时必须自动回退并成功建立 TCP 连接
+    #[tokio::test]
+    async fn test_connect_tcp_addrs_staged_falls_back_to_second_addr() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live_addr = listener.local_addr().unwrap();
+        let dead_addr: std::net::SocketAddr = format!("127.0.0.1:{}", closed_port()).parse().unwrap();
+
+        let probe = DiagnosticsProber::connect_tcp_addrs_staged(
+            &[dead_addr, live_addr],
+            Duration::from_millis(1),
+            Duration::from_secs(5),
+        )
+        .await;
+
+        assert!(
+            probe.stream.is_some(),
+            "should fall back from refused first addr to live second addr: {:?}",
+            probe.failure
+        );
+        assert_eq!(probe.socket_addr, Some(live_addr));
+        assert!(probe.failure.is_none());
     }
 
     #[test]

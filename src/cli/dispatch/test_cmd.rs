@@ -270,10 +270,11 @@ async fn fetch_failure_logs(
     if !(collect_opts.is_enabled() || !auto_sources.is_empty()) || !outcome.has_failure {
         return artifacts;
     }
+    let cwd = std::env::current_dir().unwrap_or_default();
     for (file_idx, (path, results)) in outcome.batch_results.iter_mut().enumerate() {
         // Q15-A：1-based file_seq，与批报告及 resolved_paths 序一致
         let file_seq = file_idx + 1;
-        let file_path = rupost::utils::path_guard::normalize_posix_path(path);
+        let file_path = rupost::utils::path_guard::to_portable_relative_path(path, &cwd);
         for result in results.iter_mut().filter(|r| !r.success && !r.skipped) {
             if fetch_budget == 0 {
                 println!(

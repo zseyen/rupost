@@ -45,10 +45,8 @@ pub fn evaluate_assertion(assertion: &AssertExpr, target: &dyn AssertTarget) -> 
                     if passed {
                         AssertionResult::success(raw, actual_str, expected_str)
                     } else {
-                        let message = format!(
-                            "Expected {} to be {}, but got {}",
-                            left, expected_str, actual_str
-                        );
+                        let message =
+                            format_compare_failure(left, *op, right, &actual_value, &actual_str);
                         AssertionResult::failure(raw, actual_str, expected_str, message)
                     }
                 }
@@ -225,6 +223,47 @@ pub fn evaluate_sse_llm_content_assertions(
         }
     }
     assertion_results
+}
+
+/// F6-c：格式化数组实际值的简洁预览（最多展示前 5 项且截断超长文本，防刷屏）
+fn format_array_preview(items: &[AssertValue]) -> String {
+    const MAX_PREVIEW_ITEMS: usize = 5;
+    const MAX_PREVIEW_CHARS: usize = 100;
+    let shown: Vec<String> = items
+        .iter()
+        .take(MAX_PREVIEW_ITEMS)
+        .map(ToString::to_string)
+        .collect();
+    let suffix = if items.len() > MAX_PREVIEW_ITEMS {
+        format!(", ... (+{} more)", items.len() - MAX_PREVIEW_ITEMS)
+    } else {
+        String::new()
+    };
+    let preview = format!("[{}{}]", shown.join(", "), suffix);
+    crate::utils::text::truncate_chars(&preview, MAX_PREVIEW_CHARS, "...]")
+}
+
+/// F6-c：生成比较断言失败的自然语言描述（修复 `to be contains` 语病并附带数组实际值预览）
+fn format_compare_failure(
+    left: &impl std::fmt::Display,
+    op: CompareOp,
+    right: &AssertValue,
+    actual_value: &AssertValue,
+    actual_str: &str,
+) -> String {
+    let actual_display = match actual_value {
+        AssertValue::Array(items) => format_array_preview(items),
+        _ => actual_str.to_string(),
+    };
+    match op {
+        CompareOp::Contains => {
+            format!("Expected {left} to contain {right}, but got {actual_display}")
+        }
+        CompareOp::NotContains => {
+            format!("Expected {left} not to contain {right}, but got {actual_display}")
+        }
+        _ => format!("Expected {left} to be {op} {right}, but got {actual_display}"),
+    }
 }
 
 #[cfg(test)]
@@ -716,5 +755,30 @@ mod tests {
         assert_eq!(results.len(), 1);
         // 因为我们只是匹配断言字符串包含 "stream.llm.content"，实际评估时它会在 response (比如虚拟响应) 上求值
         // 这里的测试只是为了验证断言过滤
+    }
+
+    /// F6-c：数组 contains / !contains 失败提示自然语言化且展示截断后的实际数组预览
+    #[test]
+    fn test_array_contains_failure_message_shows_preview_without_grammar_bug() {
+        let response = create_test_response(200, r#"{"tags": ["alpha", "beta", "gamma"]}"#, 50);
+        let expr = parse_assertion(r#"body.tags contains "z""#).unwrap();
+        let res = evaluate_assertion(&expr, &response);
+        assert!(!res.passed);
+        assert_eq!(res.actual.as_deref(), Some("array"));
+        let msg = res.message.as_deref().unwrap_or("");
+        assert!(
+            msg.contains(r#"Expected body.tags to contain "z", but got ["alpha", "beta", "gamma"]"#),
+            "unexpected failure message: {msg}"
+        );
+        assert!(!msg.contains("to be contains"), "grammar bug remains: {msg}");
+
+        let neg_expr = parse_assertion(r#"body.tags !contains "beta""#).unwrap();
+        let neg_res = evaluate_assertion(&neg_expr, &response);
+        assert!(!neg_res.passed);
+        let neg_msg = neg_res.message.as_deref().unwrap_or("");
+        assert!(
+            neg_msg.contains(r#"Expected body.tags not to contain "beta""#),
+            "unexpected !contains failure message: {neg_msg}"
+        );
     }
 }

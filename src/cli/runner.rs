@@ -178,7 +178,6 @@ impl CliRunner {
             let err_msg = result
                 .error
                 .unwrap_or_else(|| "Request execution failed".to_string());
-            error!("Request failed: {}", err_msg);
             Err(rupost::RupostError::Other(err_msg))
         }
     }

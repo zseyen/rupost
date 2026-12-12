@@ -13,6 +13,31 @@ pub fn normalize_posix_path(path: impl AsRef<Path>) -> String {
     path.as_ref().to_string_lossy().replace('\\', "/")
 }
 
+/// F5-a SSOT：将待写入可分享工件（如复现包 `manifest.json`）的路径转为可移植相对 POSIX 路径。
+/// - 相对路径：直接经 `normalize_posix_path` 规整；
+/// - 绝对路径：优先相对 `base_dir`（同时兼容 canonicalize 后前缀匹配）剥离前缀；
+/// - 不在 `base_dir` 下：安全降级仅保留文件名 `file_name()`，杜绝本机用户名与目录结构泄漏。
+pub fn to_portable_relative_path(path: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> String {
+    let p = path.as_ref();
+    let rel: PathBuf = if p.is_absolute() {
+        let base = base_dir.as_ref();
+        if let Ok(stripped) = p.strip_prefix(base) {
+            stripped.to_path_buf()
+        } else if let Ok(canon_base) = std::fs::canonicalize(base)
+            && let Ok(stripped) = p.strip_prefix(&canon_base)
+        {
+            stripped.to_path_buf()
+        } else if let Some(name) = p.file_name() {
+            PathBuf::from(name)
+        } else {
+            p.to_path_buf()
+        }
+    } else {
+        p.to_path_buf()
+    };
+    normalize_posix_path(rel)
+}
+
 /// 支持的活文档扩展名白名单（大小写不敏感）
 pub const LIVE_DOC_EXTENSIONS: &[&str] = &["http", "md", "markdown"];
 
@@ -72,6 +97,24 @@ mod tests {
                 "input: {input}"
             );
         }
+    }
+
+    #[test]
+    fn test_to_portable_relative_path_strips_base_and_falls_back_to_filename() {
+        let base = Path::new("/workspace/project");
+        assert_eq!(
+            to_portable_relative_path(Path::new("/workspace/project/suites/chain.http"), base),
+            "suites/chain.http"
+        );
+        assert_eq!(
+            to_portable_relative_path(Path::new("/Users/alice/other/secret.http"), base),
+            "secret.http",
+            "absolute path outside base_dir must fall back to filename only"
+        );
+        assert_eq!(
+            to_portable_relative_path(Path::new("api\\orders.http"), base),
+            "api/orders.http"
+        );
     }
 
     #[test]

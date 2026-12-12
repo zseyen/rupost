@@ -14,7 +14,7 @@ use crate::history::snapshot_io::save_batch_snapshot;
 use crate::report::json::report_json_with_secrets;
 use crate::runner::types::TestResult;
 use crate::security::fs::{publish_private_dir_atomically, write_private_file_atomic};
-use crate::utils::path_guard::normalize_posix_path;
+use crate::utils::path_guard::to_portable_relative_path;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -319,10 +319,14 @@ pub fn create_incident_bundle_with_extras(
         }
 
         // 3. manifest.json 最后写（完整性声明以全部工件已落盘为前提）
+        let cwd = std::env::current_dir().unwrap_or_default();
         let manifest = IncidentManifest {
             schema_version: INCIDENT_SCHEMA_VERSION.to_string(),
             created_at: Utc::now(),
-            source_paths: resolved_paths.iter().map(normalize_posix_path).collect(),
+            source_paths: resolved_paths
+                .iter()
+                .map(|p| to_portable_relative_path(p, &cwd))
+                .collect(),
             environment: environment.map(str::to_string),
             total,
             failed,

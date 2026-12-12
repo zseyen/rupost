@@ -4,7 +4,7 @@ use super::repro_secrets::{
 };
 use crate::Result;
 use crate::history::model::HistoryEntry;
-use crate::security::redact::{RedactionPolicy, is_pii_key, is_sensitive_key};
+use crate::security::redact::{RedactionPolicy, is_pii_key, is_sensitive_key, mask_body_secrets};
 use colored::Colorize;
 use std::collections::{BTreeSet, HashMap};
 
@@ -14,6 +14,32 @@ fn is_key_sensitive(key: &str, policy: Option<&RedactionPolicy>) -> bool {
     } else {
         is_sensitive_key(key)
     }
+}
+
+fn mask_body_with_policy(body: &str, policy: Option<&RedactionPolicy>) -> String {
+    match policy {
+        Some(p) => p.mask_body_secrets(body),
+        None => mask_body_secrets(body),
+    }
+}
+
+fn mask_free_text_with_policy(text: &str, policy: Option<&RedactionPolicy>) -> String {
+    match policy {
+        Some(p) => p.mask_free_text_and_secrets(text),
+        None => RedactionPolicy::builtin().mask_free_text_and_secrets(text),
+    }
+}
+
+/// 单条请求格式化上下文（KISS §16.2：收敛 7–10 参数为单一语义结构体）
+struct EntryFormatCtx<'a> {
+    entry_idx: usize,
+    templatize_host: bool,
+    variables: &'a mut BTreeSet<String>,
+    used_names: &'a mut HashMap<String, usize>,
+    traced: Option<&'a super::trace::TracePlan>,
+    policy: Option<&'a RedactionPolicy>,
+    keep_credentials: bool,
+    repro_alloc: Option<&'a mut ReproSecretAllocator>,
 }
 
 pub struct HttpGenerator;
@@ -107,21 +133,20 @@ impl HttpGenerator {
                 .iter()
                 .filter(|l| l.upstream_idx == i)
                 .collect();
-            output.push_str(&Self::format_entry(
-                entry,
-                i,
+            let mut ctx = EntryFormatCtx {
+                entry_idx: i,
                 templatize_host,
-                &mut variables,
-                &mut used_names,
-                if captures.is_empty() {
-                    None
-                } else {
-                    Some(captures.as_slice())
-                },
-                if has_trace { Some(&trace_plan) } else { None },
+                variables: &mut variables,
+                used_names: &mut used_names,
+                traced: if has_trace { Some(&trace_plan) } else { None },
                 policy,
                 keep_credentials,
-                repro_alloc.as_mut(),
+                repro_alloc: repro_alloc.as_mut(),
+            };
+            output.push_str(&Self::format_entry(
+                entry,
+                (!captures.is_empty()).then_some(captures.as_slice()),
+                &mut ctx,
             ));
         }
 
@@ -140,24 +165,15 @@ impl HttpGenerator {
         Ok((output, names))
     }
 
-    #[allow(clippy::too_many_arguments)] // E-3/N2b：沿既有内部管线透传，不破坏公开 API
     fn format_entry(
         entry: &HistoryEntry,
-        entry_idx: usize,
-        templatize_host: bool,
-        variables: &mut BTreeSet<String>,
-        used_names: &mut HashMap<String, usize>,
         captures: Option<&[&super::trace::TracedLink]>,
-        traced: Option<&super::trace::TracePlan>,
-        policy: Option<&RedactionPolicy>,
-        // E-3：保留明文凭据豁免（--keep-credentials 透传）
-        keep_credentials: bool,
-        mut repro_alloc: Option<&mut ReproSecretAllocator>,
+        ctx: &mut EntryFormatCtx<'_>,
     ) -> String {
         let mut block = String::new();
 
         // 1. Semantic title / name（method + path，同文件冲突时追加序号）
-        let (title, name) = Self::semantic_title_and_name(entry, used_names);
+        let (title, name) = Self::semantic_title_and_name(entry, ctx.used_names);
         block.push_str(&format!("### {title}\n"));
         block.push_str(&format!("# @name {name}\n"));
 
@@ -180,26 +196,11 @@ impl HttpGenerator {
         }
 
         // 2. Request Line（可选 origin → {{base_url}}；query 敏感键凭据/T2 溯源/T1 形状）
-        let rendered_url = if templatize_host {
-            Self::variabilize_url_at(
-                &Self::templatize_host_in_url(&entry.request.url, variables),
-                entry_idx,
-                variables,
-                traced,
-                policy,
-                keep_credentials,
-                repro_alloc.as_deref_mut(),
-            )
+        let rendered_url = if ctx.templatize_host {
+            let host_templated = Self::templatize_host_in_url(&entry.request.url, ctx.variables);
+            Self::variabilize_url_at(&host_templated, ctx)
         } else {
-            Self::variabilize_url_at(
-                &entry.request.url,
-                entry_idx,
-                variables,
-                traced,
-                policy,
-                keep_credentials,
-                repro_alloc.as_deref_mut(),
-            )
+            Self::variabilize_url_at(&entry.request.url, ctx)
         };
         block.push_str(&format!("{} {}\n", entry.request.method, rendered_url));
 
@@ -216,12 +217,12 @@ impl HttpGenerator {
             // 若整条 Cookie 头清空则省略；若剥离后仍有非上游 Cookie 残留，对敏感键值掩码后注释化，
             // 防止显式 Cookie 头覆盖 Cookie Jar 导致会话丢失（403）。
             if key_str.eq_ignore_ascii_case("cookie")
-                && let Some(plan) = traced
+                && let Some(plan) = ctx.traced
             {
-                match plan.strip_upstream_cookies(entry_idx, &val_str) {
+                match plan.strip_upstream_cookies(ctx.entry_idx, &val_str) {
                     None => {
                         tracing::debug!(
-                            entry_idx,
+                            entry_idx = ctx.entry_idx,
                             "omitted Cookie header managed by upstream Set-Cookie"
                         );
                         continue;
@@ -229,11 +230,11 @@ impl HttpGenerator {
                     Some(stripped) => {
                         if stripped != val_str {
                             tracing::debug!(
-                                entry_idx,
+                                entry_idx = ctx.entry_idx,
                                 "commented out residual non-upstream cookies to preserve Cookie Jar"
                             );
                             let safe_residual =
-                                sanitize_residual_cookie_for_comment(&stripped, policy);
+                                sanitize_residual_cookie_for_comment(&stripped, ctx.policy);
                             block.push_str(&format!(
                                 "# Cookie: {safe_residual}  # Note: commented out so upstream Cookie Jar session is not overridden\n"
                             ));
@@ -245,7 +246,7 @@ impl HttpGenerator {
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——
             // `Bearer <token>` 还原为 `Bearer {{token}}`（保留 scheme 前缀）
-            let traced_hit = traced.and_then(|plan| {
+            let traced_hit = ctx.traced.and_then(|plan| {
                 let (prefix, core) = match val_str.as_str().split_once(' ') {
                     Some((p, r)) => (Some(p), r.trim()),
                     None => (None, val_str.as_str()),
@@ -254,7 +255,7 @@ impl HttpGenerator {
                     .iter()
                     .find(|l| {
                         l.value == core
-                            && entry_idx > l.upstream_idx
+                            && ctx.entry_idx > l.upstream_idx
                             && (!l.csrf_header_only || super::trace::is_csrf_header(key_str))
                     })
                     .map(|l| match prefix {
@@ -270,16 +271,16 @@ impl HttpGenerator {
             // 豁免粒度锐边（批四）：@no-redact/toml ignore_keys 为子串包含语义——
             // ignore=["token"] 豁免全部含 token 的键，粒度自负（security/redact.rs 字段 doc）
             // （E-3：--keep-credentials 显式豁免——保留字面值免手工回填）
-            if is_key_sensitive(key_str, policy) && !keep_credentials {
+            if is_key_sensitive(key_str, ctx.policy) && !ctx.keep_credentials {
                 let auth_scheme = Self::split_auth_scheme(&val_str);
                 let core = auth_scheme
                     .and_then(|_| val_str.split_once(' ').map(|(_, rest)| rest.trim()))
                     .unwrap_or(val_str.as_str());
-                let var_opt = if let Some(alloc) = repro_alloc.as_deref_mut() {
-                    alloc.allocate(key_str, core, variables)
+                let var_opt = if let Some(alloc) = ctx.repro_alloc.as_deref_mut() {
+                    alloc.allocate(key_str, core, ctx.variables)
                 } else {
                     let var = Self::var_name_from_key(key_str);
-                    variables.insert(var.clone());
+                    ctx.variables.insert(var.clone());
                     Some(var)
                 };
                 if let Some(var) = var_opt {
@@ -303,8 +304,8 @@ impl HttpGenerator {
         // 4. Body
         if let Some(body) = entry.request.body.as_ref().filter(|b| !b.trim().is_empty()) {
             // Standard 模式下 Body 不做键级模板化：含敏感键时落盘前明确警告；
-            // ReproScoped 模式已结构化模板化（并由外层兜底），不再误报明文警告。
-            if repro_alloc.is_none() {
+            // ReproScoped 模式已结构化模板化（并由非结构化兜底脱敏），不再误报明文警告。
+            if ctx.repro_alloc.is_none() {
                 let body_sensitive = ["password", "passwd", "secret", "api_key", "apikey", "token"]
                     .iter()
                     .any(|k| body.to_ascii_lowercase().contains(k));
@@ -324,33 +325,22 @@ impl HttpGenerator {
                 .is_some_and(|ct| ct.to_ascii_lowercase().contains("x-www-form-urlencoded"));
             // Try to pretty print JSON
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
-                // T2 溯源命中 > ReproScoped 敏感模板化/PII 掩码 > T1 动态形状
-                let templatized = Self::templatize_dynamic_leaves(
-                    &json,
-                    None,
-                    entry_idx,
-                    traced,
-                    policy,
-                    variables,
-                    repro_alloc.as_deref_mut(),
-                );
+                // T2 溯源命中 > ReproScoped 敏感模板化/PII 掩码 > T1 动态形状 > ReproScoped 自由文本兜底
+                let templatized = Self::templatize_dynamic_leaves(&json, None, false, ctx);
                 if let Ok(pretty) = serde_json::to_string_pretty(&templatized) {
                     block.push_str(&pretty);
+                } else if ctx.repro_alloc.is_some() {
+                    block.push_str(&mask_body_with_policy(body, ctx.policy));
                 } else {
                     block.push_str(body);
                 }
-            } else if is_form_urlencoded && repro_alloc.is_some() {
+            } else if is_form_urlencoded && ctx.repro_alloc.is_some() {
                 // N2b 方案 Y：Form 表单体直接复用 query 模板化管线（支持 OAuth2/表单登录）
-                let (rebuilt_form, _) = Self::variabilize_query_pairs(
-                    body,
-                    entry_idx,
-                    variables,
-                    traced,
-                    policy,
-                    keep_credentials,
-                    repro_alloc.as_deref_mut(),
-                );
+                let (rebuilt_form, _) = Self::variabilize_query_pairs(body, ctx);
                 block.push_str(&rebuilt_form);
+            } else if ctx.repro_alloc.is_some() {
+                // P0 纵深兜底：非 JSON/非 Form 请求体（纯文本/XML/损坏体）仍走全量策略脱敏，确保 0 明文
+                block.push_str(&mask_body_with_policy(body, ctx.policy));
             } else {
                 block.push_str(body);
             }
@@ -450,66 +440,87 @@ impl HttpGenerator {
     }
 
     /// T1/T2/N2b：递归模板化 JSON 叶子。
-    /// 优先级：T2 `@capture` 溯源命中 > `ReproScoped` 凭据敏感键（`{{repro_<slug>}}`）与 PII 掩码（`***`）> T1 动态形状。
-    #[allow(clippy::too_many_arguments)]
+    /// 优先级：T2 `@capture` 溯源命中 > `ReproScoped` 凭据敏感键（含嵌套 Object/Array 递归，
+    /// 映射为 `{{repro_<slug>}}`）与 PII 掩码（`***`）> T1 动态形状 > `ReproScoped` 自由文本兜底。
     fn templatize_dynamic_leaves(
         value: &serde_json::Value,
         key: Option<&str>,
-        entry_idx: usize,
-        traced: Option<&super::trace::TracePlan>,
-        policy: Option<&RedactionPolicy>,
-        variables: &mut BTreeSet<String>,
-        mut repro_alloc: Option<&mut ReproSecretAllocator>,
+        inherit_sensitive: bool,
+        ctx: &mut EntryFormatCtx<'_>,
     ) -> serde_json::Value {
         use serde_json::Value;
         if let Value::String(s) = value
-            && let Some(plan) = traced
+            && let Some(plan) = ctx.traced
             && let Some(l) = plan
                 .links
                 .iter()
-                .find(|l| !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *s)
+                .find(|l| !l.csrf_header_only && ctx.entry_idx > l.upstream_idx && l.value == *s)
         {
             return Value::String(format!("{{{{{}}}}}", l.capture_name));
         }
-        if let Some(k) = key
-            && is_key_sensitive(k, policy)
-        {
-            if let Some(alloc) = repro_alloc.as_deref_mut()
-                && let Value::String(s) = value
-                && let Some(var) = alloc.allocate(k, s, variables)
-            {
-                return Value::String(format!("{{{{{var}}}}}"));
+
+        let effective_sensitive =
+            inherit_sensitive || key.is_some_and(|k| is_key_sensitive(k, ctx.policy));
+        if effective_sensitive {
+            if ctx.repro_alloc.is_none() {
+                return value.clone();
             }
-            return value.clone();
+            return match value {
+                Value::String(s) => {
+                    let key_name = key.unwrap_or("secret");
+                    if let Some(alloc) = ctx.repro_alloc.as_deref_mut()
+                        && let Some(var) = alloc.allocate(key_name, s, ctx.variables)
+                    {
+                        Value::String(format!("{{{{{var}}}}}"))
+                    } else {
+                        value.clone()
+                    }
+                }
+                Value::Object(map) => Value::Object(
+                    map.iter()
+                        .map(|(k, v)| {
+                            (
+                                k.clone(),
+                                Self::templatize_dynamic_leaves(v, Some(k), true, ctx),
+                            )
+                        })
+                        .collect(),
+                ),
+                Value::Array(items) => Value::Array(
+                    items
+                        .iter()
+                        .map(|v| Self::templatize_dynamic_leaves(v, key, true, ctx))
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
         }
-        if repro_alloc.is_some()
+
+        if ctx.repro_alloc.is_some()
             && let Some(k) = key
             && is_pii_key(k)
             && matches!(value, Value::String(_) | Value::Number(_))
         {
             return Value::String("***".to_string());
         }
+
         match value {
             Value::String(s) => {
-                // T1：非敏感叶子命中动态形状 → 反向模板化
-                super::dynamic::template_value(s)
-                    .map(Value::String)
-                    .unwrap_or_else(|| value.clone())
+                // T1：非敏感叶子命中动态形状 → 反向模板化；ReproScoped 未命中时再过自由文本/密钥兜底掩码
+                if let Some(t) = super::dynamic::template_value(s) {
+                    Value::String(t)
+                } else if ctx.repro_alloc.is_some() {
+                    Value::String(mask_free_text_with_policy(s, ctx.policy))
+                } else {
+                    value.clone()
+                }
             }
             Value::Object(map) => Value::Object(
                 map.iter()
                     .map(|(k, v)| {
                         (
                             k.clone(),
-                            Self::templatize_dynamic_leaves(
-                                v,
-                                Some(k),
-                                entry_idx,
-                                traced,
-                                policy,
-                                variables,
-                                repro_alloc.as_deref_mut(),
-                            ),
+                            Self::templatize_dynamic_leaves(v, Some(k), false, ctx),
                         )
                     })
                     .collect(),
@@ -517,17 +528,7 @@ impl HttpGenerator {
             Value::Array(items) => Value::Array(
                 items
                     .iter()
-                    .map(|v| {
-                        Self::templatize_dynamic_leaves(
-                            v,
-                            key,
-                            entry_idx,
-                            traced,
-                            policy,
-                            variables,
-                            repro_alloc.as_deref_mut(),
-                        )
-                    })
+                    .map(|v| Self::templatize_dynamic_leaves(v, key, false, ctx))
                     .collect(),
             ),
             other => other.clone(),
@@ -552,19 +553,21 @@ impl HttpGenerator {
         policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
     ) -> String {
-        Self::variabilize_url_at(raw, 0, variables, traced, policy, keep_credentials, None)
+        let mut used_names = HashMap::new();
+        let mut ctx = EntryFormatCtx {
+            entry_idx: 0,
+            templatize_host: false,
+            variables,
+            used_names: &mut used_names,
+            traced,
+            policy,
+            keep_credentials,
+            repro_alloc: None,
+        };
+        Self::variabilize_url_at(raw, &mut ctx)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn variabilize_url_at(
-        raw: &str,
-        entry_idx: usize,
-        variables: &mut BTreeSet<String>,
-        traced: Option<&super::trace::TracePlan>,
-        policy: Option<&RedactionPolicy>,
-        keep_credentials: bool,
-        mut repro_alloc: Option<&mut ReproSecretAllocator>,
-    ) -> String {
+    fn variabilize_url_at(raw: &str, ctx: &mut EntryFormatCtx<'_>) -> String {
         let (before_hash, after_hash) = match raw.split_once('#') {
             Some((bh, ah)) => (bh, Some(ah)),
             None => (raw, None),
@@ -578,20 +581,12 @@ impl HttpGenerator {
             None => (before_hash, None),
         };
         let (rebuilt_base, path_changed) =
-            Self::variabilize_path_segments(base_path, entry_idx, traced);
+            Self::variabilize_path_segments(base_path, ctx.entry_idx, ctx.traced);
         if path_changed {
             changed = true;
         }
         let rebuilt_before = if let Some(query_str) = query_opt {
-            let (rebuilt_query, query_changed) = Self::variabilize_query_pairs(
-                query_str,
-                entry_idx,
-                variables,
-                traced,
-                policy,
-                keep_credentials,
-                repro_alloc.as_deref_mut(),
-            );
+            let (rebuilt_query, query_changed) = Self::variabilize_query_pairs(query_str, ctx);
             if query_changed {
                 changed = true;
                 format!("{rebuilt_base}?{rebuilt_query}")
@@ -605,15 +600,8 @@ impl HttpGenerator {
         // 2. 处理 Fragment（# 后部分），若包含问号则作为 SPA Query 进行脱敏
         let rebuilt_after = after_hash.map(|ah| {
             if let Some((spa_path, spa_query)) = ah.split_once('?') {
-                let (rebuilt_spa_query, spa_changed) = Self::variabilize_query_pairs(
-                    spa_query,
-                    entry_idx,
-                    variables,
-                    traced,
-                    policy,
-                    keep_credentials,
-                    repro_alloc.as_deref_mut(),
-                );
+                let (rebuilt_spa_query, spa_changed) =
+                    Self::variabilize_query_pairs(spa_query, ctx);
                 if spa_changed {
                     changed = true;
                     format!("{spa_path}?{rebuilt_spa_query}")
@@ -623,15 +611,7 @@ impl HttpGenerator {
             } else if ah.contains('=') {
                 // OAuth implicit 形态：#access_token=SECRET（无 '?'）——与 redact 侧
                 // 双形态对齐（审查 P1-4），否则同一凭据 export 掩码、generate 明文
-                let (rebuilt, frag_changed) = Self::variabilize_query_pairs(
-                    ah,
-                    entry_idx,
-                    variables,
-                    traced,
-                    policy,
-                    keep_credentials,
-                    repro_alloc.as_deref_mut(),
-                );
+                let (rebuilt, frag_changed) = Self::variabilize_query_pairs(ah, ctx);
                 if frag_changed {
                     changed = true;
                     rebuilt
@@ -692,34 +672,25 @@ impl HttpGenerator {
 
     /// 对形如 `k1=v1&k2=v2` 的 query / form 字符串进行结构化反向模板化
     /// 返回 `(模板化后的串, 是否发生变化)`
-    #[allow(clippy::too_many_arguments)]
-    fn variabilize_query_pairs(
-        query: &str,
-        entry_idx: usize,
-        variables: &mut BTreeSet<String>,
-        traced: Option<&super::trace::TracePlan>,
-        policy: Option<&RedactionPolicy>,
-        keep_credentials: bool,
-        mut repro_alloc: Option<&mut ReproSecretAllocator>,
-    ) -> (String, bool) {
+    fn variabilize_query_pairs(query: &str, ctx: &mut EntryFormatCtx<'_>) -> (String, bool) {
         let mut templated = false;
         let rebuilt: Vec<String> = query
             .split('&')
             .map(|pair| match pair.split_once('=') {
                 Some((k, v)) => {
                     // T2 最高优先：溯源命中值 → {{capture}}（即便位于敏感键之下）
-                    if let Some(plan) = traced
+                    if let Some(plan) = ctx.traced
                         && let Some(l) = plan.links.iter().find(|l| {
-                            !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == *v
+                            !l.csrf_header_only && ctx.entry_idx > l.upstream_idx && l.value == *v
                         })
                     {
                         templated = true;
                         return format!("{k}={{{{{}}}}}", l.capture_name);
                     }
                     // E-3/P1-3：keep_credentials 时敏感键豁免；ReproScoped 走分配器，Standard 走语义名
-                    if is_key_sensitive(k, policy) && !keep_credentials {
-                        if let Some(alloc) = repro_alloc.as_deref_mut() {
-                            if let Some(var) = alloc.allocate(k, v, variables) {
+                    if is_key_sensitive(k, ctx.policy) && !ctx.keep_credentials {
+                        if let Some(alloc) = ctx.repro_alloc.as_deref_mut() {
+                            if let Some(var) = alloc.allocate(k, v, ctx.variables) {
                                 templated = true;
                                 return format!("{k}={{{{{var}}}}}");
                             }
@@ -727,7 +698,7 @@ impl HttpGenerator {
                         }
                         templated = true;
                         let var = Self::var_name_from_key(k);
-                        variables.insert(var.clone());
+                        ctx.variables.insert(var.clone());
                         return format!("{k}={{{{{var}}}}}");
                     }
                     // T1：非敏感值命中动态形状 → 反向模板化
@@ -1280,5 +1251,87 @@ mod tests {
                 "repro.http must not contain raw secret/PII '{raw}':\n{generated}"
             );
         }
+    }
+
+    /// Review P0/P1 安全回归：
+    /// 1. 敏感键嵌套 Object / Array 时必须递归模板化，不得原样 clone 泄漏明文；
+    /// 2. JSON 非敏感键内嵌厂商密钥（sk_live_*）与 URL 凭据必须兜底脱敏；
+    /// 3. 非 JSON / 非 Form 请求体（纯文本/XML）必须经策略脱敏，保证 0 明文。
+    #[test]
+    fn test_generate_for_repro_redacts_nested_sensitive_and_non_json_bodies() {
+        let nested_json = HistoryEntry {
+            id: "1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 10,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/nested".to_string(),
+                headers: HeaderMap::new(),
+                body: Some(
+                    r#"{
+                        "credentials": {"username": "nested_u_secret", "pass": "nested_pw_123"},
+                        "auth_tokens": ["arr_tok_1", "arr_tok_2"],
+                        "note": "vendor key sk_live_abcdef1234567890abcd",
+                        "callback": "https://admin:cb_pass_999@hook.example.com/cb"
+                    }"#
+                    .to_string(),
+                ),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 500,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let mut plain_headers = HeaderMap::new();
+        plain_headers.insert(
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("text/plain"),
+        );
+        let plain_text = HistoryEntry {
+            id: "2".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 12,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/raw".to_string(),
+                headers: plain_headers,
+                body: Some("Authorization: Bearer raw_plain_bearer_999999".to_string()),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 500,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let (generated, _vars) =
+            HttpGenerator::generate_for_repro(&[nested_json, plain_text], None).unwrap();
+
+        for leaked in [
+            "nested_u_secret",
+            "nested_pw_123",
+            "arr_tok_1",
+            "arr_tok_2",
+            "sk_live_abcdef1234567890abcd",
+            "cb_pass_999",
+            "raw_plain_bearer_999999",
+        ] {
+            assert!(
+                !generated.contains(leaked),
+                "repro.http leaked raw secret '{leaked}':\n{generated}"
+            );
+        }
+        assert!(
+            generated.contains("{{repro_pass}}") && generated.contains("{{repro_auth_tokens}}"),
+            "nested sensitive leaves must be templatized as repro vars:\n{generated}"
+        );
     }
 }

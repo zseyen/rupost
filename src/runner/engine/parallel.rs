@@ -4,6 +4,7 @@
 
 use crate::Result;
 use crate::diagnostics::warning_sink::{StderrWarningSink, WarningSeverity, WarningSink};
+use crate::http::validate_ssl_cert_file_env;
 use crate::parser::ParsedFile;
 use crate::runner::executor::TestExecutor;
 use crate::runner::path::display_path;
@@ -135,7 +136,7 @@ impl<'a> ParallelScheduler<'a> {
 
     /// 执行并行调度
     pub async fn run(self) -> Result<ParallelRunOutput> {
-        crate::http::validate_ssl_cert_file_env()?;
+        validate_ssl_cert_file_env()?;
         let mut results = Vec::new();
         let mut join_set = JoinSet::new();
         if self.concurrency > MAX_CONCURRENCY {

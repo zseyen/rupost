@@ -3,6 +3,8 @@ use crate::assertion::extractor::extract_value;
 use crate::assertion::types::{
     AssertError, AssertExpr, AssertTarget, AssertValue, AssertionResult, CompareOp,
 };
+use crate::utils::text::truncate_chars;
+use std::fmt::Display;
 
 /// 执行断言求值
 pub fn evaluate_assertion(assertion: &AssertExpr, target: &dyn AssertTarget) -> AssertionResult {
@@ -240,12 +242,12 @@ fn format_array_preview(items: &[AssertValue]) -> String {
         String::new()
     };
     let preview = format!("[{}{}]", shown.join(", "), suffix);
-    crate::utils::text::truncate_chars(&preview, MAX_PREVIEW_CHARS, "...]")
+    truncate_chars(&preview, MAX_PREVIEW_CHARS, "...]")
 }
 
 /// F6-c：生成比较断言失败的自然语言描述（修复 `to be contains` 语病并附带数组实际值预览）
 fn format_compare_failure(
-    left: &impl std::fmt::Display,
+    left: &impl Display,
     op: CompareOp,
     right: &AssertValue,
     actual_value: &AssertValue,

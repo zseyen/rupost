@@ -271,17 +271,20 @@ mod tests {
     /// F3：validate_ssl_cert_file_path 对缺失或空 PEM 文件返回 InvalidConfig 而非 panic。
     #[test]
     fn test_validate_ssl_cert_file_path_rejects_missing_and_empty() {
+        use crate::http::validate_ssl_cert_file_path;
+        use std::fs;
+
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope.pem");
-        let err = crate::http::validate_ssl_cert_file_path(&missing).unwrap_err();
+        let err = validate_ssl_cert_file_path(&missing).unwrap_err();
         assert!(
             matches!(err, RupostError::InvalidConfig(ref m) if m.contains("Failed to read SSL_CERT_FILE")),
             "expected InvalidConfig for missing file, got: {err:?}"
         );
 
         let empty = dir.path().join("empty.pem");
-        std::fs::write(&empty, "").unwrap();
-        let err = crate::http::validate_ssl_cert_file_path(&empty).unwrap_err();
+        fs::write(&empty, "").unwrap();
+        let err = validate_ssl_cert_file_path(&empty).unwrap_err();
         assert!(
             matches!(err, RupostError::InvalidConfig(ref m) if m.contains("Failed to load SSL_CERT_FILE")),
             "expected InvalidConfig for empty file, got: {err:?}"

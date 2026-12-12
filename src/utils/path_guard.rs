@@ -1,6 +1,7 @@
 //! 路径围栏判定：从 runner 的 DAG 沙箱提取的共用实现（DRY）。
 //! 词法前缀比较——调用方必须先 canonicalize，否则 `..` 段会逃逸判定。
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// 判定 path 是否落在任一根之下。这是正确性护栏而非安全边界（对网络零限制）。
@@ -23,7 +24,7 @@ pub fn to_portable_relative_path(path: impl AsRef<Path>, base_dir: impl AsRef<Pa
         let base = base_dir.as_ref();
         if let Ok(stripped) = p.strip_prefix(base) {
             stripped.to_path_buf()
-        } else if let Ok(canon_base) = std::fs::canonicalize(base)
+        } else if let Ok(canon_base) = fs::canonicalize(base)
             && let Ok(stripped) = p.strip_prefix(&canon_base)
         {
             stripped.to_path_buf()

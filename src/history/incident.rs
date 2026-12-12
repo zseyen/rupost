@@ -983,4 +983,32 @@ mod tests {
         let err = open_incident_bundle(&target).unwrap_err();
         assert!(err.to_string().contains("repro.http"), "{err}");
     }
+
+    /// F5-a 端到端回归：传入本机绝对 source_paths 时，manifest.json 不得泄漏绝对路径前缀
+    #[test]
+    fn test_incident_manifest_sanitizes_absolute_source_paths() {
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().join("inc-abs");
+        let abs_suite = "/Users/alice/private_workspace/chain.http".to_string();
+        let failing = TestResult::error(
+            1,
+            Some("step1".into()),
+            "POST".into(),
+            "http://127.0.0.1:1/orders".into(),
+            "connection refused".into(),
+            Duration::from_millis(5),
+        );
+        let batch = vec![(PathBuf::from(&abs_suite), vec![failing])];
+
+        create_incident_bundle(&batch, &[abs_suite], None, &[], 4096, &target).unwrap();
+
+        let manifest: IncidentManifest =
+            serde_json::from_slice(&fs::read(target.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest.source_paths, vec!["chain.http"]);
+        assert!(
+            !manifest.source_paths[0].contains("alice"),
+            "manifest.source_paths must not leak host absolute path: {:?}",
+            manifest.source_paths
+        );
+    }
 }

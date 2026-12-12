@@ -13,6 +13,55 @@ use std::sync::OnceLock;
 /// 下游候选的最小熵（字符数）——防 `1`/`true` 等平凡值误报
 const MIN_ENTROPY: usize = 8;
 
+/// F4 SSOT：静态/低熵传输响应头（小写，按 ASCII 升序），不参与 `header.<name>` 溯源池，
+/// 防止 `Content-Type: application/json` 等常见协议头被误捕获为 `@capture`。
+const STATIC_LOW_ENTROPY_RESPONSE_HEADERS: &[&str] = &[
+    "accept-ranges",
+    "age",
+    "cache-control",
+    "connection",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "date",
+    "expires",
+    "keep-alive",
+    "pragma",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "vary",
+    "via",
+    "x-content-type-options",
+    "x-frame-options",
+];
+
+fn is_static_low_entropy_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    STATIC_LOW_ENTROPY_RESPONSE_HEADERS
+        .binary_search(&lower.as_str())
+        .is_ok()
+        || lower.starts_with("access-control-allow-")
+}
+
+/// 将已剥离 `?query` 与 `#fragment` 的 URL 拆分为 `(origin, path)`。
+/// 兼容标准 `https://host:port/a/b` 与模板化 `{{base_url}}/a/b` 两种形态，避免把 host 误当路径段。
+pub(crate) fn split_url_origin_and_path(before_query_or_hash: &str) -> (&str, &str) {
+    if let Some(scheme_pos) = before_query_or_hash.find("://") {
+        let after_scheme = scheme_pos + 3;
+        match before_query_or_hash[after_scheme..].find('/') {
+            Some(rel_slash) => before_query_or_hash.split_at(after_scheme + rel_slash),
+            None => (before_query_or_hash, ""),
+        }
+    } else if before_query_or_hash.starts_with('/') {
+        ("", before_query_or_hash)
+    } else if let Some(slash_pos) = before_query_or_hash.find('/') {
+        before_query_or_hash.split_at(slash_pos)
+    } else {
+        (before_query_or_hash, "")
+    }
+}
+
 /// 一条溯源链：上游产出 → 下游注入
 #[derive(Debug, Clone, PartialEq)]
 pub struct TracedLink {
@@ -99,7 +148,9 @@ fn upstream_values(entry: &HistoryEntry, entry_idx: usize, out: &mut Vec<(String
                 }
             }
         }
-        out.push((format!("header.{}", name.as_str()), raw, entry_idx));
+        if !is_static_low_entropy_header(name.as_str()) {
+            out.push((format!("header.{}", name.as_str()), raw, entry_idx));
+        }
     }
 }
 
@@ -246,8 +297,9 @@ pub fn build_trace_plan_with_policy(
 
     let mut upstream: Vec<(String, String, usize)> = Vec::new(); // (source, value, 上游条目 idx)
     for (idx, entry) in entries.iter().enumerate() {
-        // 1) 本条作为下游：候选值反序搜上游（就近先得）
-        let mut candidates: Vec<String> = Vec::new();
+        // 1) 本条作为下游：候选值反序搜上游（就近先得）；
+        // 二元组 `(value, allow_uuid)`：URL Path 段的 UUID 资源 ID 允许走 T2，Header/Query/Body 维持让位 T1。
+        let mut candidates: Vec<(String, bool)> = Vec::new();
         for (name, value) in entry.request.headers.iter() {
             // Cookie 链删头靠罐：Cookie 头不参与溯源（由上游 Cookie 罐自动接续）
             if name.as_str().eq_ignore_ascii_case("cookie") {
@@ -280,7 +332,22 @@ pub fn build_trace_plan_with_policy(
                     continue;
                 }
             }
-            candidates.push(val_str);
+            candidates.push((val_str, false));
+        }
+        // F1：URL Path 段进候选（整段按 `/` 切分，严格剥离 origin/?query/#fragment，允许 UUID 资源 ID 命中 T2）
+        let before_hash = entry
+            .request
+            .url
+            .split_once('#')
+            .map(|(bh, _)| bh)
+            .unwrap_or(entry.request.url.as_str());
+        let before_query = before_hash
+            .split_once('?')
+            .map(|(bp, _)| bp)
+            .unwrap_or(before_hash);
+        let (_, url_path) = split_url_origin_and_path(before_query);
+        for seg in url_path.split('/').filter(|s| !s.is_empty()) {
+            candidates.push((seg.to_string(), true));
         }
         // URL query 值也进候选（评审 F1：token 在 query 的 API 形态）；
         // 敏感键值跳过——凭据模板化管线负责（管线序：敏感键凭据 > T2）
@@ -294,19 +361,21 @@ pub fn build_trace_plan_with_policy(
                 if let Some((k, v)) = pair.split_once('=')
                     && !is_key_sensitive(k, policy)
                 {
-                    candidates.push(v.to_string());
+                    candidates.push((v.to_string(), false));
                 }
             }
         }
         if let Some(body) = &entry.request.body
             && let Ok(json) = serde_json::from_str::<Value>(body)
         {
-            collect_candidate_values(&json, &mut candidates);
+            let mut body_vals = Vec::new();
+            collect_candidate_values(&json, &mut body_vals);
+            candidates.extend(body_vals.into_iter().map(|v| (v, false)));
         }
-        for candidate in candidates {
+        for (candidate, allow_uuid) in candidates {
             let core = strip_scheme(&candidate).to_string();
-            if core.len() < MIN_ENTROPY || uuid_re().is_match(&core) {
-                continue; // 熵不足跳过；UUID 已由 T1 形状模板化承接（优先级：T2 命中 > T1）
+            if core.len() < MIN_ENTROPY || (!allow_uuid && uuid_re().is_match(&core)) {
+                continue; // 熵不足跳过；非 Path 段的 UUID 让位给 T1 形状模板化
             }
             if plan.links.iter().any(|l| l.value == core) {
                 continue; // 同值一处识别一次
@@ -683,6 +752,113 @@ mod tests {
             plan.strip_upstream_cookies(0, "sid=preexisting"),
             Some("sid=preexisting".to_string()),
             "上游 Set-Cookie 之前的请求不应被下游反向剥离"
+        );
+    }
+
+    /// F1：URL Path 段整段溯源（常规订单号与 UUID 资源 ID 均命中 T2）+ 短段 `/v1/items` 防误伤
+    #[test]
+    fn test_url_path_segment_tracing_and_short_segment_guard() {
+        let uuid_id = "8f9c2d55-1a2b-4c3d-9e4f-5a6b7c8d9e0f";
+        let entries = vec![
+            entry(
+                "POST",
+                "http://api.local/orders2",
+                &[],
+                None,
+                201,
+                &[],
+                Some(r#"{"id":"ORD-1001","version":"v1","uuid":"8f9c2d55-1a2b-4c3d-9e4f-5a6b7c8d9e0f"}"#),
+            ),
+            entry(
+                "POST",
+                "http://api.local/v1/orders2/ORD-1001/ship",
+                &[],
+                None,
+                500,
+                &[],
+                None,
+            ),
+            entry(
+                "GET",
+                &format!("http://api.local/v1/orders2/{uuid_id}/detail"),
+                &[],
+                None,
+                200,
+                &[],
+                None,
+            ),
+        ];
+
+        let plan = build_trace_plan(&entries);
+        assert!(
+            plan.links
+                .iter()
+                .any(|l| l.value == "ORD-1001" && l.capture_source == "body.id"),
+            "ORD-1001 path segment must be traced: {:?}",
+            plan.links
+        );
+        assert!(
+            plan.links
+                .iter()
+                .any(|l| l.value == uuid_id && l.capture_source == "body.uuid"),
+            "UUID path segment must be traced: {:?}",
+            plan.links
+        );
+        assert!(
+            !plan.links.iter().any(|l| l.value == "v1"),
+            "short path segment v1 must not be traced: {:?}",
+            plan.links
+        );
+    }
+
+    /// F4：静态低熵响应头（如 Content-Type）不参与 T2 溯源；Set-Cookie 的 cookie.<name> 仍保留
+    #[test]
+    fn test_static_response_headers_skipped_in_trace() {
+        let entries = vec![
+            entry(
+                "POST",
+                "http://api.local/login",
+                &[("Content-Type", "application/json")],
+                None,
+                200,
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Cache-Control", "no-store, max-age=0"),
+                    ("Set-Cookie", "XSRF-TOKEN=csrf-99998888; Path=/"),
+                ],
+                Some(r#"{"ok":true}"#),
+            ),
+            entry(
+                "POST",
+                "http://api.local/orders",
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Cache-Control", "no-store, max-age=0"),
+                    ("X-CSRF-Token", "csrf-99998888"),
+                ],
+                None,
+                201,
+                &[],
+                None,
+            ),
+        ];
+
+        let plan = build_trace_plan(&entries);
+        assert!(
+            !plan
+                .links
+                .iter()
+                .any(|l| l.capture_source.contains("content-type")
+                    || l.capture_source.contains("cache-control")),
+            "static low-entropy headers must not produce @capture: {:?}",
+            plan.links
+        );
+        assert!(
+            plan.links
+                .iter()
+                .any(|l| l.capture_source == "cookie.XSRF-TOKEN"),
+            "Set-Cookie CSRF link must still work: {:?}",
+            plan.links
         );
     }
 }

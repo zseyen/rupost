@@ -463,8 +463,17 @@ impl HttpGenerator {
 
         let mut changed = false;
 
-        // 1. 处理主体 URL（# 前部分）的标准 Query 参数
-        let rebuilt_before = if let Some((base_path, query_str)) = before_hash.split_once('?') {
+        // 1. 处理主体 URL（# 前部分）：Path 段 T2 溯源 + 标准 Query 参数
+        let (base_path, query_opt) = match before_hash.split_once('?') {
+            Some((bp, qs)) => (bp, Some(qs)),
+            None => (before_hash, None),
+        };
+        let (rebuilt_base, path_changed) =
+            Self::variabilize_path_segments(base_path, entry_idx, traced);
+        if path_changed {
+            changed = true;
+        }
+        let rebuilt_before = if let Some(query_str) = query_opt {
             let (rebuilt_query, query_changed) = Self::variabilize_query_pairs(
                 query_str,
                 entry_idx,
@@ -475,12 +484,12 @@ impl HttpGenerator {
             );
             if query_changed {
                 changed = true;
-                format!("{base_path}?{rebuilt_query}")
+                format!("{rebuilt_base}?{rebuilt_query}")
             } else {
-                before_hash.to_string()
+                format!("{rebuilt_base}?{query_str}")
             }
         } else {
-            before_hash.to_string()
+            rebuilt_base
         };
 
         // 2. 处理 Fragment（# 后部分），若包含问号则作为 SPA Query 进行脱敏
@@ -529,6 +538,43 @@ impl HttpGenerator {
         match rebuilt_after {
             Some(ah) => format!("{rebuilt_before}#{ah}"),
             None => rebuilt_before,
+        }
+    }
+
+    /// F1：对 URL Path 段执行整段精确 T2 溯源替换（兼容 `{{base_url}}/...` 与 `https://host:port/...`）。
+    fn variabilize_path_segments(
+        base_path: &str,
+        entry_idx: usize,
+        traced: Option<&super::trace::TracePlan>,
+    ) -> (String, bool) {
+        let Some(plan) = traced else {
+            return (base_path.to_string(), false);
+        };
+        let (origin, path) = super::trace::split_url_origin_and_path(base_path);
+        if path.is_empty() {
+            return (base_path.to_string(), false);
+        }
+        let mut path_changed = false;
+        let rebuilt_path: String = path
+            .split('/')
+            .map(|seg| {
+                if !seg.is_empty()
+                    && let Some(l) = plan.links.iter().find(|l| {
+                        !l.csrf_header_only && entry_idx > l.upstream_idx && l.value == seg
+                    })
+                {
+                    path_changed = true;
+                    format!("{{{{{}}}}}", l.capture_name)
+                } else {
+                    seg.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        if path_changed {
+            (format!("{origin}{rebuilt_path}"), true)
+        } else {
+            (base_path.to_string(), false)
         }
     }
 
@@ -584,6 +630,8 @@ impl HttpGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::model::{RequestSnapshot, ResponseMeta};
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 
     #[test]
     fn test_var_name_from_key_sanitization() {
@@ -888,5 +936,73 @@ mod tests {
         assert!(generated.contains("x-env-tag: dev1"), "{generated}");
         assert!(generated.contains("tag=dev1"), "{generated}");
         assert!(generated.contains("\"tag\": \"dev1\""), "{generated}");
+    }
+
+    /// F1 + F4：URL Path 段命中上游 body.id 自动模板化并生成 @capture；Content-Type 不再误生成 @capture
+    #[test]
+    fn test_generate_traces_url_path_segment_and_skips_content_type_header() {
+        let mut create_resp_headers = HeaderMap::new();
+        create_resp_headers.insert(
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("application/json"),
+        );
+        let create = HistoryEntry {
+            id: "1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 15,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/orders2".to_string(),
+                headers: create_resp_headers.clone(),
+                body: Some(r#"{"item":"book"}"#.to_string()),
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 201,
+                headers: create_resp_headers.clone(),
+                body: Some(r#"{"id":"ORD-1001"}"#.to_string()),
+            },
+        };
+        let ship = HistoryEntry {
+            id: "2".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 18,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "POST".to_string(),
+                url: "http://127.0.0.1:8080/orders2/ORD-1001/ship".to_string(),
+                headers: create_resp_headers,
+                body: None,
+                redacted_var_hints: Vec::new(),
+            },
+            response: ResponseMeta {
+                status: 500,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        };
+
+        let (generated, _vars) =
+            HttpGenerator::generate_with_policy(&[create, ship], true, None, false).unwrap();
+
+        assert!(
+            generated.contains("# @capture id from body.id"),
+            "missing @capture id: {generated}"
+        );
+        assert!(
+            generated.contains("POST {{base_url}}/orders2/{{id}}/ship"),
+            "path segment must be templatized: {generated}"
+        );
+        assert!(
+            !generated.contains("@capture content_type"),
+            "Content-Type must not produce @capture: {generated}"
+        );
+        assert!(
+            generated.contains("content-type: application/json"),
+            "Content-Type must remain literal: {generated}"
+        );
     }
 }

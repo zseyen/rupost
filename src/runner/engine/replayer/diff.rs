@@ -105,7 +105,7 @@ fn diff_values(
                 };
                 match act.get(key) {
                     None => {
-                        let v = mask_by_key(&child, &short_value(exp_val));
+                        let v = mask_diff_value(&child, &short_value(exp_val));
                         push_diff(diffs, &mut equal, &child, &v, "<missing>");
                     }
                     Some(act_val) => {
@@ -128,7 +128,7 @@ fn diff_values(
                     } else {
                         format!("{path}.{key}")
                     };
-                    let v = mask_by_key(&child, &short_value(&act[key]));
+                    let v = mask_diff_value(&child, &short_value(&act[key]));
                     push_diff(diffs, &mut equal, &child, "<missing>", &v);
                     if diffs.len() >= 3 {
                         return false;
@@ -166,9 +166,9 @@ fn diff_values(
                 true
             } else {
                 let label = if path.is_empty() { "(root)" } else { path };
-                // 敏感键上的值差异整体 [REDACTED]（对齐 redact_assertion_value 约定，值不外泄）
-                let exp_disp = mask_by_key(label, &short_value(expected));
-                let act_disp = mask_by_key(label, &short_value(actual));
+                // 敏感键上的值差异整体 [REDACTED]（RedactionPolicy SSOT，值不外泄）
+                let exp_disp = mask_diff_value(label, &short_value(expected));
+                let act_disp = mask_diff_value(label, &short_value(actual));
                 push_diff(diffs, &mut false, label, &exp_disp, &act_disp);
                 false
             }
@@ -176,14 +176,10 @@ fn diff_values(
     }
 }
 
-/// 按叶子键名掩码差异值：路径命中敏感键（token/authorization 等）→ 值整体 `[REDACTED]`。
-/// 复用 `assertion_targets_sensitive_key`（分词匹配，`orders[0].access_token` 命中）。
-fn mask_by_key(path: &str, value: &str) -> String {
-    if crate::security::redact::assertion_targets_sensitive_key(path) {
-        "[REDACTED]".to_string()
-    } else {
-        value.to_string()
-    }
+/// 按叶子键名掩码差异值——内联委托 `RedactionPolicy::mask_value_by_key_path`（无平行实现）。
+#[inline]
+fn mask_diff_value(path: &str, value: &str) -> String {
+    crate::security::redact::RedactionPolicy::builtin().mask_value_by_key_path(path, value)
 }
 
 /// 记录一处差异并置不等旗标

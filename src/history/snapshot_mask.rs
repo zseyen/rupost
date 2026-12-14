@@ -1,16 +1,19 @@
-//! 黑匣子契约快照与重放快照脱敏（02-artifact-contract-for-plugins.md §4 凭据掩码 SSOT）。
+//! 黑匣子契约快照与重放快照脱敏（history 类型适配器）。
+//!
+//! 脱敏规则一律委托 `security::redact::RedactionPolicy` / 原语 SSOT——本文件只做
+//! History/Snapshot 结构面的编排（提取自身凭据 → 逐字段套用策略）。
 
 use crate::security::redact::{
-    collect_sensitive_header_values, is_sensitive_key, mask_body_secrets, order_secret_values,
-    redact_explicit_secrets, redact_explicit_secrets_ordered, redact_header_value, redact_url,
+    RedactionPolicy, collect_sensitive_header_values, mask_header_map, order_secret_values,
+    redact_explicit_secrets, redact_explicit_secrets_ordered,
 };
 
 /// Q13（M0-Pre C1-0b）：`[history] mode = "redacted"` 的就地掩码——
 /// url/headers/body/响应体全部过 Secrets Masker SSOT（与快照同一组 redactor），
 /// 凭据/PII 不可逆打码后落盘（0600 本地私有文件）。
 pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
-    // N4 出口闭环（2026-12-07 审计 A1）：在键名掩码覆写头值**之前**提取自身
-    // 凭据原值（SSOT），服务端回显的短凭据在 url/body/响应体中按值掩码
+    let policy = RedactionPolicy::builtin();
+    // N4 出口闭环：在键名掩码覆写头值**之前**提取自身凭据原值
     let own = collect_sensitive_header_values(
         entry
             .request
@@ -21,7 +24,7 @@ pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
         &[],
     );
     let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
-    entry.request.url = mask_own(&redact_url(&entry.request.url));
+    entry.request.url = mask_own(&policy.redact_url(&entry.request.url));
     let mut headers = std::mem::take(&mut entry.request.headers);
     mask_header_map(&mut headers);
     entry.request.headers = headers;
@@ -29,127 +32,24 @@ pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
         .request
         .body
         .as_ref()
-        .map(|b| mask_own(&mask_body_secrets(b)));
+        .map(|b| mask_own(&policy.mask_body_secrets(b)));
     entry.response.body = entry
         .response
         .body
         .as_ref()
-        .map(|b| mask_own(&mask_body_secrets(b)));
+        .map(|b| mask_own(&policy.mask_body_secrets(b)));
     let mut resp_headers = std::mem::take(&mut entry.response.headers);
     mask_header_map(&mut resp_headers);
     entry.response.headers = resp_headers;
 }
 
-/// 敏感 Header 非 UTF-8 强制 `[REDACTED]` + 敏感值掩码（S5 与 Q13 共享实现）；
-/// 多值 Header（Set-Cookie 等同名多值）逐值掩码，结构保真。
-pub(crate) fn mask_header_map(map: &mut reqwest::header::HeaderMap) {
-    let mut last_name: Option<reqwest::header::HeaderName> = None;
-    let drained: Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> = map
-        .drain()
-        .filter_map(|(name, value)| {
-            if let Some(n) = name {
-                last_name = Some(n);
-            }
-            last_name.clone().map(|n| (n, value))
-        })
-        .collect();
-    for (name, value) in drained {
-        match value.to_str() {
-            Ok(val) => {
-                let masked = redact_header_value(name.as_str(), val);
-                if let Ok(hv) = reqwest::header::HeaderValue::from_str(&masked) {
-                    map.append(name, hv);
-                }
-            }
-            Err(_) => {
-                // S5（M0-Pre C1-0a）：敏感 Header 含非 UTF-8 字节时强制替换为
-                // `[REDACTED]`，绝不透传原始凭据字节；非敏感头保留原始字节
-                if is_sensitive_key(name.as_str()) {
-                    map.append(
-                        name,
-                        reqwest::header::HeaderValue::from_static("[REDACTED]"),
-                    );
-                } else {
-                    map.append(name, value);
-                }
-            }
-        }
-    }
-}
-
-/// 自由文本脱敏 SSOT：委托 `RedactionPolicy::builtin().mask_free_text_and_secrets`
-fn mask_free_text_and_secrets(text: &str) -> String {
-    crate::security::redact::RedactionPolicy::builtin().mask_free_text_and_secrets(text)
-}
-
-/// 判断断言表达式引用的字段名（引号之外的标识符）是否命中敏感键规则
-fn assertion_references_sensitive_field(expr: &str) -> bool {
-    let mut in_quote: Option<char> = None;
-    let mut escaped = false;
-    let mut ident = String::new();
-    let flush_ident = |buf: &mut String| -> bool {
-        if buf.is_empty() {
-            return false;
-        }
-        let hit = is_sensitive_key(buf);
-        buf.clear();
-        hit
-    };
-
-    for ch in expr.chars() {
-        if let Some(q) = in_quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == q {
-                in_quote = None;
-            }
-            continue;
-        }
-        if ch == '"' || ch == '\'' {
-            if flush_ident(&mut ident) {
-                return true;
-            }
-            in_quote = Some(ch);
-        } else if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
-            ident.push(ch);
-        } else if flush_ident(&mut ident) {
-            return true;
-        }
-    }
-    flush_ident(&mut ident)
-}
-
-/// 替换表达式中的字符串字面量为 `"[REDACTED]"`，保留字段名与比较符便于排障
-fn redact_quoted_literals(expr: &str) -> String {
-    let mut out = String::with_capacity(expr.len());
-    let mut in_quote: Option<char> = None;
-    let mut escaped = false;
-    for ch in expr.chars() {
-        if let Some(q) = in_quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == q {
-                out.push_str("[REDACTED]");
-                out.push(ch);
-                in_quote = None;
-            }
-        } else {
-            out.push(ch);
-            if ch == '"' || ch == '\'' {
-                in_quote = Some(ch);
-            }
-        }
-    }
-    out
-}
-
-fn mask_snapshot_assertion(a: &mut crate::history::model::SnapshotAssertion) {
-    if assertion_references_sensitive_field(&a.expression) {
-        a.expression = redact_quoted_literals(&a.expression);
+fn mask_snapshot_assertion(
+    policy: &RedactionPolicy,
+    a: &mut crate::history::model::SnapshotAssertion,
+) {
+    let sensitive = policy.expression_references_sensitive_field(&a.expression);
+    a.expression = policy.mask_assertion_expression(&a.expression);
+    if sensitive {
         if a.actual.is_some() {
             a.actual = Some("[REDACTED]".to_string());
         }
@@ -157,18 +57,24 @@ fn mask_snapshot_assertion(a: &mut crate::history::model::SnapshotAssertion) {
             a.expected = Some("[REDACTED]".to_string());
         }
     } else {
-        a.expression = mask_free_text_and_secrets(&a.expression);
-        a.actual = a.actual.as_deref().map(mask_body_secrets);
-        a.expected = a.expected.as_deref().map(mask_body_secrets);
+        a.actual = a
+            .actual
+            .as_deref()
+            .map(|v| policy.mask_body_secrets(v));
+        a.expected = a
+            .expected
+            .as_deref()
+            .map(|v| policy.mask_body_secrets(v));
     }
-    a.message = a.message.as_deref().map(mask_free_text_and_secrets);
+    a.message = a
+        .message
+        .as_deref()
+        .map(|m| policy.mask_free_text_and_secrets(m));
 }
 
-/// Secrets Masker（重放格式 SnapshotEntry）：URL 走 `redact_url`，headers 走 `redact_header_value`，
-/// body 走 `mask_body_secrets`，error 走 `redact_free_text` + 内联凭据 + PII 擦除。
+/// Secrets Masker（重放格式 SnapshotEntry）：全表面委托 `RedactionPolicy`。
 pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
-    // N4 出口闭环（2026-12-07 审计 A1）：与 mask_history_entry 同构——键名掩码
-    // 覆写**之前**提取自身凭据原值，TUI Ctrl+S 快照的 body/error.message 按值掩码
+    let policy = RedactionPolicy::builtin();
     let own = collect_sensitive_header_values(
         entry
             .request
@@ -179,45 +85,42 @@ pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
         &[],
     );
     let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
-    // 多值 Header（Set-Cookie 等同名多值）逐值掩码——共享 SSOT（S5/Q13 同源）
-    entry.request.url = mask_own(&redact_url(&entry.request.url));
+    entry.request.url = mask_own(&policy.redact_url(&entry.request.url));
     mask_header_map(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
         mask_header_map(&mut resp.headers);
-        resp.body = mask_own(&mask_body_secrets(resp.body.as_str()));
+        resp.body = mask_own(&policy.mask_body_secrets(resp.body.as_str()));
     }
     entry.request.body = entry
         .request
         .body
         .as_ref()
-        .map(|b| mask_own(&mask_body_secrets(b)));
+        .map(|b| mask_own(&policy.mask_body_secrets(b)));
     if let Some(ref mut err) = entry.error {
-        err.message = mask_own(&mask_free_text_and_secrets(&err.message));
+        err.message = mask_own(&policy.mask_free_text_and_secrets(&err.message));
     }
 }
 
 /// 黑匣子契约快照 (ExecutionSnapshotEntry) 的 Secrets Masker：
-/// 与 [`mask_snapshot_entry`] 共享同一组 redactor SSOT（`src/security/redact.rs`），
-/// 覆盖 URL、Headers、Body、Error、Assertions 与 Warnings 全展示面（02-artifact-contract-for-plugins.md §2/§4）。
+/// 与 [`mask_snapshot_entry`] 共享同一组 redactor SSOT。
 pub fn mask_execution_snapshot_entry(
     entry: &mut crate::history::model::ExecutionSnapshotEntry,
     secret_values: &[String],
 ) {
-    // S-3：按值掩码优先（用户显式列出的密钥值 → [REDACTED]），独立于键名启发式（SSOT in security::redact）。
+    let policy = RedactionPolicy::builtin();
     let ordered = order_secret_values(secret_values);
     let redact_values = |text: &str| -> String { redact_explicit_secrets_ordered(text, &ordered) };
     let mask_pairs = |headers: &mut Vec<(String, String)>| {
         for (name, value) in headers.iter_mut() {
-            *value = redact_values(&redact_header_value(name, value));
+            *value = redact_values(&policy.redact_header_value(name, value));
         }
     };
-    entry.request.url = redact_values(&redact_url(&entry.request.url));
+    entry.request.url = redact_values(&policy.redact_url(&entry.request.url));
     mask_pairs(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
         mask_pairs(&mut resp.headers);
-        resp.body = redact_values(&mask_body_secrets(resp.body.as_str()));
-        // S-2：掩码后重算 body_sha256——摘要对文件内记录的掩码后形态（离线可验真）；
-        // 对原始字节的验真在掩码模式下不可行（masking=secrets 已声明数据不完整）
+        resp.body = redact_values(&policy.mask_body_secrets(resp.body.as_str()));
+        // S-2：掩码后重算 body_sha256——摘要对文件内记录的掩码后形态
         resp.body_sha256 = Some({
             use sha2::{Digest, Sha256};
             let mut h = Sha256::new();
@@ -232,14 +135,13 @@ pub fn mask_execution_snapshot_entry(
         .request
         .body
         .as_ref()
-        .map(|b| redact_values(&mask_body_secrets(b)));
+        .map(|b| redact_values(&policy.mask_body_secrets(b)));
     if let Some(ref mut err) = entry.error {
-        err.message = redact_values(&mask_free_text_and_secrets(&err.message));
+        err.message = redact_values(&policy.mask_free_text_and_secrets(&err.message));
     }
     for assertion in &mut entry.assertions {
-        mask_snapshot_assertion(assertion);
-        // P1-2（review）：assertion 四字段值掩码——`body.api_key == "secret"` 类
-        // 表达式的 actual/expected 携带密钥值，必须同样经 redact_values
+        mask_snapshot_assertion(&policy, assertion);
+        // P1-2：assertion 四字段值掩码
         assertion.expression = redact_values(&assertion.expression);
         assertion.actual = assertion.actual.take().map(|v| redact_values(&v));
         assertion.expected = assertion.expected.take().map(|v| redact_values(&v));
@@ -248,7 +150,7 @@ pub fn mask_execution_snapshot_entry(
         }
     }
     for warning in &mut entry.warnings {
-        *warning = redact_values(&mask_free_text_and_secrets(warning));
+        *warning = redact_values(&policy.mask_free_text_and_secrets(warning));
     }
 }
 

@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- **脱敏出口 SSOT 收口（P0-4）**：history 快照掩码、replay Smart Diff 路径键掩码、预检 detail 出口统一强制经 `RedactionPolicy`（`mask_header_map` / `mask_value_by_key_path` / `mask_assertion_expression` / `mask_free_text_with_explicit_secrets`）；删除 `replayer/diff` 平行 `mask_by_key` 与 `snapshot_mask` 内平行 Header/断言表达式实现，自由函数 `redact_assertion_value` 改为委托内置策略全量自由文本脱敏。
+
 ## [0.6.2] - 2026-12-09
 
 ### Added

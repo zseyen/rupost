@@ -91,10 +91,10 @@ pub use policy::RedactionPolicy;
 pub use policy::is_sensitive_key;
 pub use primitives::{
     DEFAULT_SNIPPET_MAX_BYTES, assertion_targets_sensitive_key, collect_sensitive_header_values,
-    mask_body_secrets, mask_inline_secrets, mask_json_pii_value_in_place, mask_pii, mask_urls,
-    order_secret_values, redact_and_truncate_body, redact_assertion_value, redact_explicit_secrets,
-    redact_explicit_secrets_ordered, redact_free_text, redact_header_value, redact_json_value,
-    redact_url, truncate_chars, truncate_utf8_safe,
+    mask_body_secrets, mask_header_map, mask_inline_secrets, mask_json_pii_value_in_place, mask_pii,
+    mask_urls, order_secret_values, redact_and_truncate_body, redact_assertion_value,
+    redact_explicit_secrets, redact_explicit_secrets_ordered, redact_free_text, redact_header_value,
+    redact_json_value, redact_url, truncate_chars, truncate_utf8_safe,
 };
 
 #[cfg(test)]
@@ -498,5 +498,85 @@ ignore_keys = ["custom_cursor", "next_token"]
     fn test_redact_url_without_sensitive_query() {
         let url = "https://example.com/api?page=2&sort=asc";
         assert_eq!(redact_url(url), "https://example.com/api?page=2&sort=asc");
+    }
+
+    /// P0-4：路径键掩码 / 引号感知字段引用 / 断言表达式出口 — 表驱动锁定契约。
+    /// 反假：删 `mask_value_by_key_path` 或回退到平行 `mask_by_key` → 变红。
+    #[test]
+    fn test_redaction_policy_egress_helpers_decision_table() {
+        let policy = RedactionPolicy::builtin();
+
+        let path_cases = [
+            ("orders[0].access_token", "secret-val", true),
+            ("user.id", "42", false),
+            ("Authorization", "Bearer x", true),
+            ("(root)", "plain", false),
+        ];
+        for (path, value, must_redact) in path_cases {
+            let out = policy.mask_value_by_key_path(path, value);
+            if must_redact {
+                assert_eq!(out, "[REDACTED]", "path {path}");
+            } else {
+                assert_eq!(out, value, "path {path}");
+            }
+        }
+
+        let expr_cases = [
+            (r#"body.token == "x""#, true),
+            (r#"body.name == "token""#, false), // 字面量内 token 不计入字段引用
+            (r#"headers.Authorization exists"#, true),
+            (r#"status == 200"#, false),
+            (r#"body.api-key == 'y'"#, true),
+        ];
+        for (expr, expect_hit) in expr_cases {
+            assert_eq!(
+                policy.expression_references_sensitive_field(expr),
+                expect_hit,
+                "expr {expr}"
+            );
+        }
+
+        assert_eq!(
+            RedactionPolicy::redact_quoted_literals(r#"body.token == "secret""#),
+            r#"body.token == "[REDACTED]""#
+        );
+        let masked_expr = policy.mask_assertion_expression(r#"body.token == "secret""#);
+        assert!(
+            !masked_expr.contains("secret"),
+            "sensitive field expr: {masked_expr}"
+        );
+        let plain_expr =
+            policy.mask_assertion_expression(r#"body.msg == "see https://u:p@h/?api_key=k""#);
+        assert!(
+            !plain_expr.contains("u:p") && !plain_expr.contains("api_key=k"),
+            "non-sensitive expr still free-text masked: {plain_expr}"
+        );
+
+        let with_secrets =
+            policy.mask_free_text_with_explicit_secrets("echo tok8char ok", &["tok8char".into()]);
+        assert!(
+            !with_secrets.contains("tok8char") && with_secrets.contains("[REDACTED]"),
+            "{with_secrets}"
+        );
+
+        // HeaderMap：敏感非 UTF-8 强制打码；非敏感保留
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.append(
+            reqwest::header::HeaderName::from_static("authorization"),
+            reqwest::header::HeaderValue::from_bytes(b"Bearer \xff\xfe_raw").unwrap(),
+        );
+        headers.append(
+            reqwest::header::HeaderName::from_static("x-note"),
+            reqwest::header::HeaderValue::from_bytes(b"note-\xff-keep").unwrap(),
+        );
+        policy.mask_header_map(&mut headers);
+        assert_eq!(
+            headers.get("authorization").unwrap().as_bytes(),
+            b"[REDACTED]"
+        );
+        assert_eq!(
+            headers.get("x-note").unwrap().as_bytes(),
+            b"note-\xff-keep"
+        );
     }
 }

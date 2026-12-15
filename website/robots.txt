@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://zseyen.github.io/rupost/sitemap.xml

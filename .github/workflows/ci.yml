@@ -109,6 +109,8 @@ jobs:
           cache-on-failure: true
       - name: Build Debug Binary (Full Symbols)
         run: cargo build --workspace --bins
+      # PR 核心门禁刻意不含 tui_web_suite / ai_suite / web_session_reuse_test
+      # （required-features）；可选覆盖见下方 test-ui-ai job 与 tests/release_preflight.sh。
       - name: Run Tests (PR core — excludes optional tui/web/ai suites)
         run: cargo test --workspace
       - name: Upload Debug Binary Artifact

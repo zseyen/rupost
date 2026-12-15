@@ -47,13 +47,22 @@ echo -e "${BLUE}[*] cargo fmt --check${NC}"
 cargo fmt --check || fail "fmt 漂移"
 ok "fmt 零漂移"
 
-echo -e "${BLUE}[*] cargo clippy（-D warnings）${NC}"
-cargo clippy --workspace --all-targets -- -D warnings || fail "clippy 告警"
+echo -e "${BLUE}[*] cargo clippy --all-features（-D warnings）${NC}"
+# 与 CI Clippy job 同口径：可选 tui/web/ai 测试二进制仅在 feature 开启时编译
+cargo clippy --workspace --all-targets --all-features -- -D warnings || fail "clippy 告警"
 ok "clippy 零告警"
 
-echo -e "${BLUE}[*] cargo test --workspace${NC}"
-cargo test --workspace || fail "全量回归红"
-ok "全量回归绿"
+echo -e "${BLUE}[*] cargo test --workspace（PR 核心门禁）${NC}"
+cargo test --workspace || fail "核心回归红"
+ok "核心回归绿"
+
+echo -e "${BLUE}[*] 可选 UI/AI 套件（--features full）${NC}"
+# P1-10：tui_web_suite / ai_suite / web_session_reuse_test 不进默认 cargo test
+cargo test --features full \
+    --test tui_web_suite \
+    --test ai_suite \
+    --test web_session_reuse_test || fail "可选 UI/AI 套件红"
+ok "可选 UI/AI 套件绿"
 
 echo -e "${BLUE}[*] examples/run_all.sh（真实端到端，含唯一 TLS 探针）${NC}"
 bash examples/run_all.sh || fail "examples 回归红"

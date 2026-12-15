@@ -1,12 +1,14 @@
 #!/bin/bash
 # ==============================================================================
-# RuPost 示例运行脚本 - 一键执行 examples 目录下所有的 HTTP & Markdown 测试用例
+# RuPost 金路径自证脚本（P1-7）
+# 默认维护面：TLS 探针 + 变量/DAG/SSE + 插件 + incident + post_deploy_gate
+# 进阶矩阵见 examples/ADVANCED.md 与 examples/run_advanced.sh
 # ==============================================================================
 
 set -e
 
 # 注册全局清理 Trap，确保脚本因 error 意外退出或被中断时后台 Mock 进程一定能被清理
-trap 'echo -e "\n${YELLOW}[*] 正在释放后台仿真 Mock 服务进程...${NC}"; kill $LLM_MOCK_PID $SSE_MOCK_PID $PLUGIN_MOCK_PID $INCIDENT_MOCK_PID $POST_DEPLOY_MOCK_PID 2>/dev/null || true' EXIT
+trap 'echo -e "\n${YELLOW}[*] 正在释放后台仿真 Mock 服务进程...${NC}"; kill $SSE_MOCK_PID $PLUGIN_MOCK_PID $INCIDENT_MOCK_PID $POST_DEPLOY_MOCK_PID 2>/dev/null || true' EXIT
 
 # 定义终端色彩
 GREEN='\033[0;32m'
@@ -19,12 +21,12 @@ NC='\033[0m' # 无颜色
 # WP-R5：端口基址可平移（默认 8080——默认值下行为与历史完全一致）；
 # incident 段保留独立旋钮 RUPOST_INCIDENT_MOCK_PORT（先交付兼容，不合并）
 EXAMPLE_PORT_BASE="${RUPOST_EXAMPLE_PORT_BASE:-8080}"
-LLM_PORT=$((EXAMPLE_PORT_BASE))
+SSE_PORT=$((EXAMPLE_PORT_BASE))
 PLUGIN_PORT=$((EXAMPLE_PORT_BASE + 10))
 POST_DEPLOY_PORT=$((EXAMPLE_PORT_BASE + 20))
 
 echo -e "${BLUE}======================================================================${NC}"
-echo -e "${BLUE}                    RuPost 一键执行全部内置示例                      ${NC}"
+echo -e "${BLUE}              RuPost 金路径自证 (examples/run_all.sh)                 ${NC}"
 echo -e "${BLUE}======================================================================${NC}"
 
 # 1. 确保最新版二进制已就绪（full：含 AI 示例场景；slim 仅跑 showcase 用默认 features）
@@ -85,66 +87,38 @@ run_case() {
     fi
 }
 
-# 2. 运行免配置开箱即用示例 (直连公共测试源)
-echo -e "\n${BLUE}>>> 第一阶段：运行免配置基础用例${NC}"
+# 2. TLS / 冒烟（唯一真实 HTTPS 探针入口之一）
+echo -e "\n${BLUE}>>> 第一阶段：TLS / 冒烟（外网）${NC}"
 run_case "基础 HTTP 请求 (basic.http)" "test examples/basic.http"
 run_case "断言语法展示 (assertions.http)" "test examples/assertions.http"
-run_case "Markdown断言展示 (assertions.md)" "test examples/assertions.md"
-run_case "多请求链式执行 (multiple.http)" "test examples/multiple.http"
-run_case "Markdown嵌套代码块 (nested-blocks.md)" "test examples/nested-blocks.md"
 
-# 3. 运行多环境变量用例 (基于 examples/rupost.toml)
-echo -e "\n${BLUE}>>> 第二阶段：运行带变量与环境覆盖的用例${NC}"
+# 3. 变量与环境
+echo -e "\n${BLUE}>>> 第二阶段：变量与环境覆盖${NC}"
 run_case "基础 API 变量替换 (basic-api.http)" "test examples/basic-api.http --env mock"
-run_case "Markdown完整测试文档 (api-testing.md)" "test examples/api-testing.md --env mock"
-run_case "Cookie 会话管理与隔离 (cookie_demo.md)" "test examples/cookie_demo.md --env dev"
-run_case "CRUD 数据管理流 (crud-operations.http)" "test examples/crud-operations.http --env mock"
-run_case "用户鉴权登录流 (auth-flow.http)" "test examples/auth-flow.http --env mock"
 
-# 4. 运行批处理 DAG 有向依赖用例 (批处理与并发隔离)
-echo -e "\n${BLUE}>>> 第三阶段：运行有依赖关系的并行批测试${NC}"
+# 4. DAG 批跑（保留 batch/；batch_complex 见 ADVANCED）
+echo -e "\n${BLUE}>>> 第三阶段：DAG 批跑${NC}"
 run_case "DAG 并行状态捕获 (batch/)" "test examples/batch/ --env dev --mode parallel --concurrency 3"
-run_case "多叉 DAG 拓扑网 (batch_complex/)" "test examples/batch_complex/ --env dev --mode parallel --concurrency 4"
 
-# 5. 运行大模型与 Server-Sent Events (SSE) 本地闭环联调示例
-echo -e "\n${BLUE}>>> 第四阶段：运行大模型与 Server-Sent Events (SSE) 闭环联调${NC}"
-
-# (1) 启动大模型仿真 Mock 网关 (llm_demo.md)
-echo -e "${CYAN}[*] 启动大模型仿真 Mock 网关在端口 ${LLM_PORT}...${NC}"
-$RUPOST_BIN mock examples/llm_and_sse/llm_demo.md --port "$LLM_PORT" > /tmp/llm_mock_run.log 2>&1 &
-LLM_MOCK_PID=$!
-wait_port_ready "$LLM_PORT" /tmp/llm_mock_run.log "$LLM_MOCK_PID"
-
-# 运行 LLM 用例
-run_case "大模型流式 SSE 用例 (llm_demo.md)" "test examples/llm_and_sse/llm_demo.md --var base_url=http://127.0.0.1:${LLM_PORT}"
-run_case "大模型流式 HTTP 用例 (llm_demo.http)" "test examples/llm_and_sse/llm_demo.http --var base_url=http://127.0.0.1:${LLM_PORT}"
-
-# 关闭 LLM Mock
-kill $LLM_MOCK_PID 2>/dev/null || true
-wait $LLM_MOCK_PID 2>/dev/null || true   # WP-R5 审查修正：等异步终止完成再复用同端口
-LLM_MOCK_PID=""
-
-# (2) 启动通用 SSE Mock 网关 (sse_demo.md)
-echo -e "${CYAN}[*] 启动通用 SSE Mock 网关在端口 ${LLM_PORT}...${NC}"
-$RUPOST_BIN mock examples/llm_and_sse/sse_demo.md --port "$LLM_PORT" > /tmp/sse_mock_run.log 2>&1 &
+# 5. SSE 本地闭环（LLM 双形态见 run_advanced.sh）
+echo -e "\n${BLUE}>>> 第四阶段：SSE 闭环联调${NC}"
+echo -e "${CYAN}[*] 启动通用 SSE Mock 网关在端口 ${SSE_PORT}...${NC}"
+$RUPOST_BIN mock examples/llm_and_sse/sse_demo.md --port "$SSE_PORT" > /tmp/sse_mock_run.log 2>&1 &
 SSE_MOCK_PID=$!
-wait_port_ready "$LLM_PORT" /tmp/sse_mock_run.log "$SSE_MOCK_PID"
-
-# 运行通用 SSE 用例
-run_case "通用 SSE 接口流用例 (sse_demo.md)" "test examples/llm_and_sse/sse_demo.md --var base_url=http://127.0.0.1:${LLM_PORT}"
-
-# 关闭 SSE Mock
-kill $SSE_MOCK_PID || true
+wait_port_ready "$SSE_PORT" /tmp/sse_mock_run.log "$SSE_MOCK_PID"
+run_case "通用 SSE 接口流用例 (sse_demo.md)" "test examples/llm_and_sse/sse_demo.md --var base_url=http://127.0.0.1:${SSE_PORT}"
+kill $SSE_MOCK_PID 2>/dev/null || true
+wait $SSE_MOCK_PID 2>/dev/null || true
 SSE_MOCK_PID=""
 
-# 5.5 插件体系闭环（Stdio IPC 管线 @auth/@sign + 声明式自愈降级；需 python3）
+# 5.5 插件体系闭环（Stdio IPC；需 python3）
 if command -v python3 &>/dev/null; then
     PLUGIN_EX_WS=$(mktemp -d /tmp/rupost_plugin_example_XXXXXX)
     mkdir -p "$PLUGIN_EX_WS/.rupost/plugins"
     cp examples/plugins/rupost-plugin-echo-sign "$PLUGIN_EX_WS/.rupost/plugins/"
     cp examples/plugins/rupost-plugin-echo-sign.json "$PLUGIN_EX_WS/.rupost/plugins/"
     chmod 755 "$PLUGIN_EX_WS/.rupost/plugins/rupost-plugin-echo-sign"
-    echo -e "\n${BLUE}>>> 第五阶段(续)：插件体系闭环联调${NC}"
+    echo -e "\n${BLUE}>>> 第五阶段：插件体系闭环联调${NC}"
     # 插件工作区闸门以 cwd 为根：cd 进临时工作区后相对路径失效，先解析绝对路径
     RUPOST_BIN="$(cd "$(dirname "$RUPOST_BIN")" && pwd)/$(basename "$RUPOST_BIN")"
     $RUPOST_BIN mock examples/plugins/mock.json --port "$PLUGIN_PORT" > /tmp/plugin_mock_run.log 2>&1 &
@@ -164,7 +138,7 @@ else
 fi
 
 # 5.6 故障复现包闭环（WP-4，本地 loopback Mock，零公网零真实凭据）
-echo -e "\n${BLUE}>>> 第五阶段(续)：故障复现包闭环（incident bundle）${NC}"
+echo -e "\n${BLUE}>>> 第六阶段：故障复现包闭环（incident bundle）${NC}"
 INCIDENT_WS=$(mktemp -d /tmp/rupost_incident_example_XXXXXX)
 INCIDENT_PORT="${RUPOST_INCIDENT_MOCK_PORT:-8095}"
 $RUPOST_BIN mock examples/incident_bundle/mock.json --port "$INCIDENT_PORT" > "$INCIDENT_WS/mock.log" 2>&1 &
@@ -216,7 +190,7 @@ INCIDENT_MOCK_PID=""
 rm -rf "$INCIDENT_WS"
 
 # 5.7 部署后门禁冷启动套装闭环（Wave 2 C2-CS-4，本地 loopback Mock --no-cors）
-echo -e "\n${BLUE}>>> 第五阶段(续)：部署后门禁冷启动套装（post_deploy_gate）${NC}"
+echo -e "\n${BLUE}>>> 第七阶段：部署后门禁冷启动套装（post_deploy_gate）${NC}"
 $RUPOST_BIN mock examples/post_deploy_gate/mock.json --port "$POST_DEPLOY_PORT" --no-cors > /tmp/post_deploy_mock_run.log 2>&1 &
 POST_DEPLOY_MOCK_PID=$!
 wait_port_ready "$POST_DEPLOY_PORT" /tmp/post_deploy_mock_run.log "$POST_DEPLOY_MOCK_PID"
@@ -230,16 +204,18 @@ POST_DEPLOY_MOCK_PID=""
 
 # 6. 打印最终执行结果
 echo -e "\n${BLUE}======================================================================${NC}"
-echo -e "${BLUE}                           示例运行总结报告                           ${NC}"
+echo -e "${BLUE}                        金路径自证总结报告                            ${NC}"
 echo -e "${BLUE}======================================================================${NC}"
 echo -e "总运行用例集: ${TOTAL}"
 echo -e "通过 (PASS) : ${GREEN}${PASSED}${NC}"
 if [ $FAILED -gt 0 ]; then
     echo -e "失败 (FAIL) : ${RED}${FAILED}${NC}"
-    echo -e "${RED}部分示例未能完全运行通过，请检查网络（httpbingo.org 可达性）或配置。${NC}"
+    echo -e "${RED}部分金路径示例未能通过，请检查网络（httpbingo.org 可达性）或配置。${NC}"
+    echo -e "${YELLOW}进阶场景请另跑: bash examples/run_advanced.sh${NC}"
     exit 1
 else
     echo -e "失败 (FAIL) : ${GREEN}0${NC}"
-    echo -e "${GREEN}恭喜！所有内置示例全部成功跑通！[ALL PASS]${NC}"
+    echo -e "${GREEN}恭喜！金路径自证全部成功跑通！[ALL PASS]${NC}"
+    echo -e "${CYAN}进阶矩阵（可选）: bash examples/run_advanced.sh${NC}"
 fi
 echo -e "${BLUE}======================================================================${NC}"

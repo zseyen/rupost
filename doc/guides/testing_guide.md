@@ -15,9 +15,11 @@
 | **W2 失败可移交** | 复现包保真（多值 Header / 非 ASCII / 字节级请求体不丢失）、`--incident-out` 契约、replay、`--report json` schema、exit code 三值契约 | 发布硬前置；保真 e2e 入 CI |
 | **W3 支撑能力** | 批量/变量/cookie/mock/diagnose/TUI/Web/插件/AI | 维持既有守护测试全绿即可（§3–§7） |
 
-**发布前固定仪式**：`cargo test --workspace` 全绿 + `tests/verify_features.sh` + `examples/run_all.sh`（**唯一真实 TLS 探针**——2026-10-29 HTTPS 静默失效事故防线）+ 外网可达时 `examples/showcase/run_showcase.sh`。
+**发布前固定仪式**：`cargo test --workspace` 全绿 + `tests/verify_features.sh` + `examples/run_all.sh`（**金路径自证** + **唯一真实 TLS 探针**——2026-10-29 HTTPS 静默失效事故防线）+ 外网可达时 `examples/showcase/run_showcase.sh`。
 
-**nightly CI**（`.github/workflows/nightly.yml`）常态化三项：workspace 测试、`run_all.sh` 外网探针、`showcase-dogfood` 自证 job（continue-on-error，红时人工归因不阻塞）。
+**examples 维护面（P1-7）**：默认金路径 = [`showcase/`](../../examples/showcase/) + [`post_deploy_gate/`](../../examples/post_deploy_gate/) + [`run_all.sh`](../../examples/run_all.sh) 最小集；其余场景见 [`ADVANCED.md`](../../examples/ADVANCED.md) / `run_advanced.sh`，不进默认 nightly。
+
+**nightly CI**（`.github/workflows/nightly.yml`）常态化三项：workspace 测试、`run_all.sh` 金路径外网探针、`showcase-dogfood` 自证 job（continue-on-error，红时人工归因不阻塞）。
 
 ---
 

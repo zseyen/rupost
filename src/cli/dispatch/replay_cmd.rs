@@ -7,6 +7,8 @@ use std::process;
 #[cfg(feature = "ai")]
 use colored::Colorize;
 use rupost::Result;
+#[cfg(not(feature = "ai"))]
+use rupost::RupostError;
 #[cfg(feature = "ai")]
 use rupost::ai::config as ai_config;
 #[cfg(feature = "ai")]
@@ -14,8 +16,6 @@ use rupost::ai::explain::ExplainSession;
 #[cfg(feature = "ai")]
 use rupost::ai::rules::context_from_replay_entry;
 use rupost::history::incident::open_incident_bundle;
-#[cfg(not(feature = "ai"))]
-use rupost::RupostError;
 use rupost::logs::collect::{LogCollectOptions, build_query, render_excerpt};
 use rupost::runner::ReplayExecutor;
 use rupost::variable::parse_var_specs;

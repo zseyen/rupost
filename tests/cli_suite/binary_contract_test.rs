@@ -412,7 +412,11 @@ fn test_explain_requires_ai_feature() {
     let history = dir.path().join("hist");
     std::fs::create_dir_all(&history).unwrap();
     let case = dir.path().join("t.http");
-    std::fs::write(&case, "GET http://127.0.0.1:9/\n\n# @assert status == 200\n").unwrap();
+    std::fs::write(
+        &case,
+        "GET http://127.0.0.1:9/\n\n# @assert status == 200\n",
+    )
+    .unwrap();
     cmd(dir.path(), &history)
         .args(["t", case.to_str().unwrap(), "--explain", "--no-history"])
         .assert()

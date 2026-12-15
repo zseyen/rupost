@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: examples run_all (唯一真实 TLS 探针, 17 场景)
+      - name: examples run_all (金路径自证 + 唯一真实 TLS 探针)
         run: bash examples/run_all.sh
 
   # wedge P2 dogfood 自证：RuPost 用自己的活文档测真实 API（W1 证据链）

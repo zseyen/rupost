@@ -636,4 +636,85 @@ mod tests {
         assert!(inline.command.is_none());
         assert!(inline.args.contains(&"--help".to_string()));
     }
+
+    /// P1-6：`rupost test --help` 分层契约——常用旗标在默认 Options 区靠前；
+    /// 日志取证 / seed / 插件 / 脱敏覆盖归入 Advanced 标题；旗标可解析不改名。
+    #[test]
+    fn test_test_args_help_heading_contract() {
+        let Err(help_err) = parse_cli_from(["rupost", "test", "--help"]) else {
+            panic!("expected test --help DisplayHelp");
+        };
+        assert_eq!(help_err.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = help_err.to_string();
+
+        let common = [
+            "--env",
+            "--var",
+            "--report",
+            "--fail-fast",
+            "--strict-vars",
+            "--incident-out",
+            "--contract-baseline",
+            "--contract-strict",
+        ];
+        for flag in common {
+            assert!(
+                help.contains(flag),
+                "common flag {flag} must remain in test --help"
+            );
+        }
+
+        let headings = [
+            "Advanced: log forensics",
+            "Advanced: seed & preflight",
+            "Advanced: plugins",
+            "Advanced: snapshot & masking",
+            "Advanced: session & hooks",
+        ];
+        for heading in headings {
+            assert!(
+                help.contains(heading),
+                "help must include heading `{heading}`"
+            );
+        }
+
+        // 常用旗标首次出现须早于任一 Advanced 标题（避免进阶墙淹没默认区）
+        let first_advanced = headings
+            .iter()
+            .filter_map(|h| help.find(h))
+            .min()
+            .expect("at least one Advanced heading");
+        for flag in ["--env", "--report", "--fail-fast", "--incident-out", "--strict-vars"] {
+            let pos = help
+                .find(flag)
+                .unwrap_or_else(|| panic!("{flag} missing from help"));
+            assert!(
+                pos < first_advanced,
+                "{flag} must appear before Advanced headings (pos={pos}, advanced={first_advanced})"
+            );
+        }
+
+        // 进阶旗标仍可解析（不改名、不删除）
+        let advanced_parse = Cli::try_parse_from([
+            "rupost",
+            "test",
+            "suite.http",
+            "--log-source",
+            "file:///tmp/x.log",
+            "--seed-filter",
+            "login",
+            "--strict-plugins",
+            "--mask-secrets",
+            "--allow-project-plugins",
+        ])
+        .expect("advanced test flags must still parse");
+        let Some(Commands::Test(args)) = advanced_parse.command else {
+            panic!("expected Test subcommand");
+        };
+        assert_eq!(args.log_source.as_deref(), Some("file:///tmp/x.log"));
+        assert_eq!(args.seed_filter.as_deref(), Some("login"));
+        assert!(args.strict_plugins);
+        assert!(args.mask_secrets);
+        assert!(args.allow_project_plugins);
+    }
 }

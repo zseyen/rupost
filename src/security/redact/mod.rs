@@ -559,6 +559,21 @@ ignore_keys = ["custom_cursor", "next_token"]
             "{with_secrets}"
         );
 
+        // Bugbot #36：含手机号形态的凭据若先走 mask_pii 会被切开，精确替换失配留前后缀。
+        // 反假：把 mask_free_text_with_explicit_secrets 改回「先自由文本再按值」→ 变红。
+        let split_prone = "sess_13800138000_tail";
+        let split_masked = policy.mask_free_text_with_explicit_secrets(
+            &format!("echo {split_prone}"),
+            &[split_prone.into()],
+        );
+        assert!(
+            !split_masked.contains("sess_")
+                && !split_masked.contains("_tail")
+                && !split_masked.contains("13800138000")
+                && split_masked.contains("[REDACTED]"),
+            "exact secret must win before PII carve-out: {split_masked}"
+        );
+
         // HeaderMap：敏感非 UTF-8 强制打码；非敏感保留
         let mut headers = reqwest::header::HeaderMap::new();
         headers.append(

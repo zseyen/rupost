@@ -452,9 +452,11 @@ impl RedactionPolicy {
         }
     }
 
-    /// 自由文本全量脱敏后再按显式密钥清单擦除（预检 detail / 回显凭据出口）
+    /// 显式密钥按值擦除**先于**自由文本全量脱敏（预检 detail / 回显凭据出口）。
+    /// 顺序不可反：`mask_pii` / `mask_inline_secrets` 若先改写凭据子串，
+    /// 后续精确替换将失配，残留前后缀（Bugbot #36）。
     pub fn mask_free_text_with_explicit_secrets(&self, text: &str, secrets: &[String]) -> String {
-        super::primitives::redact_explicit_secrets(&self.mask_free_text_and_secrets(text), secrets)
+        self.mask_free_text_and_secrets(&super::primitives::redact_explicit_secrets(text, secrets))
     }
 
     /// 判断断言表达式**引号外**标识符是否命中敏感键（跳过字符串字面量内的词，

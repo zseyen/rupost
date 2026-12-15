@@ -24,7 +24,8 @@ pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
         &[],
     );
     let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
-    entry.request.url = mask_own(&policy.redact_url(&entry.request.url));
+    // 先按值擦除自身凭据，再键名/形态启发式——避免自由文本规则切开原串后精确替换失配
+    entry.request.url = policy.redact_url(&mask_own(&entry.request.url));
     let mut headers = std::mem::take(&mut entry.request.headers);
     mask_header_map(&mut headers);
     entry.request.headers = headers;
@@ -32,12 +33,12 @@ pub fn mask_history_entry(entry: &mut crate::history::model::HistoryEntry) {
         .request
         .body
         .as_ref()
-        .map(|b| mask_own(&policy.mask_body_secrets(b)));
+        .map(|b| policy.mask_body_secrets(&mask_own(b)));
     entry.response.body = entry
         .response
         .body
         .as_ref()
-        .map(|b| mask_own(&policy.mask_body_secrets(b)));
+        .map(|b| policy.mask_body_secrets(&mask_own(b)));
     let mut resp_headers = std::mem::take(&mut entry.response.headers);
     mask_header_map(&mut resp_headers);
     entry.response.headers = resp_headers;
@@ -79,19 +80,19 @@ pub fn mask_snapshot_entry(entry: &mut crate::history::model::SnapshotEntry) {
         &[],
     );
     let mask_own = |s: &str| -> String { redact_explicit_secrets(s, &own) };
-    entry.request.url = mask_own(&policy.redact_url(&entry.request.url));
+    entry.request.url = policy.redact_url(&mask_own(&entry.request.url));
     mask_header_map(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
         mask_header_map(&mut resp.headers);
-        resp.body = mask_own(&policy.mask_body_secrets(resp.body.as_str()));
+        resp.body = policy.mask_body_secrets(&mask_own(resp.body.as_str()));
     }
     entry.request.body = entry
         .request
         .body
         .as_ref()
-        .map(|b| mask_own(&policy.mask_body_secrets(b)));
+        .map(|b| policy.mask_body_secrets(&mask_own(b)));
     if let Some(ref mut err) = entry.error {
-        err.message = mask_own(&policy.mask_free_text_and_secrets(&err.message));
+        err.message = policy.mask_free_text_and_secrets(&mask_own(&err.message));
     }
 }
 
@@ -106,14 +107,14 @@ pub fn mask_execution_snapshot_entry(
     let redact_values = |text: &str| -> String { redact_explicit_secrets_ordered(text, &ordered) };
     let mask_pairs = |headers: &mut Vec<(String, String)>| {
         for (name, value) in headers.iter_mut() {
-            *value = redact_values(&policy.redact_header_value(name, value));
+            *value = policy.redact_header_value(name, &redact_values(value));
         }
     };
-    entry.request.url = redact_values(&policy.redact_url(&entry.request.url));
+    entry.request.url = policy.redact_url(&redact_values(&entry.request.url));
     mask_pairs(&mut entry.request.headers);
     if let Some(ref mut resp) = entry.response {
         mask_pairs(&mut resp.headers);
-        resp.body = redact_values(&policy.mask_body_secrets(resp.body.as_str()));
+        resp.body = policy.mask_body_secrets(&redact_values(resp.body.as_str()));
         // S-2：掩码后重算 body_sha256——摘要对文件内记录的掩码后形态
         resp.body_sha256 = Some({
             use sha2::{Digest, Sha256};
@@ -129,22 +130,22 @@ pub fn mask_execution_snapshot_entry(
         .request
         .body
         .as_ref()
-        .map(|b| redact_values(&policy.mask_body_secrets(b)));
+        .map(|b| policy.mask_body_secrets(&redact_values(b)));
     if let Some(ref mut err) = entry.error {
-        err.message = redact_values(&policy.mask_free_text_and_secrets(&err.message));
+        err.message = policy.mask_free_text_and_secrets(&redact_values(&err.message));
     }
     for assertion in &mut entry.assertions {
-        mask_snapshot_assertion(&policy, assertion);
-        // P1-2：assertion 四字段值掩码
+        // P1-2：先按值擦除，再做断言表达式/自由文本启发式（顺序见 Bugbot #36）
         assertion.expression = redact_values(&assertion.expression);
         assertion.actual = assertion.actual.take().map(|v| redact_values(&v));
         assertion.expected = assertion.expected.take().map(|v| redact_values(&v));
         if let Some(msg) = assertion.message.take() {
             assertion.message = Some(redact_values(&msg));
         }
+        mask_snapshot_assertion(&policy, assertion);
     }
     for warning in &mut entry.warnings {
-        *warning = redact_values(&policy.mask_free_text_and_secrets(warning));
+        *warning = policy.mask_free_text_and_secrets(&redact_values(warning));
     }
 }
 

@@ -101,6 +101,10 @@ pub fn mask_urls(text: &str) -> String {
 /// 断言期望/实际/消息值的脱敏（委托内置 `RedactionPolicy` SSOT）：
 /// - raw 命中敏感键 → 值整体 `[REDACTED]`；
 /// - 否则走自由文本全量脱敏（URL + 内联凭据 + PII）+ 200B 截断。
+///
+/// 调用方若持有显式密钥清单（如 `own_credential_values`），必须**先**
+/// `redact_explicit_secrets` 再传入本函数——全量自由文本可能切开原串导致
+/// 后续精确替换失配（见 `ExplainSession::build_context` / Bugbot #36）。
 pub fn redact_assertion_value(raw: &str, value: Option<&str>) -> Option<String> {
     BUILTIN_POLICY.redact_assertion_value(raw, value)
 }

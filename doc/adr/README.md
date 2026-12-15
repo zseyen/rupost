@@ -57,12 +57,13 @@
 
 ### ADR-004：Stdio IPC 插件 SPI 与 `rupost ast` 桥（否决 WASM 与运行时脚本）
 - **状态**：`Accepted`（插件架构说明见 [`doc/architecture/features/plugin_and_extensibility.md`](../architecture/features/plugin_and_extensibility.md)）
-- **背景**：调研阶段曾评估 7 篇 WASM 沙箱方案与 Rhai 嵌入式脚本方案，均带来重型依赖、调试困难与语言绑定问题。
+- **背景**：调研阶段曾评估 7 篇 WASM 沙箱方案与 Rhai 嵌入式脚本方案，均带来重型依赖、调试困难与语言绑定问题。社区生态仍仅有官方样板（见 [`doc/community-plugins.md`](../community-plugins.md)），继续扩协议面只会抬高维护税。
 - **决策**：
   1. 插件采用 **Stdio JSON IPC v1.0**（`Prepare / Transform / Sign / PostResponse / OnFailure` 五阶段 + `log_source` 能力声明），配合静态 `manifest` 与目录级 TOFU 指纹信任；严守**时延纯净度铁律**（插件进程耗时严禁计入 HTTP `duration`/`ttfb`）。
   2. 第三方格式转换（OpenAPI、k6 等）通过只读 **`rupost ast`**（`AstDocument v1.0` + `RUPOST_BIN` 环境变量注入）以命令插件形态承接，核心不建 `import/export` 管线插件接口。
   3. 正式否决 WASM 运行时与 Rhai 脚本引擎。
-- **影响**：任意语言均可编写插件，核心二进制保持轻量且版本漂移为零。
+  4. **SPI 广度冻结（2026-12）**：在出现明确外部用户需求前，**不新增**管线阶段、协议字段或第二套插件运行时；`plugin/` 大文件拆分仅服务于可维护性，不服务于新能力。社区索引保持诚实「仅官方样板」。
+- **影响**：任意语言均可编写插件，核心二进制保持轻量且版本漂移为零；贡献者默认把精力放在活文档验收与复现包主楔子，而非扩 SPI。
 
 ### ADR-005：故障复现包 Schema v1.0 与 Fail-Closed 脱敏引擎
 - **状态**：`Accepted`（整合自 `executed_plans_digest.md §2.1/§11` 与 `02-architecture-and-tech-choices.md §4`）

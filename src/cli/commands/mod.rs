@@ -94,11 +94,11 @@ pub enum Commands {
     /// Dump the parsed document AST as stable JSON (AstDocument v1.0; plugin ecosystem bridge)
     Ast(AstArgs),
 
-    /// 启动活文档工作台 Web 服务
+    /// [optional] Start the live-doc Web workbench
     #[command(alias = "w")]
     Web(WebArgs),
 
-    /// AI assisted authoring commands
+    /// [optional] AI assisted authoring (degrades without API key)
     Ai {
         #[command(subcommand)]
         command: AiCommands,
@@ -120,7 +120,7 @@ pub enum Commands {
         command: PluginCommands,
     },
 
-    /// Start interactive terminal UI mode
+    /// [optional] Start interactive terminal UI (TUI) mode
     Tui(TuiArgs),
 }
 

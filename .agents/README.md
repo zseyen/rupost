@@ -7,5 +7,5 @@
    - 本目录下的 [AGENTS.md](./AGENTS.md) 为物理同步镜像，确保任何加载 `.agents/AGENTS.md` 的环境均具备 100% 一致的规则约束。
 
 2. **技能单一事实来源 (Skills SSOT)**：
-   - 全体 8 大 Agent Skills 的权威存放路径为 [.agent/skills/](../.agent/skills/)；
-   - 本目录下的 `skills/` 通过符号链接指向 `.agent/skills/`，保持向下兼容。
+   - Agent Skills 权威存放路径为 [.agent/skills/](../.agent/skills/)；
+   - 本目录下的 `skills/` 通过符号链接指向 `.agent/skills/`，保持向下兼容（含历史名 `tui_design_guidelines` → `adapter-ui`）。

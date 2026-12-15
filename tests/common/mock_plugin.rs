@@ -226,6 +226,12 @@ fn template_mock_bin() -> &'static Path {
                 "compile mock_plugin failed: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&tmp_bin, std::fs::Permissions::from_mode(0o755))
+                    .expect("chmod 755 mock template");
+            }
             // Windows 冷缓存竞态兜底：他进程已发布同名产物时 rename 会因映像运行中失败
             if std::fs::rename(&tmp_bin, &bin).is_err() && !bin.exists() {
                 panic!("publish mock plugin binary failed and no cache present");
@@ -245,12 +251,12 @@ pub fn install_mock_executable(dir: &Path, base_name: &str, directives: &str) ->
     // 使用硬链接避免并行测试 fork() 期间继承 O_WRONLY 句柄，导致 Linux execve 报 ETXTBSY (os error 26)
     if std::fs::hard_link(template_mock_bin(), &exe_path).is_err() {
         std::fs::copy(template_mock_bin(), &exe_path).expect("copy mock executable");
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&exe_path, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod 755 mock executable");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe_path, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod 755 mock executable");
+        }
     }
     let cfg_path = PathBuf::from(format!("{}.mock", exe_path.display()));
     std::fs::write(&cfg_path, directives).expect("write mock directives");

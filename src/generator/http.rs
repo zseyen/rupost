@@ -317,12 +317,11 @@ impl HttpGenerator {
                 }
             }
             block.push('\n');
-            let is_form_urlencoded = entry
-                .request
-                .headers
-                .get("content-type")
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|ct| ct.to_ascii_lowercase().contains("x-www-form-urlencoded"));
+            let is_form_urlencoded = entry.request.headers.get("content-type").is_some_and(|v| {
+                String::from_utf8_lossy(v.as_bytes())
+                    .to_ascii_lowercase()
+                    .contains("x-www-form-urlencoded")
+            });
             // Try to pretty print JSON
             if let Ok(json) = serde_json::from_str::<serde_json::Value>(body) {
                 // T2 溯源命中 > ReproScoped 敏感模板化/PII 掩码 > T1 动态形状 > ReproScoped 自由文本兜底

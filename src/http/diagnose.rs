@@ -134,8 +134,9 @@ pub fn validate_ssl_cert_file_path(path: &Path) -> crate::Result<()> {
     let mut root_store = RootCertStore::empty();
     load_pem_certs_into_store(&bytes, &mut root_store).map_err(|e| {
         RupostError::InvalidConfig(format!(
-            "Failed to load SSL_CERT_FILE '{}': {e}",
-            path.display()
+            "Failed to load SSL_CERT_FILE '{}': {}",
+            path.display(),
+            unwrap_error_message(&e)
         ))
     })?;
     Ok(())
@@ -150,21 +151,33 @@ pub fn validate_ssl_cert_file_env() -> crate::Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
+/// 提取 `RupostError` 内部裸消息（剥离展示前缀，避免 validate/diagnose 双层包装）。
+fn unwrap_error_message(err: &RupostError) -> String {
+    match err {
+        RupostError::NetworkError(msg) | RupostError::InvalidConfig(msg) => msg.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// 解析 PEM 字节流中的所有 `CERTIFICATE` 块并追加到 `RootCertStore`
-fn load_pem_certs_into_store(bytes: &[u8], root_store: &mut RootCertStore) -> Result<usize, String> {
+fn load_pem_certs_into_store(bytes: &[u8], root_store: &mut RootCertStore) -> crate::Result<usize> {
     let mut loaded = 0usize;
     for item in Pem::iter_from_buffer(bytes) {
-        let pem = item.map_err(|e| format!("Invalid PEM certificate entry: {e}"))?;
+        let pem = item.map_err(|e| {
+            RupostError::NetworkError(format!("Invalid PEM certificate entry: {e}"))
+        })?;
         if pem.label == "CERTIFICATE" {
             let der = CertificateDer::from(pem.contents);
-            root_store
-                .add(der)
-                .map_err(|e| format!("Invalid X.509 certificate in PEM: {e}"))?;
+            root_store.add(der).map_err(|e| {
+                RupostError::NetworkError(format!("Invalid X.509 certificate in PEM: {e}"))
+            })?;
             loaded += 1;
         }
     }
     if loaded == 0 {
-        return Err("No CERTIFICATE blocks found in PEM file".to_string());
+        return Err(RupostError::NetworkError(
+            "No CERTIFICATE blocks found in PEM file".to_string(),
+        ));
     }
     Ok(loaded)
 }
@@ -183,8 +196,9 @@ fn build_tls_root_store(ssl_cert_file: Option<&Path>) -> crate::Result<RootCertS
         })?;
         load_pem_certs_into_store(&bytes, &mut root_store).map_err(|e| {
             RupostError::InvalidConfig(format!(
-                "Failed to load SSL_CERT_FILE '{}': {e}",
-                path.display()
+                "Failed to load SSL_CERT_FILE '{}': {}",
+                path.display(),
+                unwrap_error_message(&e)
             ))
         })?;
     }
@@ -192,16 +206,13 @@ fn build_tls_root_store(ssl_cert_file: Option<&Path>) -> crate::Result<RootCertS
     Ok(root_store)
 }
 
-fn build_tls_connector() -> Result<TlsConnector, String> {
-    let root_store = build_tls_root_store(ssl_cert_file_from_env().as_deref()).map_err(|e| {
-        match e {
-            RupostError::InvalidConfig(msg) | RupostError::NetworkError(msg) => msg,
-            other => other.to_string(),
-        }
-    })?;
+fn build_tls_connector() -> crate::Result<TlsConnector> {
+    let root_store = build_tls_root_store(ssl_cert_file_from_env().as_deref())?;
     let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
         .with_safe_default_protocol_versions()
-        .map_err(|e| format!("Failed to set TLS protocol versions: {:?}", e))?
+        .map_err(|e| {
+            RupostError::NetworkError(format!("Failed to set TLS protocol versions: {:?}", e))
+        })?
         .with_root_certificates(root_store)
         .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
@@ -212,7 +223,7 @@ async fn probe_http_ttfb<S>(
     request_payload: &str,
     timeout: Duration,
     transport_suffix: &str,
-) -> Result<(Duration, u16, String), String>
+) -> crate::Result<(Duration, u16, String)>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -220,29 +231,39 @@ where
     stream
         .write_all(request_payload.as_bytes())
         .await
-        .map_err(|e| format!("Failed to send request{transport_suffix}: {e}"))?;
+        .map_err(|e| {
+            RupostError::NetworkError(format!("Failed to send request{transport_suffix}: {e}"))
+        })?;
     stream.flush().await.ok();
 
     let mut buffer = [0u8; 1024];
     let n = match tokio::time::timeout(timeout, stream.read(&mut buffer)).await {
         Ok(Ok(n)) => n,
         Ok(Err(e)) => {
-            return Err(format!("Failed to read response{transport_suffix}: {e}"));
+            return Err(RupostError::NetworkError(format!(
+                "Failed to read response{transport_suffix}: {e}"
+            )));
         }
         Err(_) => {
-            return Err(format!("HTTP TTFB timeout after {:?}", timeout));
+            return Err(RupostError::NetworkError(format!(
+                "HTTP TTFB timeout after {:?}",
+                timeout
+            )));
         }
     };
 
     if n == 0 {
-        return Err(format!(
+        return Err(RupostError::NetworkError(format!(
             "Connection closed by server{transport_suffix} before HTTP response was received (EOF)"
-        ));
+        )));
     }
 
     let ttfb = ttfb_start.elapsed();
-    let (status, version) = parse_http_response_header(&buffer[..n])
-        .ok_or_else(|| format!("Invalid HTTP response header{transport_suffix} from server"))?;
+    let (status, version) = parse_http_response_header(&buffer[..n]).ok_or_else(|| {
+        RupostError::NetworkError(format!(
+            "Invalid HTTP response header{transport_suffix} from server"
+        ))
+    })?;
     Ok((ttfb, status, version))
 }
 
@@ -353,7 +374,7 @@ async fn probe_after_connect(
 
     if is_https {
         // 3. TLS 握手诊断
-        let connector = build_tls_connector()?;
+        let connector = build_tls_connector().map_err(|e| e.to_string())?;
         let server_name = ServerName::try_from(host.to_string())
             .map_err(|e| format!("Invalid server name '{}': {}", host, e))?;
 
@@ -622,10 +643,11 @@ CaCxaZs6YJhYG16dcGfgzuHfqgXKvxvzAiEA7Py2iHdyv1K7nFe4WEWH8dU0Tk2w
         )
         .await
         .unwrap_err();
-        assert!(err.contains("over TLS") && err.contains("EOF"), "{err}");
+        let bare = unwrap_error_message(&err);
+        assert!(bare.contains("over TLS") && bare.contains("EOF"), "{bare}");
         assert!(
-            !err.contains("网络错误:"),
-            "F6-a: inner probe error must not carry outer NetworkError prefix: {err}"
+            !bare.contains("网络错误:"),
+            "F6-a: inner probe error must not carry outer NetworkError prefix: {bare}"
         );
     }
 }

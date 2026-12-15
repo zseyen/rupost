@@ -1231,7 +1231,8 @@ mod tests {
 
         // 4. Form Body 敏感键覆盖
         assert!(
-            generated.contains("grant_type=client_credentials&client_secret={{repro_client_secret}}"),
+            generated
+                .contains("grant_type=client_credentials&client_secret={{repro_client_secret}}"),
             "{generated}"
         );
 

@@ -767,7 +767,9 @@ mod tests {
                 None,
                 201,
                 &[],
-                Some(r#"{"id":"ORD-1001","version":"v1","uuid":"8f9c2d55-1a2b-4c3d-9e4f-5a6b7c8d9e0f"}"#),
+                Some(
+                    r#"{"id":"ORD-1001","version":"v1","uuid":"8f9c2d55-1a2b-4c3d-9e4f-5a6b7c8d9e0f"}"#,
+                ),
             ),
             entry(
                 "POST",

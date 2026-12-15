@@ -282,7 +282,8 @@ mod tests {
     async fn test_connect_tcp_addrs_staged_falls_back_to_second_addr() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let live_addr = listener.local_addr().unwrap();
-        let dead_addr: std::net::SocketAddr = format!("127.0.0.1:{}", closed_port()).parse().unwrap();
+        let dead_addr: std::net::SocketAddr =
+            format!("127.0.0.1:{}", closed_port()).parse().unwrap();
 
         let probe = DiagnosticsProber::connect_tcp_addrs_staged(
             &[dead_addr, live_addr],

@@ -390,17 +390,17 @@ fn build_redacted_repro_http(
     }
 
     let (generated, vars) = match HttpGenerator::generate_for_repro(&entries, Some(&policy)) {
-            Ok(res) => res,
-            Err(e) => {
-                tracing::debug!(
-                    last_failed_file_idx,
-                    entries = entries.len(),
-                    error = %e,
-                    "failed to generate redacted repro.http"
-                );
-                return None;
-            }
-        };
+        Ok(res) => res,
+        Err(e) => {
+            tracing::debug!(
+                last_failed_file_idx,
+                entries = entries.len(),
+                error = %e,
+                "failed to generate redacted repro.http"
+            );
+            return None;
+        }
+    };
 
     tracing::debug!(
         last_failed_file_idx,

@@ -769,10 +769,15 @@ mod tests {
         assert_eq!(res.actual.as_deref(), Some("array"));
         let msg = res.message.as_deref().unwrap_or("");
         assert!(
-            msg.contains(r#"Expected body.tags to contain "z", but got ["alpha", "beta", "gamma"]"#),
+            msg.contains(
+                r#"Expected body.tags to contain "z", but got ["alpha", "beta", "gamma"]"#
+            ),
             "unexpected failure message: {msg}"
         );
-        assert!(!msg.contains("to be contains"), "grammar bug remains: {msg}");
+        assert!(
+            !msg.contains("to be contains"),
+            "grammar bug remains: {msg}"
+        );
 
         let neg_expr = parse_assertion(r#"body.tags !contains "beta""#).unwrap();
         let neg_res = evaluate_assertion(&neg_expr, &response);

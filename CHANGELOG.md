@@ -6,8 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- **复现包 `repro.http` 作用域占位变量（N2b / 方案 Y）**：新增 `HttpGenerator::generate_for_repro` 与 `ReproSecretAllocator`，将复现包 Header、URL Query/Fragment、JSON Body 与 `application/x-www-form-urlencoded` 表单体中未命中 T2 `@capture` 的凭据敏感字段统一模板化为 `{{repro_<slug>}}`（跨请求同值复用、同键异值递增、预占 `base_url` 与上游捕获名防止与本地 `.env` 撞车）；PII 字段保持 `***` 掩码且包内 0 明文凭据。
+- **URL Path 段 T2 链式溯源（F1 / W14 闭环）**：`src/generator/trace.rs` 与 `http.rs` 支持对 URL Path 整段执行精确匹配（兼容 `{{base_url}}/...` 与 `https://host:port/...`，支持订单号及 UUID 资源 ID 路径自动生成 `@capture` 与 `{{var}}`，同时以熵阈值避免 `/v1/items` 等短段误伤）。
+
 ### Changed
 
+- **残留非上游 Cookie 注释化（F2 / 方案 B）**：上游 `Set-Cookie` 接管会话后，若下游 `Cookie:` 头仍有非上游 Cookie 残留，对其中的敏感键值先掩码为 `[REDACTED]` 并将整行注释化（附明确说明），避免生成误导性的 `cookie: {{cookie}}` 并在回填后覆盖 Cookie Jar 导致 403。
+- **统一配置期错误变体 `RupostError::InvalidConfig`（F3）**：新增 `InvalidConfig` 并注册为 **exit 2**；`Client::try_new` / `try_with_cookie_store`、`TestExecutor::try_*`、`parallel`、`replay` 与 `diagnose` 共用 `validate_ssl_cert_file_env()` SSOT 预检，在 `SSL_CERT_FILE` 缺失或无有效 PEM 证书块时统一返回可读错误与 exit 2，彻底消除 panic（SIGABRT）。
 - **产品叙事收口（楔子优先）**：README / quickstart 首屏强调 `init smoke`、`test`、`--incident-out`、`replay`；TUI / Web / AI / Plugin 降为可选工作台与扩展。CLI `tui` / `web` / `ai` 帮助文案标注 `[optional]`（未 `hide`，避免脚本破坏）。
 - **插件 SPI 广度冻结**：`doc/community-plugins.md` 诚实标注「仅官方样板」；ADR-004 追加不新增协议字段/管线阶段的冻结条款。
 - **Cargo features 切分默认二进制（P0-1 / ADR-013 修订）**：`default = ["cli-core"]`；可选 `tui` / `web` / `ai`；meta-feature `full` 启用全部可选面。默认构建不再链接 `ratatui`/`crossterm`/`tower-http`；GitHub Release、`install.sh` 与 musl 体积门禁继续产出 `full` 单二进制。安装示例：`cargo install rupost`（slim CI 面）或 `cargo install rupost --features full`（全能）。未编译的 `tui`/`web`/`ai` 子命令从 `--help` 省略；`--explain`/`--triage` 在无 `ai` feature 时 exit 2 并提示重建。
@@ -16,6 +23,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **贡献者门禁分层（P1-8 / P1-9 / P1-10）**：新产品特性默认只进 CLI 核心（ADR-015）；`report/` = 工件、`reporter`/`suite_presenter` = 终端呈现；TUI/Web/AI 集成套件经 Cargo features `cli-core`/`tui`/`web`/`ai`/`full` 从默认 `cargo test` 拆出，由 CI `test-ui-ai`、nightly 与 `tests/release_preflight.sh` 覆盖（协议/SSE/WS 仍在 PR 核心门禁）。
 - **`rupost test` 旗标帮助分层（P1-6）**：常用 `--env`/`--var`/`--report`/`--fail-fast`/`--strict-vars`/`--incident-out`/`--contract-*` 保持默认 Options 靠前；日志取证、seed/preflight、插件严格、快照脱敏覆盖、会话钩子归入 `Advanced:*` clap `help_heading`（不改名、不删除）。指南见 [`doc/guides/cli_test_flags.md`](doc/guides/cli_test_flags.md)。
 - **Examples 金路径收敛（P1-7）**：默认维护面收至 `examples/showcase/` + `post_deploy_gate/` + `run_all.sh` 最小自证集（TLS / 变量 / DAG / SSE / 插件 / incident / 部署后门禁）；其余场景标进阶见 [`examples/ADVANCED.md`](examples/ADVANCED.md) 与可选 `run_advanced.sh`。nightly `showcase-dogfood` + `run_all` 自证面不塌缩。
+
+### Fixed
+
+- **跳过静态/低熵响应头的 T2 误捕获（F4）**：`trace.rs` 过滤 `Content-Type`、`Cache-Control`、`Server`、`Access-Control-Allow-*` 等低熵传输响应头，避免生成无意义的 `@capture content_type`（保留 `Set-Cookie` 提取 `cookie.<name>` 与动态高熵头）。
+- **复现包 `manifest.json` 可移植相对路径（F5-a）与中性错误文案（F5-b）**：在 `src/utils/path_guard.rs` 新增 `to_portable_relative_path` SSOT，统一将 `LogArtifact.file_path` 与 `source_paths` 转为相对工作目录的 POSIX 路径（域外路径降级为仅文件名），消除本机绝对路径泄漏；`IncidentBundleError` 文案改为中性 `"故障复现包错误: {0}"`。
+- **诊断与断言体验清理（F6-a/b/c/d）**：消除 `diagnose` 内部多层 `"网络错误:"` 重复前缀；移除内联请求失败时的冗余 tracing `ERROR` 日志；修复数组 `contains` / `!contains` 失败提示语病并附带截断后的实际数组预览；`DiagnosticsProber::connect_tcp_staged` 支持遍历全部解析 IP 自动回退（解决双栈 `localhost` 仅连 `::1` 不回退 `127.0.0.1` 的问题）。
 
 ## [0.6.2] - 2026-12-09
 

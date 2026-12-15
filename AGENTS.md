@@ -71,51 +71,20 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 `rupost` 是一个基于文档的 API 测试工具。我们追求在细节中发现美感，通过最简约的设计实现最强大的功能。
 
-## 智能体角色定义
+## 实现时读哪些 Skill（Skills SSOT）
 
-为了实现项目的卓越品质，我们定义了以下核心智能体角色，每个角色对应项目特定的 `.agent/skills`：
+不设五角色剧场。按改动面加载 skill；权威目录为 `.agent/skills/`（`.agents/skills/` 仅符号链接兼容）：
 
-### 1. 架构师 (Architect) - Brainstormer
-*   **关联技能**: `brainstorming`, `rupost-architecture`, `ai-integration-guidelines`
-*   **职责**:
-    *   将最初的创意转化为详细的设计方案和规格。
-    *   在实施前进行需求分析与架构评审。
-    *   平衡理想设计与项目进度，遵循 MVP 准则。
-*   **原则**: YAGNI (You Ain't Gonna Need It)，一次只解决一个核心问题。
+| 你在改什么 | 先读 |
+| :--- | :--- |
+| 架构 / 范围 / ADR | [`brainstorming`](.agent/skills/brainstorming/SKILL.md)、[`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md) |
+| 核心引擎（runner / parser / http / …） | [`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md)（Tokio 通用模式外置，不入库） |
+| 可选适配器 UI（`cli` 呈现 / `tui` / `web`） | [`adapter-ui`](.agent/skills/adapter-ui/SKILL.md) |
+| AI 创作辅助层 | [`ai-integration-guidelines`](.agent/skills/ai-integration-guidelines/SKILL.md) |
+| 多 skill 编排 | [`superpower`](.agent/skills/superpower/SKILL.md) |
+| jj 提交 / rebase / bookmark | [`jj-workflow`](.agent/skills/jj-workflow/SKILL.md) |
 
-### 2. Implementation Expert (Rust Async)
-*   **关联技能**: `rust-async-patterns`, `rupost-architecture`
-*   **职责**:
-    *   负责 `rupost` 核心引擎的开发，特别是基于 Tokio 的异步模型。
-    *   处理并发网络请求、Cookie 管理、文件执行流。
-    *   确保代码符合 Rust 最佳实践，追求高性能与内存安全。
-*   **原则**: 遵循开闭原则，确保核心逻辑易于扩展而不必修改已有代码。
-
-### 3. UI/UX 专家 (Frontend Specialist)
-*   **关联技能**: `frontend-design`, `cli-aesthetic-ux`, `tui-design-guidelines`
-*   **职责**:
-    *   设计并实现 `rupost` 的用户界面（如 Dashboard、Web 工作台、TUI 终端交互）。
-    *   确保界面美观、具有高级感，严格遵守无 Emoji 与纯 ASCII/ANSI 工程美学。
-*   **原则**: 极简主义与极致细节，通过优秀的排版、色彩与微交互提升用户体验。
-
-### 4. 协作编排者 (Orchestrator)
-*   **关联技能**: `superpower`
-*   **职责**:
-    *   管理不同智能体之间的协作流程。
-    *   确保在每次任务开始前调用正确的技能（Skills）。
-    *   维护项目的工作流、文档一致性。
-
-### 5. 核心技能单一事实来源矩阵 (Skills SSOT)
-所有 Agent 技能均统一存放于 `.agent/skills/` 目录下（`.agents/skills/` 保持符号链接兼容）：
-- [`ai-integration-guidelines`](.agent/skills/ai-integration-guidelines/SKILL.md)：AI 分阶段集成、MCP 与 Prompt 工程。
-- [`brainstorming`](.agent/skills/brainstorming/SKILL.md)：创意孵化、PRD 设计、架构预审。
-- [`cli-aesthetic-ux`](.agent/skills/cli-aesthetic-ux/SKILL.md)：终端高级美学、HSL 配色、响应式终端规范。
-- [`frontend-design`](.agent/skills/frontend-design/SKILL.md)：Web 前端纯 ASCII 视觉与高质感交互。
-- [`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md)：Clean Architecture 微内核与中间件设计。
-- [`rust-async-patterns`](.agent/skills/rust-async-patterns/SKILL.md)：Tokio 异步模型、并发与内存安全。
-- [`superpower`](.agent/skills/superpower/SKILL.md)：工作流编排与技能加载中枢。
-- [`tui-design-guidelines`](.agent/skills/tui-design-guidelines/SKILL.md)：TUI M-V-VM 架构、Ratatui 离屏验证与无 Emoji 约束。
-- [`jj-workflow`](.agent/skills/jj-workflow/SKILL.md)：jj 非交互操作规约（-m 铁律/bookmark 改名/revset 拓扑）与原子提交模式。
+已移除：通用教材 `rust-async-patterns`；原 `frontend-design` / `cli-aesthetic-ux` / `tui-design-guidelines` 指针合并为 `adapter-ui`。
 
 ## 协作流程与规则
 
@@ -159,9 +128,9 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ---
 
-## 8. TUI 开发与体验打磨规范 (TUI Architecture)
+## 8. 可选适配器 UI（Adapter-layer）
 
-*   **TUI Architecture**: 关于 TUI 组件的设计思想（M-V-VM）、自适应布局比例划分、无状态 Widget 封装、ASCII 经典化 aesthetics 约束、Left/Right 键树与 Tab 快捷冲突路由、流式 Word-Wrap 预折行性能优化、向心回弹光标重定位算法以及离屏 `TestBackend` 功能验证，请参考专门的 [TUI Design & Component Guidelines](.agent/skills/tui-design-guidelines/SKILL.md) 规则文档。
+*   CLI 呈现 / TUI / Web 均为可选适配器，约束见 [adapter-ui](.agent/skills/adapter-ui/SKILL.md)（无 Emoji、M-V-VM、离屏 `TestBackend`、键冲突路由等）。新功能默认只进 CLI 核心链。
 
 ---
 

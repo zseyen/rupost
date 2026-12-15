@@ -12,7 +12,7 @@ RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时
 **两件核心能力**（自证实况见 [examples/showcase/](examples/showcase/)——RuPost 用自己的活文档测真实 API，失败即复现包，夜间 CI 持续跑）：
 
 1. **活文档验收**：`.md` 文档在 PR 里同时被审"文案与断言"；`--contract-baseline` 契约漂移门禁拦截"改了实现没改文档"。
-2. **失败可移交**：`--incident-out` 一键产出复现包（manifest + 脱敏快照 + 失败报告 + 可执行脱敏 `repro.http` + `logs/`，digest 验真），`rupost replay` 做基线 Diff，`rupost t <dir>/repro.http` 一键验修，`ai triage` 聚类归因。
+2. **失败可移交**：`--incident-out` 一键产出复现包（manifest + 脱敏快照 + 失败报告 + 可执行脱敏 `repro.http` + `logs/`，digest 验真），`rupost replay` 做基线 Diff，`rupost t <dir>/repro.http` 一键验修。
 
 > 初次使用？推荐先阅读 **[5 分钟新手快速上手指南](doc/guides/quickstart.md)** · **[部署后门禁冷启动指南](doc/guides/post_deploy_gate.md)**。
 
@@ -28,15 +28,7 @@ rupost t smoke_template.http --var base_url=https://api.example.com --strict-var
 
 生成骨架即内置三条正交基线：`status == 200`（契约）、`body.error !contains "fatal"`（缺失空满足 `absent -> pass`）、`headers.x-debug-token !exists`（调试头禁令）。需要**三探针成对矩阵 + 连续 2 次失败迟滞 + CI 工作流模板**，见 [examples/post_deploy_gate/](examples/post_deploy_gate/) 与 [部署后门禁指南](doc/guides/post_deploy_gate.md)。
 
----
-
-## 支撑能力（三模形态）
-
-| 模式 | 启动命令 | 适用场景 |
-| :--- | :--- | :--- |
-| **CLI 命令行与自动化** | `rupost GET ...` / `rupost test ...` | 临时发包、本地批量回归、CI/CD 门禁与契约校验 |
-| **TUI 交互终端** | `rupost tui [file]` | 全键盘终端内编辑请求、查看时延瀑布、实时流式日志与一键 Mock |
-| **Web 活文档工作台** | `rupost web` | 浏览器浏览 Markdown/HTTP 活文档、单块点击调试与团队只读分享（web API 为内部接口，DTO 无跨版本兼容承诺） |
+主路径口令：`rupost init smoke` → `rupost t …` → 失败时 `--incident-out` → `rupost replay` / `rupost t <dir>/repro.http`。TUI / Web / AI / Plugin 均为**可选工作台或扩展**，见文末「可选工作台」。
 
 ---
 
@@ -125,14 +117,15 @@ rupost t demo.http -e dev --var-state
 rupost t examples/batch/ --mode parallel --concurrency 4
 ```
 
-### 5. 进入可视化调试界面
+### 5. 失败时产出复现包并重放
 
 ```bash
-# 启动终端交互界面（TUI）
-rupost tui demo.http
+# 仅失败时产出脱敏复现包（manifest + snapshot + report + repro.http + logs/）
+rupost t suite/ --incident-out ./incident-01
 
-# 启动浏览器活文档工作台（Web）
-rupost web --port 8080
+# 快照基线 Diff；验修直接跑复现包内 repro.http
+rupost replay incident-01/snapshot.json --target http://staging.example.com
+rupost t incident-01/repro.http
 ```
 
 ---
@@ -189,12 +182,9 @@ rupost replay incident-01/snapshot.json --target http://staging.example.com
 
 # 验证修复：直接运行复现包内的脱敏可执行用例（自动处理 Cookie Jar 与 XSRF-TOKEN → X-CSRF-Token 联动）
 rupost t incident-01/repro.http
-
-# 对 CI 失败 JSON 报告或故障快照做根因聚类分诊（无 Key 自动降级为确定性分组）
-rupost ai triage report.json
 ```
 
-配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与 AI、本地与 CI 之间无损移交。
+配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
 
 ---
 
@@ -208,8 +198,15 @@ rupost ai triage report.json
 - **本地 Mock**：`rupost mock config.json --port 9000`——Trie 路径参数捕获与多变体条件响应。
 - **多协议流式**：`@websocket` 长连接 `SEND`/`EXPECT` 剧本与自动重连；SSE 流式响应断言与大模型增量输出落盘（`@stream_to`）。
 - **导入导出与历史**：与 `curl` / `httpie` / `wget` 双向互通（`import curl ... --templatize-host` 导入并模板化域名；`export curl demo.http --redact` 脱敏导出）；`history list/export` 与 `generate` 从历史提炼回归文件。
-- **AI 辅助创作**（执行期零 AI 依赖，全部确定性降级）：`ai assert` 自然语言断言、`ai resolve` 指令原地展开、`ai bootstrap` 历史提炼回归测试。
-- **插件与扩展**：`hook`（请求签名/认证/改写）与 `command`（CLI 扩展）双形态，静态 Manifest 预检与缺失自愈降级；索引见[社区插件](doc/community-plugins.md)。
+
+### 可选工作台与扩展（非主楔子）
+
+| 能力 | 命令 | 说明 |
+| :--- | :--- | :--- |
+| TUI（可选） | `rupost tui [file]` | 终端内编辑 / 时延瀑布 / 一键 Mock；CLI 帮助标注 optional |
+| Web（可选） | `rupost web` | 浏览器活文档工作台；web API 为内部接口，DTO 无跨版本兼容承诺 |
+| AI（可选） | `rupost ai …` | 创作期辅助（assert / resolve / bootstrap / triage）；执行期零 AI 依赖，无 Key 确定性降级 |
+| Plugin（可选） | `rupost plugin …` | 官方样板见 [社区插件索引](doc/community-plugins.md)；SPI 广度已冻结（ADR-004） |
 
 ---
 

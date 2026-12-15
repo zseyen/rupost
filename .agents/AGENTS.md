@@ -71,60 +71,30 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 `rupost` 是一个基于文档的 API 测试工具。我们追求在细节中发现美感，通过最简约的设计实现最强大的功能。
 
-## 智能体角色定义
+## 实现时读哪些 Skill（Skills SSOT）
 
-为了实现项目的卓越品质，我们定义了以下核心智能体角色，每个角色对应项目特定的 `.agent/skills`：
+不设五角色剧场。按改动面加载 skill；权威目录为 `.agent/skills/`（`.agents/skills/` 仅符号链接兼容）：
 
-### 1. 架构师 (Architect) - Brainstormer
-*   **关联技能**: `brainstorming`, `rupost-architecture`, `ai-integration-guidelines`
-*   **职责**:
-    *   将最初的创意转化为详细的设计方案和规格。
-    *   在实施前进行需求分析与架构评审。
-    *   平衡理想设计与项目进度，遵循 MVP 准则。
-*   **原则**: YAGNI (You Ain't Gonna Need It)，一次只解决一个核心问题。
+| 你在改什么 | 先读 |
+| :--- | :--- |
+| 架构 / 范围 / ADR | [`brainstorming`](.agent/skills/brainstorming/SKILL.md)、[`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md) |
+| 核心引擎（runner / parser / http / …） | [`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md)（Tokio 通用模式外置，不入库） |
+| 可选适配器 UI（`cli` 呈现 / `tui` / `web`） | [`adapter-ui`](.agent/skills/adapter-ui/SKILL.md) |
+| AI 创作辅助层 | [`ai-integration-guidelines`](.agent/skills/ai-integration-guidelines/SKILL.md) |
+| 多 skill 编排 | [`superpower`](.agent/skills/superpower/SKILL.md) |
+| jj 提交 / rebase / bookmark | [`jj-workflow`](.agent/skills/jj-workflow/SKILL.md) |
 
-### 2. Implementation Expert (Rust Async)
-*   **关联技能**: `rust-async-patterns`, `rupost-architecture`
-*   **职责**:
-    *   负责 `rupost` 核心引擎的开发，特别是基于 Tokio 的异步模型。
-    *   处理并发网络请求、Cookie 管理、文件执行流。
-    *   确保代码符合 Rust 最佳实践，追求高性能与内存安全。
-*   **原则**: 遵循开闭原则，确保核心逻辑易于扩展而不必修改已有代码。
-
-### 3. UI/UX 专家 (Frontend Specialist)
-*   **关联技能**: `frontend-design`, `cli-aesthetic-ux`, `tui-design-guidelines`
-*   **职责**:
-    *   设计并实现 `rupost` 的用户界面（如 Dashboard、Web 工作台、TUI 终端交互）。
-    *   确保界面美观、具有高级感，严格遵守无 Emoji 与纯 ASCII/ANSI 工程美学。
-*   **原则**: 极简主义与极致细节，通过优秀的排版、色彩与微交互提升用户体验。
-
-### 4. 协作编排者 (Orchestrator)
-*   **关联技能**: `superpower`
-*   **职责**:
-    *   管理不同智能体之间的协作流程。
-    *   确保在每次任务开始前调用正确的技能（Skills）。
-    *   维护项目的工作流、文档一致性。
-
-### 5. 核心技能单一事实来源矩阵 (Skills SSOT)
-所有 Agent 技能均统一存放于 `.agent/skills/` 目录下（`.agents/skills/` 保持符号链接兼容）：
-- [`ai-integration-guidelines`](.agent/skills/ai-integration-guidelines/SKILL.md)：AI 分阶段集成、MCP 与 Prompt 工程。
-- [`brainstorming`](.agent/skills/brainstorming/SKILL.md)：创意孵化、PRD 设计、架构预审。
-- [`cli-aesthetic-ux`](.agent/skills/cli-aesthetic-ux/SKILL.md)：终端高级美学、HSL 配色、响应式终端规范。
-- [`frontend-design`](.agent/skills/frontend-design/SKILL.md)：Web 前端纯 ASCII 视觉与高质感交互。
-- [`rupost-architecture`](.agent/skills/rupost-architecture/SKILL.md)：Clean Architecture 微内核与中间件设计。
-- [`rust-async-patterns`](.agent/skills/rust-async-patterns/SKILL.md)：Tokio 异步模型、并发与内存安全。
-- [`superpower`](.agent/skills/superpower/SKILL.md)：工作流编排与技能加载中枢。
-- [`tui-design-guidelines`](.agent/skills/tui-design-guidelines/SKILL.md)：TUI M-V-VM 架构、Ratatui 离屏验证与无 Emoji 约束。
+已移除：通用教材 `rust-async-patterns`；原 `frontend-design` / `cli-aesthetic-ux` / `tui-design-guidelines` 指针合并为 `adapter-ui`。
 
 ## 协作流程与规则
 
-在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守并执行 [研发流程规范](doc/dev/development_workflow.md) 与 [开发规范（实战教训提炼版）](doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）。该流程规范由以下核心环节构成：
+在 `rupost` 的开发生命周期中，无论是智能体（AI）还是人类开发者，都必须严格遵守 [开发规范（实战教训提炼版）](doc/dev/development_standards.md)（提交纪律/迁移纪律/测试守护/编码/安全姿态——每条锚定真实事故）与 [贡献指南](CONTRIBUTING.md)：
 
-1. **功能分析与架构设计 (Stage 0 & 1)**：所有新功能或重大变更必须先由 **架构师** 通过 `brainstorming` 流程输出 PRD 与设计文档（存放在 `doc/plans/`），并确保设计符合 **Clean Architecture** 规范。
-2. **关键代码与单元测试 (Stage 2 & 3)**：在动工前先设计核心 Trait 与数据模型，单元测试必须在 `mod tests` 编写，并通过 Mock 隔离外部网络与文件 IO。
-3. **具体实现与 E2E 校验 (Stage 4 & 5)**：极致简洁实现，利用 `jj` 命令进行原子化提交，并在 `tests/` 下编写真实环境的 E2E 校验。
-4. **进度归档与文档更新 (Stage 6)**：将已完成功能记录到唯一的进度事实来源 [progress_summary.md](doc/plans/progress_summary.md) 中，并同步更新 [README.md](README.md) 与 `checkpoint.md`。
-5. **代码结构学习与指引**：开发与功能维护前，应仔细阅读项目物理目录与文件职责说明 [directory_structure.md](doc/architecture/directory_structure.md)，明确理解核心文件的分工定位。
+1. **需求与排期 (GitHub Issues)**：所有待办、缺陷、路线图与技术债统一在 GitHub Issues 跟踪，**禁止在仓库内新建 `doc/plans/`、`checkpoint.md` 等过程进度/台账文档**。
+2. **关键代码与单元测试**：在动工前先设计核心 Trait 与数据模型，单元测试在 `mod tests` 编写，并通过 Mock 隔离外部网络与文件 IO。
+3. **具体实现与 E2E 校验**：极致简洁实现，利用 `jj` 进行原子化提交，并在 `tests/` 下编写集成校验。
+4. **文档同步最小化**：仅当发生用户可见变更时同步更新 [CHANGELOG.md](CHANGELOG.md)（`[Unreleased]`）及受影响的 [README.md](README.md) / `doc/guides/`；做出不可逆架构决策时追加 [doc/adr/README.md](doc/adr/README.md)；PR 描述关联 `Closes #N` 自动闭环 Issue。
+5. **代码结构导航**：核心执行链路与架构守护速查见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [doc/adr/README.md](doc/adr/README.md)。
 
 ---
 
@@ -158,9 +128,9 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ---
 
-## 8. TUI 开发与体验打磨规范 (TUI Architecture)
+## 8. 可选适配器 UI（Adapter-layer）
 
-*   **TUI Architecture**: 关于 TUI 组件的设计思想（M-V-VM）、自适应布局比例划分、无状态 Widget 封装、ASCII 经典化 aesthetics 约束、Left/Right 键树与 Tab 快捷冲突路由、流式 Word-Wrap 预折行性能优化、向心回弹光标重定位算法以及离屏 `TestBackend` 功能验证，请参考专门的 [TUI Design & Component Guidelines](.agent/skills/tui-design-guidelines/SKILL.md) 规则文档。
+*   CLI 呈现 / TUI / Web 均为可选适配器，约束见 [adapter-ui](.agent/skills/adapter-ui/SKILL.md)（无 Emoji、M-V-VM、离屏 `TestBackend`、键冲突路由等）。新功能默认只进 CLI 核心链。
 
 ---
 

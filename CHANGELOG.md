@@ -8,6 +8,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Changed
 
+- **产品叙事收口（楔子优先）**：README / quickstart 首屏强调 `init smoke`、`test`、`--incident-out`、`replay`；TUI / Web / AI / Plugin 降为可选工作台与扩展。CLI `tui` / `web` / `ai` 帮助文案标注 `[optional]`（未 `hide`，避免脚本破坏）。
+- **插件 SPI 广度冻结**：`doc/community-plugins.md` 诚实标注「仅官方样板」；ADR-004 追加不新增协议字段/管线阶段的冻结条款。
 - **脱敏出口 SSOT 收口（P0-4）**：history 快照掩码、replay Smart Diff 路径键掩码、预检 detail 出口统一强制经 `RedactionPolicy`（`mask_header_map` / `mask_value_by_key_path` / `mask_assertion_expression` / `mask_free_text_with_explicit_secrets`）；删除 `replayer/diff` 平行 `mask_by_key` 与 `snapshot_mask` 内平行 Header/断言表达式实现，自由函数 `redact_assertion_value` 改为委托内置策略全量自由文本脱敏。
 - **显式密钥按值擦除优先于自由文本启发式**：`mask_free_text_with_explicit_secrets`、explain 断言面与 snapshot 出口统一「先精确替换、再 PII/内联形态掩码」，避免手机号等规则切开回显凭据后精确替换失配残留前后缀。
 

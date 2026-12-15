@@ -1,6 +1,6 @@
 # RuPost 新手快速上手指南
 
-本指南面向初次接触 RuPost 的开发者，带你在 **5~10 分钟**内从“发送第一个请求”一路走到“编写自动化测试、切换环境、使用 TUI/Web 调试界面与配置工作区”。
+本指南面向初次接触 RuPost 的开发者，带你在 **5~10 分钟**内走通主路径：发送请求 → `init smoke` / `rupost t` → 失败时 `--incident-out` → `replay` / `repro.http`。TUI / Web / AI 为可选工作台，文末简述。
 
 ---
 
@@ -48,13 +48,17 @@ rupost GET https://httpbin.org/headers X-Demo:hello
 
 ## 3. 第二步：把常用请求写成 `.http` 或 `.md` 文件
 
-### 3.1 方式一：用脚手架生成模板
+### 3.1 方式一：用脚手架生成模板（优先 `init smoke`）
 
 ```bash
-# 生成基础配置与示例文件（不会覆盖已存在文件）
+# 推荐：一键生成最小冒烟门禁（smoke_template.http + rupost.toml，不覆盖已有文件）
+rupost init smoke
+rupost t smoke_template.http --var base_url=https://httpbin.org --strict-vars --no-history
+
+# 或生成基础配置与示例文件
 rupost init
 
-# 生成 SSE 流式测试模板
+# 生成 SSE 流式测试模板（进阶）
 rupost init sse -o sse_demo.http
 ```
 
@@ -185,73 +189,38 @@ rupost t login.http --cookie-file cookies.json -e dev
 
 ---
 
-## 5. 第四步：使用交互式界面（TUI 与 Web 工作台）
+## 5. 第四步：失败复现包、重放与 CI 门禁（主路径）
 
-### 5.1 终端交互界面（TUI）
-
-适合习惯全键盘在终端里边改边测的开发者：
-
-```bash
-rupost tui
-# 也可以直接打开指定文件
-rupost tui demo.http
-```
-
-常用操作速览：
-- `Tab` / `Shift+Tab`：在文件树、编辑器、响应面板之间切换焦点
-- `Enter` / `r`：发送当前请求或运行文件
-- `#`：输入序号或 `@name` 选择文件中的指定请求
-- `/`：过滤侧边栏文件
-- `M`：一键启停当前文件对应的本地 Mock 服务
-- `Ctrl+S`：保存脱敏后的运行快照
-
-### 5.2 浏览器活文档工作台（Web Workbench）
-
-适合团队协作阅读 Markdown/HTTP 文档，并直接在页面里点选代码块调试：
-
-```bash
-# 启动并绑定本地地址（默认端口可由 --port 指定）
-rupost web --port 8080
-
-# 只读分享模式（禁止通过网页修改磁盘文档与发起写执行）
-rupost web --readonly
-```
-
-> 每个浏览器会话通过 `rupost_session` Cookie 自动隔离变量与 Cookie 状态，多人同时访问也不会互相串号。
-
----
-
-## 6. 第五步：出错排查、契约检测与 CI 门禁
-
-1. **网络连通性与证书检查**：
-   ```bash
-   rupost diagnose https://api.example.com
-   ```
-2. **失败时保留完整复现现场**：
+1. **失败时保留完整复现现场**：
    ```bash
    # 仅在测试失败时生成脱敏、可重放的故障复现包（目标目录不可已存在）
-   rupost t suite/ --incident-out ./incident-01 --explain
+   rupost t suite/ --incident-out ./incident-01
    ```
-3. **重放快照对比差异**：
+2. **重放快照对比差异，并用 repro.http 验修**：
    ```bash
-   rupost replay ./incident-01/snapshot.json --target http://127.0.0.1:8080 --explain
+   rupost replay ./incident-01/snapshot.json --target http://127.0.0.1:8080
+   rupost t ./incident-01/repro.http
    ```
-4. **API 契约漂移检测（适合接入 CI）**：
+3. **API 契约漂移检测（适合接入 CI）**：
    ```bash
    # 首次运行建立结构基线；后续运行自动对比字段新增、类型变更或字段删除
    rupost t api.http --contract-baseline baseline.json
    ```
-5. **严格模式与无痕运行**：
+4. **严格模式与无痕运行**：
    ```bash
    # 未解析的 {{var}} 立即报错拦截；插件降级视为失败；不写入本地 history.jsonl
    rupost --no-history t api.http --strict-vars --strict-plugins
+   ```
+5. **网络连通性与证书检查**（需要时）：
+   ```bash
+   rupost diagnose https://api.example.com
    ```
 6. **日志输出降噪（Debug 构建）**：
    Debug 构建默认输出 `DEBUG` 级别追踪日志；若需精简 stderr 输出，请使用 `RUST_LOG=warn`（不建议设为 `RUST_LOG=off` 以免隐藏告警；`RUPOST_LOG` 不生效）。
 
 ---
 
-## 7. 进阶配置：`rupost.toml` 与凭据安全
+## 6. 工作区配置：`rupost.toml` 与凭据安全
 
 RuPost 推荐**“项目配置与个人密钥分离”**：
 - 项目内放 `rupost.toml`（可提交 Git，**切勿写入明文 API Key**）：
@@ -266,39 +235,36 @@ RuPost 推荐**“项目配置与个人密钥分离”**：
   allow_missing_plugins = false
   strict_plugins = false
   strict_vars = false
-
-  [ai]
-  default_profile = "default"
-
-  [ai.profiles.default]
-  base_url = "https://api.openai.com/v1"
-  model = "gpt-4o-mini"
-  api_key_env = "OPENAI_API_KEY"
   ```
-- 个人敏感密钥放在用户主目录 `~/.rupost/credentials.toml`（权限须为 `0600`）：
-  ```toml
-  [ai.profiles.default]
-  api_key = "sk-..."
-  ```
+- 个人敏感密钥（仅在使用可选 AI 时需要）放在用户主目录 `~/.rupost/credentials.toml`（权限须为 `0600`）。
 
-配置好环境变量或 `credentials.toml`（或本机运行 Ollama）后，即可体验 AI 辅助命令：
+---
+
+## 7. 可选工作台与 AI（非主路径）
+
+主楔子不依赖 TUI / Web / AI。需要本地可视化或创作辅助时再用：
 
 ```bash
-# 用自然语言生成标准 @assert 断言
+# [optional] 终端交互界面
+rupost tui demo.http
+
+# [optional] 浏览器活文档工作台（只读分享加 --readonly）
+rupost web --port 8080
+
+# [optional] AI 辅助（无 Key 时确定性降级）
 rupost ai assert "状态码 200 且 data.items 非空"
-
-# 将文件中的 `# @ai-assert ...` 占位符原地展开为正式断言
 rupost ai resolve demo.http --dry-run
-
-# 从最近请求历史提炼生成回归测试文件
 rupost ai bootstrap --from history --last 5 -o regression.http
 ```
+
+TUI 常用键：`Tab` 切换面板、`Enter`/`r` 发送、`#` 按序号/`@name` 选请求、`M` 启停 Mock、`Ctrl+S` 保存脱敏快照。Web 会话经 `rupost_session` Cookie 隔离变量与 Cookie。
 
 ---
 
 ## 8. 下一步阅读
 
 - [用户手册](user_guide.md) — 更完整的命令与功能说明
+- [部署后门禁冷启动](post_deploy_gate.md) — `init smoke` 之后的成对探针与 CI 迟滞
 - [变量与环境管理](variables_and_environments.md) — 多层变量覆盖顺序详解
 - [批量测试指南](batch_testing.md) — 多文件目录扫描、DAG 依赖编排与并发控制
 - [调试指南](debug_guide.md) — 失败定位、快照重放与复现包工作流

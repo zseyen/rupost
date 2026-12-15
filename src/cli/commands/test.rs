@@ -88,7 +88,6 @@ pub struct TestArgs {
     pub triage: bool,
 
     // --- Advanced: log forensics ---
-
     /// M0 C1-4：失败条目日志取证源（显式 URI 或 [logs.sources.*] 命名源；
     /// 缺省关闭——设置后失败条目按预算抓取日志摘要注入报告/stdout）
     #[arg(long, value_name = "SOURCE", help_heading = "Advanced: log forensics")]
@@ -108,7 +107,6 @@ pub struct TestArgs {
     pub allow_project_log_sources: bool,
 
     // --- Advanced: seed & preflight ---
-
     /// M1 C2-2（R6）：套件前先跑部署预检——任一不满足即短路 exit 2，不进 @seed/主测试
     #[arg(long, help_heading = "Advanced: seed & preflight")]
     pub preflight: bool,
@@ -135,7 +133,6 @@ pub struct TestArgs {
     pub dry_run: bool,
 
     // --- Advanced: plugins ---
-
     /// 插件缺失/失败时降级为警告跳过，请求按 .http 原样外发（03-plugin-spi-and-degradation.md §2；现场排障）
     #[arg(long, help_heading = "Advanced: plugins")]
     pub allow_missing_plugins: bool,
@@ -162,9 +159,12 @@ pub struct TestArgs {
     pub allow_project_plugins: bool,
 
     // --- Advanced: snapshot & masking ---
-
     /// File path to save HTTP request/response snapshot
-    #[arg(long, value_name = "FILE", help_heading = "Advanced: snapshot & masking")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        help_heading = "Advanced: snapshot & masking"
+    )]
     pub save_snapshot: Option<String>,
 
     /// 强制对 --save-snapshot 快照脱敏（覆盖 rupost.toml [history] mode 配置）
@@ -184,7 +184,11 @@ pub struct TestArgs {
     pub no_mask_secrets: bool,
 
     /// S-3 按值掩码：快照中精确命中的值替换为 [REDACTED]（可多次；独立于 --mask-secrets 生效）
-    #[arg(long, value_name = "VALUE", help_heading = "Advanced: snapshot & masking")]
+    #[arg(
+        long,
+        value_name = "VALUE",
+        help_heading = "Advanced: snapshot & masking"
+    )]
     pub mask_secret_value: Vec<String>,
 
     /// 单响应体录入快照的上限字节（默认 262144=256KB；防 OOM，截断部分以 SHA-256 摘要验真）
@@ -196,11 +200,14 @@ pub struct TestArgs {
     pub max_snapshot_body_bytes: Option<usize>,
 
     /// 时序采集模式（02-artifact-contract-for-plugins.md §2 契约）：仅支持 `off`——关闭时序采集，快照 timing_waterfall=null、timing_source=none
-    #[arg(long, value_name = "MODE", help_heading = "Advanced: snapshot & masking")]
+    #[arg(
+        long,
+        value_name = "MODE",
+        help_heading = "Advanced: snapshot & masking"
+    )]
     pub timing: Option<String>,
 
     // --- Advanced: session & hooks ---
-
     /// Disable automatic cookie handling
     #[arg(long, help_heading = "Advanced: session & hooks")]
     pub no_cookies: bool,

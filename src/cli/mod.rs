@@ -684,7 +684,13 @@ mod tests {
             .filter_map(|h| help.find(h))
             .min()
             .expect("at least one Advanced heading");
-        for flag in ["--env", "--report", "--fail-fast", "--incident-out", "--strict-vars"] {
+        for flag in [
+            "--env",
+            "--report",
+            "--fail-fast",
+            "--incident-out",
+            "--strict-vars",
+        ] {
             let pos = help
                 .find(flag)
                 .unwrap_or_else(|| panic!("{flag} missing from help"));

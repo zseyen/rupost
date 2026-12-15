@@ -1,7 +1,7 @@
 //! 契约漂移基线（WP-P2b）：只记录确定性字段（断言原文 + 通过与否），动态值
 //! 从根上不进摘要；diff 以 `id::assertion` 为键，断言原文改变视同新增。
 use crate::runner::types::TestResult;
-use crate::utils::path_guard::normalize_posix_path;
+use crate::utils::path_guard::display_relative_to_cwd;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,23 +35,12 @@ pub struct ContractDrift {
 /// （含 macOS /var→/private/var 符号链接形态）。基线文件可能被提交进仓库，
 /// id 必须跨机器稳定；已相对或无法剥离时原样返回。
 fn display_path(path: &std::path::Path) -> String {
-    let s = normalize_posix_path(path);
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut bases = vec![normalize_posix_path(&cwd)];
-        if let Ok(canon) = std::fs::canonicalize(&cwd) {
-            bases.push(normalize_posix_path(&canon));
-        }
-        for base in bases {
-            if !base.is_empty()
-                && let Some(rest) = s.strip_prefix(&format!("{base}/"))
-            {
-                return rest.to_string();
-            }
-        }
+    let (s, relativized) = display_relative_to_cwd(path);
+    if !relativized {
+        // 审查 P3：剥离失败 = id 将以绝对路径入基线（跨机器/目录复跑全部变 new，
+        // 可移植性退化）——显式提示，不静默
+        tracing::warn!("契约 id 无法相对化（将写入绝对路径）: {s}");
     }
-    // 审查 P3：剥离失败 = id 将以绝对路径入基线（跨机器/目录复跑全部变 new，
-    // 可移植性退化）——显式提示，不静默
-    tracing::warn!("契约 id 无法相对化（将写入绝对路径）: {s}");
     s
 }
 

@@ -5,6 +5,7 @@
 //! - 依赖路径解析（将相对路径 dep 转换为 canonical 绝对路径）
 //! - 展示用路径格式化（去除冗余前缀，美化输出）
 
+use crate::utils::path_guard::display_relative_to_cwd;
 use std::path::{Path, PathBuf};
 
 // ─── 依赖路径解析 ─────────────────────────────────────────────────────────────
@@ -37,14 +38,7 @@ pub fn resolve_dep_path(base_file: &Path, dep: &str) -> PathBuf {
 /// 优先尝试返回相对于当前工作目录的相对路径（更简洁），
 /// 若失败则回退为绝对路径字符串。
 pub fn display_path(path: &Path) -> String {
-    std::env::current_dir()
-        .ok()
-        .and_then(|cwd| {
-            path.strip_prefix(&cwd)
-                .ok()
-                .map(|p| p.to_string_lossy().into_owned())
-        })
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+    display_relative_to_cwd(path).0
 }
 
 // ─── 测试 ─────────────────────────────────────────────────────────────────────

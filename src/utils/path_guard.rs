@@ -14,33 +14,58 @@ pub fn normalize_posix_path(path: impl AsRef<Path>) -> String {
     path.as_ref().to_string_lossy().replace('\\', "/")
 }
 
-fn is_portable_absolute_path(p: &Path, raw_posix: &str) -> bool {
+fn is_portable_absolute_path(p: &Path, norm_posix: &str) -> bool {
+    let bytes = norm_posix.as_bytes();
     p.is_absolute()
         || p.has_root()
-        || raw_posix.starts_with('/')
-        || (raw_posix.as_bytes().get(1) == Some(&b':')
-            && raw_posix
-                .as_bytes()
-                .first()
-                .is_some_and(u8::is_ascii_alphabetic))
+        || norm_posix.starts_with('/')
+        || (bytes.get(1) == Some(&b':') && bytes.first().is_some_and(u8::is_ascii_alphabetic))
 }
 
-fn strip_portable_prefix(norm_path: &str, norm_base: &str) -> Option<String> {
-    let trimmed_base = norm_base.trim_end_matches('/');
-    if trimmed_base.is_empty() {
+fn strip_single_base(norm_path: &str, norm_base: &str) -> Option<String> {
+    let trimmed = norm_base.trim_end_matches('/');
+    if trimmed.is_empty() {
         return None;
     }
-    norm_path
-        .strip_prefix(trimmed_base)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .filter(|rest| !rest.is_empty())
-        .map(str::to_string)
+    let rest = norm_path.strip_prefix(trimmed)?.strip_prefix('/')?;
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
+fn strip_base_prefix_str(norm_path: &str, base_dir: &Path) -> Option<String> {
+    let norm_base = normalize_posix_path(base_dir);
+    if let Some(rel) = strip_single_base(norm_path, &norm_base) {
+        return Some(rel);
+    }
+    // 懒加载 canonicalize：仅当直接前缀未命中时才解析符号链接（如 macOS /var -> /private/var）
+    let canon_base = normalize_posix_path(fs::canonicalize(base_dir).ok()?);
+    (canon_base != norm_base)
+        .then(|| strip_single_base(norm_path, &canon_base))
+        .flatten()
+}
+
+/// 尝试将 `path` 相对 `base_dir`（含 `canonicalize` 符号链接解析）剥离为 POSIX 相对路径；
+/// 若 `path` 不在 `base_dir` 之下则返回 `None`。
+pub fn strip_base_prefix(path: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> Option<String> {
+    let norm_p = normalize_posix_path(path.as_ref());
+    strip_base_prefix_str(&norm_p, base_dir.as_ref())
+}
+
+/// 尝试将 `path` 相对当前工作目录（`cwd`）转为 POSIX 相对路径；
+/// 返回 `(展示路径, 是否成功相对化)`：无法相对化时回退为 `normalize_posix_path(path)` 并返回 `false`。
+pub fn display_relative_to_cwd(path: impl AsRef<Path>) -> (String, bool) {
+    let norm_p = normalize_posix_path(path.as_ref());
+    match std::env::current_dir()
+        .ok()
+        .and_then(|cwd| strip_base_prefix_str(&norm_p, &cwd))
+    {
+        Some(rel) => (rel, true),
+        None => (norm_p, false),
+    }
 }
 
 /// F5-a SSOT：将待写入可分享工件（如复现包 `manifest.json`）的路径转为可移植相对 POSIX 路径。
 /// - 相对路径：直接经 `normalize_posix_path` 规整；
-/// - 绝对路径（兼容 Unix `/` 与 Windows 盘符 `C:\` 跨平台测试与输入）：
-///   优先相对 `base_dir`（含 canonicalize 与规范化 POSIX 前缀匹配）剥离前缀；
+/// - 绝对路径（兼容 Unix `/` 与 Windows 盘符 `C:\`）：优先剥离 `base_dir`（含 `canonicalize`）；
 /// - 不在 `base_dir` 下：安全降级仅保留文件名，杜绝本机用户名与目录结构泄漏。
 pub fn to_portable_relative_path(path: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> String {
     let p = path.as_ref();
@@ -48,25 +73,9 @@ pub fn to_portable_relative_path(path: impl AsRef<Path>, base_dir: impl AsRef<Pa
     if !is_portable_absolute_path(p, &norm_p) {
         return norm_p;
     }
-
-    let base = base_dir.as_ref();
-    if let Ok(stripped) = p.strip_prefix(base) {
-        return normalize_posix_path(stripped);
+    if let Some(rel) = strip_base_prefix_str(&norm_p, base_dir.as_ref()) {
+        return rel;
     }
-    let norm_base = normalize_posix_path(base);
-    if let Some(stripped) = strip_portable_prefix(&norm_p, &norm_base) {
-        return stripped;
-    }
-    if let Ok(canon_base) = fs::canonicalize(base) {
-        if let Ok(stripped) = p.strip_prefix(&canon_base) {
-            return normalize_posix_path(stripped);
-        }
-        let norm_canon = normalize_posix_path(canon_base);
-        if let Some(stripped) = strip_portable_prefix(&norm_p, &norm_canon) {
-            return stripped;
-        }
-    }
-
     norm_p
         .rsplit('/')
         .find(|seg| !seg.is_empty())
@@ -162,6 +171,24 @@ mod tests {
                 Path::new(r"C:\workspace\project")
             ),
             "suites/chain.http"
+        );
+        assert_eq!(
+            strip_base_prefix(Path::new("/workspace/project/suites/chain.http"), base),
+            Some("suites/chain.http".to_string())
+        );
+        assert_eq!(
+            strip_base_prefix(Path::new("/Users/alice/other/secret.http"), base),
+            None
+        );
+        let cwd = std::env::current_dir().unwrap();
+        let sample_in_cwd = cwd.join("src").join("lib.rs");
+        assert_eq!(
+            display_relative_to_cwd(&sample_in_cwd),
+            ("src/lib.rs".to_string(), true)
+        );
+        assert_eq!(
+            display_relative_to_cwd(Path::new("/nonexistent-outside-cwd/x.http")),
+            ("/nonexistent-outside-cwd/x.http".to_string(), false)
         );
     }
 

@@ -74,7 +74,7 @@ pub fn save_batch_snapshot<P: AsRef<Path>>(
                     redacted_var_hints: Vec::new(),
                 },
             };
-            let file_path_str = normalize_posix_path(file_path.to_string_lossy().as_ref());
+            let file_path_str = normalize_posix_path(file_path);
 
             // 响应镜像：256KB 防 OOM 截断 + 截断前完整 Body 的 SHA-256 验真（03-plugin-spi-and-degradation.md §10.6）
             let response = r.response.as_ref().map(|resp| {

@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- **贡献与呈现命名澄清（P1-8 / P1-9）**：`CONTRIBUTING` / ADR-002 声明新能力默认进 CLI 核心；`report/` 明确为工件层，`reporter` / `suite_presenter` 为终端呈现，避免第三套报告栈。
+
 ## [0.6.2] - 2026-12-09
 
 ### Added

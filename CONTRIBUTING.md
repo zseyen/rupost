@@ -47,7 +47,15 @@ cargo test --test architecture_fitness_test
 
 ---
 
-## 4. 两个核心文档入口（最小必读）
+## 4. 产品面默认：CLI 核心优先（P1-8）
+
+新的用户可见能力**默认只进 CLI / 核心库端口**（`runner` / `parser` / `assertion` / `report` 工件链）。`tui/` 与 `web/` 仅做正确性修复，以及复用已有 lib 端口的薄适配；不要在 TUI/Web 上单独铺新能力面。
+
+依据：ADR-001「交付物是文档与失败工件，不是客户端」；适配器角色见 ADR-002。
+
+---
+
+## 5. 两个核心文档入口（最小必读）
 
 - **架构决策总库（ADR-001 ~ ADR-014）**：[`doc/adr/README.md`](doc/adr/README.md)
 - **开发规范与工程红线（事故锚定）**：[`doc/dev/development_standards.md`](doc/dev/development_standards.md)

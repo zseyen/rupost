@@ -1,3 +1,8 @@
+//! 报告**工件**层（文件/结构化产物）：HTML / JSON / JUnit / contract 基线。
+//!
+//! 终端彩色呈现不在本模块——见 `crate::reporter`（`TestReporter`）与
+//! `cli::suite_presenter`（套件落盘与终端编排）。勿再引入第三套报告栈。
+
 pub mod contract;
 pub mod html;
 mod html_style;

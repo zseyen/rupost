@@ -1,4 +1,9 @@
-//! 测试套件结果呈现与落盘（CLI 表现层职责，从 `runner::app` 剥离）。
+//! 测试套件结果**终端编排 + 落盘**（CLI 表现层，从 `runner::app` 剥离）。
+//!
+//! - 终端彩色打印委托 `rupost::reporter::TestReporter`
+//! - HTML/JSON/JUnit 等**工件**委托 `rupost::report`
+//!
+//! 二者职责固定；不要再拆第三套报告呈现。
 
 use colored::Colorize;
 use rupost::ai::triage::run_inline_triage;

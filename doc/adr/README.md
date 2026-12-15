@@ -45,6 +45,7 @@
   3. `src/cli/parser.rs`（httpie/curl 参数解析）与 `src/runner/url.rs`（分层 URL 拼接与本地快捷键展开）保持无状态纯函数组件。
   4. 所有模块间允许依赖边与生产文件行数棘轮由 `tests/architecture_fitness_test.rs` 强制守护。
 - **影响**：CLI/TUI/Web 三端同源（共用 `WorkspaceConfig` 快照），单元测试无需构造重型执行器桩。
+- **补充（P1-8，体量优化）**：新用户可见能力默认只进 CLI / 核心库端口；`tui/` 与 `web/` 仅正确性修复与复用 lib 端口的薄适配，避免适配器层再铺能力面（与 ADR-001「不是客户端」对齐）。见 `CONTRIBUTING.md` §4。
 
 ### ADR-003：`.http` 与 `.md` 双载体职责契约（废弃内联快照蓝图）
 - **状态**：`Accepted`（正式废弃早期 `@extends-spec` / `# @spec-route` 内联快照蓝图）

@@ -1,3 +1,8 @@
+//! 终端呈现层：套件/请求结果的彩色 stdout 渲染。
+//!
+//! 持久化工件（HTML/JSON/JUnit）属于 `crate::report`；套件级编排与落盘入口在
+//! `cli::suite_presenter`。本文件不写报告文件。
+
 use crate::runner::types::{TestResult, TestSummary};
 use crate::utils::{ResponseFormat, ResponseFormatter};
 use colored::Colorize;

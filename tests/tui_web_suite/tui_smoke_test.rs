@@ -1179,12 +1179,24 @@ fn test_history_editor_title_id_display() {
 
 #[test]
 fn test_file_tree_trie_construction() {
+    // 真实临时目录：rebuild 会 canonicalize；虚构 `/workspace/...` 在部分环境
+    // （根路径存在而子路径不存在）会 strip_prefix 失败并退化成扁平文件名。
+    let dir = tempfile::tempdir().unwrap();
+    let ab = dir.path().join("a").join("b");
+    std::fs::create_dir_all(&ab).unwrap();
+    let c = ab.join("c.http");
+    let d = dir.path().join("a").join("d.http");
+    let e = dir.path().join("e.http");
+    std::fs::write(&c, "GET http://x").unwrap();
+    std::fs::write(&d, "GET http://y").unwrap();
+    std::fs::write(&e, "GET http://z").unwrap();
+
     let mut state = AppState::new();
-    state.workspace_root = std::path::PathBuf::from("/workspace");
+    state.workspace_root = dir.path().to_path_buf();
     state.raw_file_list = vec![
-        "/workspace/a/b/c.http".to_string(),
-        "/workspace/a/d.http".to_string(),
-        "/workspace/e.http".to_string(),
+        c.to_string_lossy().into_owned(),
+        d.to_string_lossy().into_owned(),
+        e.to_string_lossy().into_owned(),
     ];
 
     // 1. 测试未展开任何目录时的投影 (默认折叠)
@@ -1209,11 +1221,19 @@ fn test_file_tree_trie_construction() {
 
 #[test]
 fn test_file_tree_selected_index_rebound() {
+    let dir = tempfile::tempdir().unwrap();
+    let ab = dir.path().join("a").join("b");
+    std::fs::create_dir_all(&ab).unwrap();
+    let c = ab.join("c.http");
+    let d = dir.path().join("a").join("d.http");
+    std::fs::write(&c, "GET http://x").unwrap();
+    std::fs::write(&d, "GET http://y").unwrap();
+
     let mut state = AppState::new();
-    state.workspace_root = std::path::PathBuf::from("/workspace");
+    state.workspace_root = dir.path().to_path_buf();
     state.raw_file_list = vec![
-        "/workspace/a/b/c.http".to_string(),
-        "/workspace/a/d.http".to_string(),
+        c.to_string_lossy().into_owned(),
+        d.to_string_lossy().into_owned(),
     ];
     state.expanded_dirs.insert("a".to_string());
     state.expanded_dirs.insert("a/b".to_string());

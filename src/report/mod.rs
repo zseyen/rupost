@@ -1,3 +1,11 @@
+//! 测试**工件**报告（JSON / HTML / JUnit / 契约基线）。
+//!
+//! 与终端呈现分层：本模块只负责落盘/可机读工件；彩色终端输出在
+//! `reporter` 模块，CLI 套件编排呈现在 `cli::suite_presenter`。
+//! 禁止再拆第三套 HTML/JSON 拼装栈——复用此处门面与类型。
+//!
+//! （architecture_fitness 会扫描 `crate::…` 字面量，故此处不用 rustdoc link。）
+
 pub mod contract;
 pub mod html;
 mod html_style;

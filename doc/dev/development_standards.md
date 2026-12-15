@@ -156,7 +156,8 @@
 ## 8. 门禁清单（每批次收尾）
 
 ```bash
-cargo test --workspace          # 全量（含 bin 与子进程集成）
+cargo test --workspace          # PR 核心全量（含 bin 与子进程集成；不含 tui/web/ai 可选套件）
+cargo test --features full --test tui_web_suite --test ai_suite --test web_session_reuse_test  # 可选 UI/AI
 cargo clippy --workspace --all-targets -- -D warnings   # 零警告
 cargo fmt --all -- --check      # 格式（机械编辑后必跑）
 ```

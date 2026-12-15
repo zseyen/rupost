@@ -23,7 +23,7 @@ src/main.rs
 ## 2. 三条核心验证命令
 
 ```bash
-# 1. 全量单元与集成测试（推荐安装 cargo-nextest 加速 3–5 倍）
+# 1. PR 核心门禁：单元 + 核心集成（不含 TUI/Web/AI 可选套件）
 cargo test --workspace            # 或 make gate-nextest
 
 # 2. 端到端核心特性冒烟（15 步，含插件 Stdio IPC 与 AST 退出码）
@@ -32,6 +32,25 @@ bash tests/verify_features.sh
 # 3. 架构适应度守护（依赖边界 / 生产行数棘轮 / 编码保真）
 cargo test --test architecture_fitness_test
 ```
+
+### 2.1 可选 UI / AI 集成套件（非默认 PR 门禁）
+
+Cargo features（与 RUP-4 对齐）：`default = ["cli-core"]`；可选 `tui` / `web` / `ai`；meta `full = ["cli-core","tui","web","ai"]`。
+
+| 套件 | Feature | 本地跑法 |
+| :--- | :--- | :--- |
+| `tui_web_suite`（TUI + Web API） | `tui` + `web` | `cargo test --features tui,web --test tui_web_suite` |
+| `ai_suite` | `ai` | `cargo test --features ai --test ai_suite` |
+| `web_session_reuse_test` | `web` | `cargo test --features web --test web_session_reuse_test` |
+| 以上全部 | `full` | `cargo test --features full --test tui_web_suite --test ai_suite --test web_session_reuse_test` |
+
+也可 `make test-ui-ai`。CI 在独立 job `test-ui-ai` 与 nightly（`--features full`）覆盖；协议/SSE/WS/日志仍在 PR 必跑的 `protocol_tui_web_suite`。
+
+### 2.2 新产品特性落点（UI 停增）
+
+- **默认只进 CLI 核心链**（`runner` / `parser` / `assertion` / `cli` 等）；TUI / Web **仅**复用已有 lib 端口或修正确性缺陷，**不**并行扩张宿主特性面。
+- 架构依据见 [ADR-015](doc/adr/README.md#adr-015-新产品特性默认落-cli-核心与-tuiweb-停增)。
+- 报告命名：`src/report/` = 工件；`src/reporter.rs` + `cli/suite_presenter` = 终端呈现——勿再拆第三套 HTML/JSON 栈。
 
 ---
 

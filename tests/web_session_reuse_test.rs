@@ -1,5 +1,8 @@
 //! R-4（免重填主线）+ WP-1（会话隔离）：Web 轨道跨请求会话延续守护。
 //!
+//! 可选门禁：默认 `cargo test` 不编译（`required-features = ["web"]`）。
+//! 跑法：`cargo test --features web --test web_session_reuse_test`（或 `--features full`）。
+//!
 //! 契约：首次 /api/v1/run/block 执行登录块（@capture 落入该浏览器会话）并
 //! 下发 `Set-Cookie: rupost_session=...` → 后续请求随浏览器自动携带 Cookie，
 //! `{{auth_token}}` 由同会话变量回灌免重填成功；显式 extra_variables 恒优先

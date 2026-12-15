@@ -27,9 +27,9 @@ echo -e "${BLUE}================================================================
 echo -e "${BLUE}                    RuPost 一键执行全部内置示例                      ${NC}"
 echo -e "${BLUE}======================================================================${NC}"
 
-# 1. 确保最新版二进制已就绪
-echo -e "${CYAN}[*] 正在编译最新的发布版二进制 (rupost)...${NC}"
-cargo build --release --bin rupost
+# 1. 确保最新版二进制已就绪（full：含 AI 示例场景；slim 仅跑 showcase 用默认 features）
+echo -e "${CYAN}[*] 正在编译最新的发布版二进制 (rupost --features full)...${NC}"
+cargo build --release --features full --bin rupost
 RUPOST_BIN="./target/release/rupost"
 
 if [ ! -f "$RUPOST_BIN" ]; then

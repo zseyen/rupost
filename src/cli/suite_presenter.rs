@@ -5,6 +5,7 @@
 //! HTML/JSON 拼装。TUI/Web 宿主应复用同一 lib 门面，而非复制呈现逻辑。
 
 use colored::Colorize;
+#[cfg(feature = "ai")]
 use rupost::ai::triage::run_inline_triage;
 use rupost::generator::HttpGenerator;
 use rupost::history::model::{DEFAULT_MAX_SNAPSHOT_BODY_BYTES, HistoryEntry, ResponseMeta};
@@ -57,6 +58,14 @@ pub async fn present_suite_outcome(
         );
     }
 
+    #[cfg(not(feature = "ai"))]
+    if options.explain || options.triage {
+        return Err(RupostError::FeatureRequired(
+            "--explain/--triage 需要 cargo feature `ai`（或 `full`）。重装示例：cargo install rupost --features full"
+                .into(),
+        ));
+    }
+
     if is_json {
         if options.explain || options.triage {
             eprintln!(
@@ -75,7 +84,9 @@ pub async fn present_suite_outcome(
     } else {
         let reporter =
             TestReporter::new(options.verbose).with_debug(options.debug, options.debug_on_failure);
+        #[cfg(feature = "ai")]
         let mut explain_session = rupost::ai::explain::ExplainSession::new();
+        #[cfg(feature = "ai")]
         let ai_client = if options.explain {
             rupost::ai::config::resolve()
                 .await
@@ -97,6 +108,7 @@ pub async fn present_suite_outcome(
                     let display_path = normalize_posix_path(path);
                     println!("    {display_path}:{line}");
                 }
+                #[cfg(feature = "ai")]
                 if options.explain {
                     explain_session
                         .explain_failure_with_client(r, ai_client.as_deref())
@@ -119,6 +131,7 @@ pub async fn present_suite_outcome(
         }
 
         TestReporter::print_batch_summary(&outcome.batch_results, outcome.duration);
+        #[cfg(feature = "ai")]
         if options.triage {
             run_inline_triage(&outcome.batch_results).await;
         }

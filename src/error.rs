@@ -85,6 +85,10 @@ pub enum RupostError {
     #[error("{0}")]
     FileExists(String),
 
+    /// 当前二进制未启用所需 Cargo feature（P0-1 slim 默认面）——构建/用法配置类，exit 2
+    #[error("{0}")]
+    FeatureRequired(String),
+
     #[error("{0}")]
     Other(String),
 }

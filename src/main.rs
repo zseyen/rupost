@@ -27,6 +27,7 @@ async fn main() -> Result<()> {
                 | rupost::RupostError::LogSourceError(_)
                 | rupost::RupostError::PreflightFailed(_)
                 | rupost::RupostError::SeedInputError(_)
+                | rupost::RupostError::FeatureRequired(_)
         ) {
             2
         } else {

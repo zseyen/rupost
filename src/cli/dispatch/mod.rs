@@ -1,10 +1,12 @@
 //! 命令派发总入口（自 main.rs 下沉后于解耦提案 v2 Phase 4 归位，
 //! 并于 C1 拆分为按域子模块；main.rs 保持无业务逻辑）。
 
+#[cfg(feature = "ai")]
 mod ai_cmd;
 mod inline_mode;
 mod replay_cmd;
 mod test_cmd;
+#[cfg(feature = "web")]
 mod web_cmd;
 
 use std::io::{self, Write as _};
@@ -20,6 +22,7 @@ use rupost::logs::types::{LogFetchResult, LogQuery};
 use rupost::mock::run_server_from_file;
 use rupost::parser::{parse_document_by_path, to_ast_document};
 use rupost::template::run_template;
+#[cfg(feature = "tui")]
 use rupost::tui::{TuiOptions, run as run_tui};
 use rupost::{Result, RupostError};
 use tokio::task;
@@ -97,6 +100,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Some(Commands::Export(args)) => {
             run_export(args.into_run_options(cli.env, cli.cookie_file, cli.default_scheme))?;
         }
+        #[cfg(feature = "ai")]
         Some(Commands::Ai { command }) => ai_cmd::run_ai_cmd(command).await?,
         Some(Commands::Import { command }) => match command {
             ImportCommands::Curl(args) => run_curl_import(&args.into_request())?,
@@ -105,6 +109,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             allow_project_plugins,
             command,
         }) => handle_plugin_command(command, allow_project_plugins)?,
+        #[cfg(feature = "tui")]
         Some(Commands::Tui(args)) => {
             run_tui(
                 args.file,
@@ -124,6 +129,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             io::stdout().write_all(&json)?;
             println!();
         }
+        #[cfg(feature = "web")]
         Some(Commands::Web(args)) => web_cmd::run_web_cmd(args, cli.env).await?,
         None => inline_mode::run_inline_mode(cli).await?,
     }

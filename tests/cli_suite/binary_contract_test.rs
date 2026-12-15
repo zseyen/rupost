@@ -367,6 +367,7 @@ fn test_plugin_validate_ready_prefix() {
 
 /// 例 9（M14）：web 生命周期——启动就绪、meta 可读、进程可优雅终止
 /// （assert_cmd 无常驻形态，用 std spawn + 轮询 + kill）
+#[cfg(feature = "web")]
 #[test]
 fn test_web_server_lifecycle() {
     let dir = tempfile::tempdir().unwrap();
@@ -401,4 +402,20 @@ fn test_web_server_lifecycle() {
     assert!(ready, "web 未在超时内就绪");
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// P0-1：slim（无 `ai` feature）下 `--explain` 须 exit 2 + FeatureRequired 指引（0 外发）
+#[cfg(not(feature = "ai"))]
+#[test]
+fn test_explain_requires_ai_feature() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = dir.path().join("hist");
+    std::fs::create_dir_all(&history).unwrap();
+    let case = dir.path().join("t.http");
+    std::fs::write(&case, "GET http://127.0.0.1:9/\n\n# @assert status == 200\n").unwrap();
+    cmd(dir.path(), &history)
+        .args(["t", case.to_str().unwrap(), "--explain", "--no-history"])
+        .assert()
+        .code(2)
+        .stderr(contains("feature `ai`"));
 }

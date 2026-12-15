@@ -20,7 +20,7 @@
 | [ADR-010](#adr-010-确定性基线与创作期-ai-增强否决运行期-ai-决策) | 确定性基线与创作期 AI | `Accepted` | 运行期零 AI 决策；AI 仅作用于创作/归因/分诊增强层，无 Key 自动降级为确定性规则基线且退出码不变 |
 | [ADR-011](#adr-011-断言-dsl-治理封顶与-contains-缺席满足语义) | 断言 DSL 治理与否定族封顶 | `Accepted` | 否定运算符永久封顶于 `!exists` / `!contains`，不做通用 `not(...)`；所有运算符载入期预检，非法即 `exit 2` |
 | [ADR-012](#adr-012-薄-agent-r0-cli-契约否决厚-agent-平台) | 薄 Agent R0 契约 | `Accepted` | 保持薄 CLI 契约（紧凑 JSON / 有界截断 / 明确错误码），否决 plan/apply、策略文件、Landlock、MCP×10 |
-| [ADR-013](#adr-013-rfc-7230-多值-header-ssotlossy-utf-8-与单二进制分发) | 单包单二进制、多值头与 UTF-8 保真 | `Accepted` | 合并单包、`rustls` 零外部运行时单二进制；多值 Header 收口 `src/http/` SSOT，非 UTF-8 统一 lossy 解码 |
+| [ADR-013](#adr-013-rfc-7230-多值-header-ssotlossy-utf-8-与单二进制分发) | 单包、可选 slim/full 单二进制、多值头与 UTF-8 保真 | `Accepted` | 单包 + rustls；默认 `cli-core` slim、发布 `full` 单二进制；多值 Header 收口 `src/http/` SSOT，非 UTF-8 统一 lossy 解码 |
 | [ADR-014](#adr-014-web-工作台源文件文本层编辑与四层可插拔架构) | Web 工作台定位与可插拔架构 | `Accepted` | Web 定位为执行结果消费与源文件文本编辑协作面（非网页版 Postman），`/save` 强制 AST 可执行门禁 |
 | [ADR-015](#adr-015-新产品特性默认落-cli-核心与-tuiweb-停增) | CLI 优先与 TUI/Web 停增 | `Accepted` | 新产品能力默认只进 CLI 核心；TUI/Web 仅复用 lib 端口或修正确性；features=`cli-core`/`tui`/`web`/`ai`/`full` 分层门禁 |
 
@@ -135,12 +135,14 @@
 - **影响**：避免过度设计，让任意编码 Agent 可直接通过标准 Shell + 清晰退出码驱动 RuPost。
 
 ### ADR-013：RFC 7230 多值 Header SSOT、Lossy UTF-8 与单二进制分发
-- **状态**：`Accepted`（`v0.6.1` 落地）
-- **背景**：原双 crate 工作区（`rupost` + `rupost-ai`）增加发布与维护摩擦；多值 Header（如多个 `Set-Cookie` 或同名自定义头）与非 UTF-8 响应头在多处分散处理易引发静默丢值或 panic。
+- **状态**：`Accepted`（`v0.6.1` 落地；`v0.6.3` 修订：Cargo features 切分 slim/full）
+- **背景**：原双 crate 工作区（`rupost` + `rupost-ai`）增加发布与维护摩擦；多值 Header（如多个 `Set-Cookie` 或同名自定义头）与非 UTF-8 响应头在多处分散处理易引发静默丢值或 panic。随后 CI/文档回归用户不需要 TUI/Web/AI，却默认链接 `ratatui` 等依赖，编译面与「交付物是文档与失败工件」叙事不对齐。
 - **决策**：
-  1. 合并为单包 `Cargo.toml`（`rupost-ai` 收归 `src/ai/core`），统一基于 `rustls` 静态编译分发零外部运行时单二进制。
-  2. 多值 Header 按 RFC 7230 规范收口至 `src/http/` SSOT，全链路统一 `from_utf8_lossy` 容错解码（生产代码受 `TO_STR_OK_INVENTORY` 棘轮守护）。
-- **影响**：跨平台离线交付极简（单二进制 ≤20MB），彻底消除非 UTF-8 响应导致的解析崩盘。
+  1. 维持**单包** `Cargo.toml`（`rupost-ai` 收归 `src/ai/core`），统一基于 `rustls` 静态编译、零外部运行时。
+  2. **单二进制语义修订（P0-1）**：默认 feature `cli-core` 为 slim CLI（测试/mock/history/replay/incident 等 CI 主路径）；可选 `tui` / `web` / `ai`；meta-feature `full = [cli-core, tui, web, ai]` 为 GitHub Release / `install.sh` / musl 静态产物的**一条全能单二进制**路径。不因 feature 切分拆成多 crate。
+  3. **依赖例外**：`axum`/`tower` 留在默认面（同源 `mock` 服务器依赖），仅 `ratatui`/`crossterm`/`ratatui-textarea`/`unicode-width`（`tui`）与 `tower-http`（`web` CORS）为可选；`ai` 为纯代码门控（无独立 AI crate）。
+  4. 多值 Header 按 RFC 7230 规范收口至 `src/http/` SSOT，全链路统一 `from_utf8_lossy` 容错解码（生产代码受 `TO_STR_OK_INVENTORY` 棘轮守护）。
+- **影响**：跨平台离线交付仍极简（`full` 单二进制 ≤20MB）；`cargo install` / 本地默认构建不再强制拉 TUI 依赖；未启用 feature 时对应子命令从 clap 表面省略，`--explain`/`--triage` 给出重建指引。
 
 ### ADR-014：Web 工作台源文件文本层编辑与四层可插拔架构
 - **状态**：`Accepted`（整合自 `executed_plans_digest.md §9`）

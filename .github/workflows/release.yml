@@ -99,6 +99,7 @@ jobs:
         with:
           bin: rupost
           target: ${{ matrix.target }}
+          features: full
           token: ${{ secrets.GITHUB_TOKEN }}
           ref: ${{ env.RELEASE_REF }}
 

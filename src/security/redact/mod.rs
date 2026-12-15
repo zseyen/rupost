@@ -91,10 +91,10 @@ pub use policy::RedactionPolicy;
 pub use policy::is_sensitive_key;
 pub use primitives::{
     DEFAULT_SNIPPET_MAX_BYTES, assertion_targets_sensitive_key, collect_sensitive_header_values,
-    mask_body_secrets, mask_header_map, mask_inline_secrets, mask_json_pii_value_in_place, mask_pii,
-    mask_urls, order_secret_values, redact_and_truncate_body, redact_assertion_value,
-    redact_explicit_secrets, redact_explicit_secrets_ordered, redact_free_text, redact_header_value,
-    redact_json_value, redact_url, truncate_chars, truncate_utf8_safe,
+    mask_body_secrets, mask_header_map, mask_inline_secrets, mask_json_pii_value_in_place,
+    mask_pii, mask_urls, order_secret_values, redact_and_truncate_body, redact_assertion_value,
+    redact_explicit_secrets, redact_explicit_secrets_ordered, redact_free_text,
+    redact_header_value, redact_json_value, redact_url, truncate_chars, truncate_utf8_safe,
 };
 
 #[cfg(test)]
@@ -574,9 +574,6 @@ ignore_keys = ["custom_cursor", "next_token"]
             headers.get("authorization").unwrap().as_bytes(),
             b"[REDACTED]"
         );
-        assert_eq!(
-            headers.get("x-note").unwrap().as_bytes(),
-            b"note-\xff-keep"
-        );
+        assert_eq!(headers.get("x-note").unwrap().as_bytes(), b"note-\xff-keep");
     }
 }

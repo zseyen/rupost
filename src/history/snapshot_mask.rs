@@ -57,14 +57,8 @@ fn mask_snapshot_assertion(
             a.expected = Some("[REDACTED]".to_string());
         }
     } else {
-        a.actual = a
-            .actual
-            .as_deref()
-            .map(|v| policy.mask_body_secrets(v));
-        a.expected = a
-            .expected
-            .as_deref()
-            .map(|v| policy.mask_body_secrets(v));
+        a.actual = a.actual.as_deref().map(|v| policy.mask_body_secrets(v));
+        a.expected = a.expected.as_deref().map(|v| policy.mask_body_secrets(v));
     }
     a.message = a
         .message

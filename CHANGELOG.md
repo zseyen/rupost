@@ -6,10 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-15
+
 ### Added
 
 - **复现包 `repro.http` 作用域占位变量（N2b / 方案 Y）**：新增 `HttpGenerator::generate_for_repro` 与 `ReproSecretAllocator`，将复现包 Header、URL Query/Fragment、JSON Body 与 `application/x-www-form-urlencoded` 表单体中未命中 T2 `@capture` 的凭据敏感字段统一模板化为 `{{repro_<slug>}}`（跨请求同值复用、同键异值递增、预占 `base_url` 与上游捕获名防止与本地 `.env` 撞车）；PII 字段保持 `***` 掩码且包内 0 明文凭据。
 - **URL Path 段 T2 链式溯源（F1 / W14 闭环）**：`src/generator/trace.rs` 与 `http.rs` 支持对 URL Path 整段执行精确匹配（兼容 `{{base_url}}/...` 与 `https://host:port/...`，支持订单号及 UUID 资源 ID 路径自动生成 `@capture` 与 `{{var}}`，同时以熵阈值避免 `/v1/items` 等短段误伤）。
+- **零构建双语产品官网（`website/` + GitHub Pages）**：新增静默零构建官网（中英切换、深浅主题、真实可运行示例与 CI 部署模板）、`.github/workflows/pages.yml` 与 `tests/website/landing_test.mjs` 契约门禁测试。
 
 ### Changed
 
@@ -27,7 +30,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 ### Fixed
 
 - **跳过静态/低熵响应头的 T2 误捕获（F4）**：`trace.rs` 过滤 `Content-Type`、`Cache-Control`、`Server`、`Access-Control-Allow-*` 等低熵传输响应头，避免生成无意义的 `@capture content_type`（保留 `Set-Cookie` 提取 `cookie.<name>` 与动态高熵头）。
-- **复现包 `manifest.json` 可移植相对路径（F5-a）与中性错误文案（F5-b）**：在 `src/utils/path_guard.rs` 新增 `to_portable_relative_path` SSOT，统一将 `LogArtifact.file_path` 与 `source_paths` 转为相对工作目录的 POSIX 路径（域外路径降级为仅文件名），消除本机绝对路径泄漏；`IncidentBundleError` 文案改为中性 `"故障复现包错误: {0}"`。
+- **跨平台路径归一化与复现包 `manifest.json` 可移植相对路径（F5-a）**：在 `src/utils/path_guard.rs` 统一 `strip_base_prefix`（懒加载 `canonicalize`）、`to_portable_relative_path` 与 `display_relative_to_cwd` SSOT，同时识别 Unix `/` 与 Windows 盘符路径并收敛 `report/contract.rs`、`runner/utils/path.rs`、`history/incident.rs` 与 `snapshot_io.rs`；`IncidentBundleError` 文案改为中性 `"故障复现包错误: {0}"`。
+- **修复测试插件硬链接并发权限竞态（`B-SIG9`）**：`tests/common/mock_plugin.rs` 将 `0o755` 权限设置前移至模板二进制原子发布之前，消除高并发 `execve` 期间偶发 `SIG9` 假红。
 - **诊断与断言体验清理（F6-a/b/c/d）**：消除 `diagnose` 内部多层 `"网络错误:"` 重复前缀；移除内联请求失败时的冗余 tracing `ERROR` 日志；修复数组 `contains` / `!contains` 失败提示语病并附带截断后的实际数组预览；`DiagnosticsProber::connect_tcp_staged` 支持遍历全部解析 IP 自动回退（解决双栈 `localhost` 仅连 `::1` 不回退 `127.0.0.1` 的问题）。
 
 ## [0.6.2] - 2026-12-09

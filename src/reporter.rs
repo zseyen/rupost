@@ -1,3 +1,8 @@
+//! 终端**呈现**层：单次/批量测试结果的彩色 stdout/stderr 渲染。
+//!
+//! 工件落盘（JSON/HTML/JUnit）在 [`crate::report`]；CLI 套件级编排（快照/
+//! 契约门禁/incident）在 `cli::suite_presenter`。本模块不生成 HTML/JSON 文件。
+
 use crate::runner::types::{TestResult, TestSummary};
 use crate::utils::{ResponseFormat, ResponseFormatter};
 use colored::Colorize;

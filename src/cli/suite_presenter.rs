@@ -1,4 +1,8 @@
-//! 测试套件结果呈现与落盘（CLI 表现层职责，从 `runner::app` 剥离）。
+//! CLI 套件级**终端呈现与落盘编排**（从 `runner::app` 剥离）。
+//!
+//! 职责边界：调用 [`rupost::reporter::TestReporter`] 做终端着色输出，调用
+//! [`rupost::report`] 写 JSON/HTML/JUnit 工件与契约基线；本模块不平行实现
+//! HTML/JSON 拼装。TUI/Web 宿主应复用同一 lib 门面，而非复制呈现逻辑。
 
 use colored::Colorize;
 use rupost::ai::triage::run_inline_triage;

@@ -22,6 +22,7 @@
 | [ADR-012](#adr-012-薄-agent-r0-cli-契约否决厚-agent-平台) | 薄 Agent R0 契约 | `Accepted` | 保持薄 CLI 契约（紧凑 JSON / 有界截断 / 明确错误码），否决 plan/apply、策略文件、Landlock、MCP×10 |
 | [ADR-013](#adr-013-rfc-7230-多值-header-ssotlossy-utf-8-与单二进制分发) | 单包单二进制、多值头与 UTF-8 保真 | `Accepted` | 合并单包、`rustls` 零外部运行时单二进制；多值 Header 收口 `src/http/` SSOT，非 UTF-8 统一 lossy 解码 |
 | [ADR-014](#adr-014-web-工作台源文件文本层编辑与四层可插拔架构) | Web 工作台定位与可插拔架构 | `Accepted` | Web 定位为执行结果消费与源文件文本编辑协作面（非网页版 Postman），`/save` 强制 AST 可执行门禁 |
+| [ADR-015](#adr-015-新产品特性默认落-cli-核心与-tuiweb-停增) | CLI 优先与 TUI/Web 停增 | `Accepted` | 新产品能力默认只进 CLI 核心；TUI/Web 仅复用 lib 端口或修正确性；features=`cli-core`/`tui`/`web`/`ai`/`full` 分层门禁 |
 
 ---
 
@@ -148,5 +149,14 @@
   2. `/api/v1/save` 强制执行 AST 解析门禁，保证磁盘上的文档永远可执行；默认可写，通过 `--readonly` 提供反向保护。
   3. 通过 `AssetProvider`、`DocumentStore`、`create_web_router` 纯函数保持四层可插拔，支持无头嵌入。
 - **影响**：Web 与 CLI/TUI 共享同一文件真相源，不产生独立数据库或私密集合格式。
+
+### ADR-015：新产品特性默认落 CLI 核心与 TUI/Web 停增
+- **状态**：`Accepted`（体量优化 P1-8 / P1-10）
+- **背景**：TUI + Web 生产代码与核心引擎同量级，但产品楔子是「文档即测 + 失败可移交」的 CLI/CI 路径；在宿主侧继续扩特性会稀释主叙事并拉长贡献者反馈环。
+- **决策**：
+  1. **新产品能力默认只进入 CLI 核心链**（解析 / 执行 / 断言 / 变量 / 报告工件 / incident / replay 等）；TUI / Web **禁止**平行扩张功能面，仅允许：① 复用已有 lib 端口接线；② 正确性 / 安全 / 崩溃类修复。
+  2. **报告职责命名**：`src/report/` = 可机读/落盘工件；`src/reporter.rs` 与 `cli/suite_presenter` = 终端呈现与套件编排。不新增第三套 HTML/JSON 拼装实现。
+  3. **集成测试分层**：PR 默认 `cargo test --workspace`（`default = ["cli-core"]`）覆盖核心（含 `runner_suite`、协议/日志 `protocol_tui_web_suite` 等）；`tui_web_suite` / `ai_suite` / `web_session_reuse_test` 经可选 features `tui` / `web` / `ai`（及 meta `full = ["cli-core","tui","web","ai"]`）绑定，由独立 CI job 与 nightly 跑全量。feature 名与 RUP-4 / P0-1 生产依赖门控对齐，冲突时 rebase 组合。
+- **影响**：贡献者默认反馈环变快；UI/AI 覆盖不砍，只从 PR 必跑集合移到显式 feature/job。
 
 

@@ -1,3 +1,14 @@
+//! AI 创作期增强集成套件（可选门禁）。
+//!
+//! 默认 `cargo test --workspace` **不编译**本二进制（`required-features = ["ai"]`）。
+//! 跑法：
+//!
+//! ```bash
+//! cargo test --features full --test ai_suite
+//! # 或
+//! cargo test --features ai --test ai_suite
+//! ```
+
 #[allow(dead_code)]
 mod common;
 

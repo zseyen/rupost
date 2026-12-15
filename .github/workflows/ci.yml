@@ -109,7 +109,7 @@ jobs:
           cache-on-failure: true
       - name: Build Debug Binary (Full Symbols)
         run: cargo build --workspace --bins
-      - name: Run Tests
+      - name: Run Tests (PR core — excludes optional tui/web/ai suites)
         run: cargo test --workspace
       - name: Upload Debug Binary Artifact
         # 即使某个测试出现失败，只要构建产物生成即执行上传，便于开发者拉取二进制进行本地复现排障
@@ -120,6 +120,30 @@ jobs:
           path: ${{ matrix.bin_path }}
           retention-days: 7
           if-no-files-found: ignore
+
+  # P1-10：TUI/Web/AI 集成套件（feature 绑定；与 PR 核心门禁分离，覆盖不砍）
+  test-ui-ai:
+    name: Optional UI/AI Suites (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: ui-ai
+      - name: Run tui/web/ai integration suites
+        run: |
+          cargo test --features full \
+            --test tui_web_suite \
+            --test ai_suite \
+            --test web_session_reuse_test
 
   # Job 4: WP-2 可信度——Web 前端无依赖原生单测（本地 make test-web 的 CI 事实化，
   # 独立 Ubuntu job：node --test 零 npm 依赖，不进三平台 matrix）

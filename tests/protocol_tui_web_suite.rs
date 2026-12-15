@@ -1,3 +1,9 @@
+//! 协议 / 日志集成套件（PR 核心门禁）。
+//!
+//! TUI/Web 工作台用例已拆至 `tui_web_suite`（需 `--features tui,web` 或 `full`）。
+//! 套件文件名保留 `protocol_tui_web_suite` 以免打断既有路径引用；语义上本二进制
+//! 只覆盖协议与取证链路。
+
 #![allow(clippy::collapsible_if, clippy::result_large_err)]
 #[allow(dead_code)]
 mod common;
@@ -24,17 +30,5 @@ mod resource_lifecycle_test;
 mod sse_assertion_test;
 #[path = "protocol_tui_web_suite/sse_stream_resilience_test.rs"]
 mod sse_stream_resilience_test;
-#[path = "protocol_tui_web_suite/tui_features_full_test.rs"]
-mod tui_features_full_test;
-#[path = "protocol_tui_web_suite/tui_key_actions_test.rs"]
-mod tui_key_actions_test;
-#[path = "protocol_tui_web_suite/tui_smoke_test.rs"]
-mod tui_smoke_test;
-#[path = "protocol_tui_web_suite/tui_ws_session_test.rs"]
-mod tui_ws_session_test;
-#[path = "protocol_tui_web_suite/web_api_integration_test.rs"]
-mod web_api_integration_test;
-#[path = "protocol_tui_web_suite/web_security_test.rs"]
-mod web_security_test;
 #[path = "protocol_tui_web_suite/websocket_integration_test.rs"]
 mod websocket_integration_test;

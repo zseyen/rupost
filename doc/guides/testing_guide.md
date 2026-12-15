@@ -213,15 +213,16 @@ chmod +x tests/verify_features.sh
 ### 6.1 运行所有 Rust 原生测试
 在项目根目录下，直接运行 cargo 测试指令：
 ```bash
-cargo test
+cargo test --workspace          # PR 核心门禁（不含可选 TUI/Web/AI 套件）
+make test-ui-ai                 # 或：cargo test --features full --test tui_web_suite --test ai_suite --test web_session_reuse_test
 ```
 
 `tests/incident_bundle_test.rs`（复现包契约+digests）、`tests/source_location_test.rs`（行号定位）、`tests/ast_command_test.rs`（AST 桥）、`tests/contract_drift_test.rs`（契约漂移基线）、`tests/plugin_validate_test.rs`（作者校验）、`tests/cli_plugin_route_test.rs`（RUPOST_BIN 注入）、SSE/WS 行号断言（sse_assertion/websocket_integration 各一）均已入库；exit 2 三来源鉴别指针见 debug_guide §7.3；CI 侧：Web 前端无依赖原生单测已进独立 `web-assets` job（`node --test tests/web/app_test.mjs`，
-与本地 `make test-web` 同口径）。差异化 Phase 0/1 批次新增守护：
+与本地 `make test-web` 同口径）；TUI/Web/AI 集成套件进独立 `test-ui-ai` job（`--features full`）。差异化 Phase 0/1 批次新增守护：
 * `tests/incident_bundle_test.rs` — 故障复现包端到端契约（失败 exit 1 + 三文件 + manifest 契约精确 + 原始凭据零泄漏 + `replay` 直接消费 + 全绿不建目录 + 目标已存在/symlink 拒绝保护）；
-* `tests/web_session_reuse_test.rs::test_web_session_does_not_share_captured_variables_between_clients` — Web 双浏览器会话隔离守护（A1：跨客户端不得互读 Cookie 或 `@capture` 变量；已通过临时破坏隔离验证会确定性变红）。
+* `tests/web_session_reuse_test.rs` — Web 双浏览器会话隔离守护（需 `--features web` 或 `full`；A1：跨客户端不得互读 Cookie 或 `@capture` 变量）。
 
-> **注意口径**：lib 侧改动验证 `cargo test --lib <filter>`；bin 侧（cli/main）改动必须 `cargo test --bin rupost`；默认 `cargo test` 不覆盖 workspace 子 crate 测试——门禁口径统一为 `cargo test --workspace`（development_standards §3.6）。
+> **注意口径**：lib 侧改动验证 `cargo test --lib <filter>`；bin 侧（cli/main）改动必须 `cargo test --bin rupost`；默认 `cargo test --workspace` 为 PR 核心门禁；可选 UI/AI 套件见 [CONTRIBUTING §2.1](../../CONTRIBUTING.md)。
 
 ### 6.2 运行代码覆盖率统计
 **一键入口（推荐）**：仓库根目录提供 `make coverage`（DX 批交付，本地可选、不进 CI 门禁）：

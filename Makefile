@@ -3,17 +3,17 @@
 # 用法：`make help` 查看目标清单。开发规范见 doc/dev/development_standards.md；
 # 待办与排期统一走 GitHub Issues，本文件仅服务本地 DX，Windows CI 路径不依赖它。
 
-.PHONY: help gate gate-nextest gate-fast gate-all examples features build coverage test-web
+.PHONY: help gate gate-nextest gate-fast gate-all examples features build coverage test-web test-ui-ai
 
 help: ## 目标清单（注释即文档）
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36mmake %-12s\033[0m %s\n", $$1, $$2}'
 
-gate: ## 完整门禁：fmt --check → clippy -D warnings → cargo test（fail-fast）
+gate: ## 完整门禁：fmt --check → clippy -D warnings → cargo test 核心（fail-fast）
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
 	cargo test --workspace
 
-gate-nextest: ## 并行全量门禁（比 cargo test 快 3-5 倍，需安装 cargo-nextest）
+gate-nextest: ## 并行核心门禁（比 cargo test 快 3-5 倍，需安装 cargo-nextest）
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
 	cargo nextest run --profile default
@@ -22,10 +22,17 @@ gate-fast: ## 编辑中间态快速自检：仅 fmt + clippy
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-gate-all: ## gate + 两个 L3 脚本（功能特性 + examples 外网冒烟；发版前必跑）
+gate-all: ## gate + UI/AI 可选套件 + 两个 L3 脚本（发版前必跑）
 	$(MAKE) gate
+	$(MAKE) test-ui-ai
 	./tests/verify_features.sh
 	./examples/run_all.sh
+
+test-ui-ai: ## 可选 TUI/Web/AI 集成套件（需 --features full；见 CONTRIBUTING §2.1）
+	cargo test --features full \
+		--test tui_web_suite \
+		--test ai_suite \
+		--test web_session_reuse_test
 
 examples: ## 单独跑 examples 全量冒烟（tests/verify_features.sh 的外网部分）
 	./examples/run_all.sh

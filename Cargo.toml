@@ -43,6 +43,34 @@ pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }.zip"
 name = "rupost"
 path = "src/lib.rs"
 
+# Optional surface areas (RUP-4 / P0-1 + P1-10). Names locked to compose with
+# Cargo features split: default=`cli-core`; optional `tui`/`web`/`ai`; meta `full`.
+# Until production deps are feature-gated on that PR, these flags primarily
+# control which optional integration suites are built (see [[test]] below).
+[features]
+default = ["cli-core"]
+cli-core = []
+tui = []
+web = []
+ai = []
+full = ["cli-core", "tui", "web", "ai"]
+
+# Optional UI/AI integration binaries — omitted from default `cargo test`.
+[[test]]
+name = "tui_web_suite"
+path = "tests/tui_web_suite.rs"
+required-features = ["tui", "web"]
+
+[[test]]
+name = "ai_suite"
+path = "tests/ai_suite.rs"
+required-features = ["ai"]
+
+[[test]]
+name = "web_session_reuse_test"
+path = "tests/web_session_reuse_test.rs"
+required-features = ["web"]
+
 [dependencies]
 chrono = { version = "0.4.43", features = ["serde"] }
 clap = { version = "4.5.54", features = ["derive"] }

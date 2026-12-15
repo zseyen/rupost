@@ -15,7 +15,9 @@ pub mod parser;
 pub mod platform;
 pub mod plugin;
 pub mod preflight;
+/// 测试工件（JSON/HTML/JUnit/契约）；终端呈现见 [`reporter`]。
 pub mod report;
+/// 终端彩色呈现；工件落盘见 [`report`]，CLI 套件编排见 `cli::suite_presenter`。
 pub mod reporter;
 pub mod runner;
 pub mod security;

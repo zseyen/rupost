@@ -10,6 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 - **脱敏出口 SSOT 收口（P0-4）**：history 快照掩码、replay Smart Diff 路径键掩码、预检 detail 出口统一强制经 `RedactionPolicy`（`mask_header_map` / `mask_value_by_key_path` / `mask_assertion_expression` / `mask_free_text_with_explicit_secrets`）；删除 `replayer/diff` 平行 `mask_by_key` 与 `snapshot_mask` 内平行 Header/断言表达式实现，自由函数 `redact_assertion_value` 改为委托内置策略全量自由文本脱敏。
 - **显式密钥按值擦除优先于自由文本启发式**：`mask_free_text_with_explicit_secrets`、explain 断言面与 snapshot 出口统一「先精确替换、再 PII/内联形态掩码」，避免手机号等规则切开回显凭据后精确替换失配残留前后缀。
+- **贡献者门禁分层（P1-8 / P1-9 / P1-10）**：新产品特性默认只进 CLI 核心（ADR-015）；`report/` = 工件、`reporter`/`suite_presenter` = 终端呈现；TUI/Web/AI 集成套件经 Cargo features `cli-core`/`tui`/`web`/`ai`/`full` 从默认 `cargo test` 拆出，由 CI `test-ui-ai`、nightly 与 `tests/release_preflight.sh` 覆盖（协议/SSE/WS 仍在 PR 核心门禁）。
 
 ## [0.6.2] - 2026-12-09
 

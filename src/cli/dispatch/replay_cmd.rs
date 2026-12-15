@@ -4,10 +4,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process;
 
+#[cfg(feature = "ai")]
 use colored::Colorize;
 use rupost::Result;
+#[cfg(not(feature = "ai"))]
+use rupost::RupostError;
+#[cfg(feature = "ai")]
 use rupost::ai::config as ai_config;
+#[cfg(feature = "ai")]
 use rupost::ai::explain::ExplainSession;
+#[cfg(feature = "ai")]
 use rupost::ai::rules::context_from_replay_entry;
 use rupost::history::incident::open_incident_bundle;
 use rupost::logs::collect::{LogCollectOptions, build_query, render_excerpt};
@@ -18,6 +24,13 @@ use super::collect_result_blocking;
 use crate::cli::commands::ReplayArgs;
 
 pub(super) async fn run_replay_cmd(args: ReplayArgs) -> Result<()> {
+    #[cfg(not(feature = "ai"))]
+    if args.explain {
+        return Err(RupostError::FeatureRequired(
+            "replay --explain 需要 cargo feature `ai`（或 `full`）。重装示例：cargo install rupost --features full"
+                .into(),
+        ));
+    }
     let mut replayer = ReplayExecutor::new(args.target, args.verbose)?;
     if let Some(keys) = args.ignore_fields {
         let parsed: Vec<String> = keys
@@ -88,6 +101,7 @@ pub(super) async fn run_replay_cmd(args: ReplayArgs) -> Result<()> {
     }
 
     // P1 AI 接线：失败条目就地归因（规则版基线 + AI 增强；B1 降级语义同 t --explain）
+    #[cfg(feature = "ai")]
     if args.explain && report.failed > 0 {
         let mut session = ExplainSession::new();
         let client = match ai_config::resolve().await {

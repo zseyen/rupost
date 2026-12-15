@@ -24,9 +24,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# 1. 编译最新的二进制
-echo -e "${BLUE}[*] 正在编译 RuPost 二进制程序...${NC}"
-cargo build --release
+# 1. 编译最新的二进制（full：冒烟覆盖 web/tui/ai 子命令）
+echo -e "${BLUE}[*] 正在编译 RuPost 二进制程序 (--features full)...${NC}"
+cargo build --release --features full
 
 REPO_ROOT="$(pwd)"
 RUPOST_BIN="${RUPOST_BIN:-$REPO_ROOT/target/release/rupost}"

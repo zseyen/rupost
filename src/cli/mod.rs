@@ -130,7 +130,11 @@ pub fn parse_cli() -> Cli {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::commands::{ExportArgs, TuiArgs, WebArgs};
+    use crate::cli::commands::ExportArgs;
+    #[cfg(feature = "tui")]
+    use crate::cli::commands::TuiArgs;
+    #[cfg(feature = "web")]
+    use crate::cli::commands::WebArgs;
     use crate::cli::runner::RunParams;
 
     #[test]
@@ -413,33 +417,7 @@ mod tests {
         assert!(Cli::try_parse_from(["rupost", "i"]).is_ok());
         assert!(Cli::try_parse_from(["rupost", "template"]).is_ok());
 
-        // 3. Web --allowed-hosts 逗号分隔多值（value_delimiter = ','）
-        let cli = Cli::try_parse_from([
-            "rupost",
-            "web",
-            "--allowed-hosts",
-            "a.example.com,b.example.com",
-        ])
-        .expect("web delimiter must parse");
-        let Some(Commands::Web(args)) = cli.command else {
-            panic!("expected Web subcommand");
-        };
-        let WebArgs { allowed_hosts, .. } = args;
-        assert_eq!(
-            allowed_hosts,
-            vec!["a.example.com".to_string(), "b.example.com".to_string()],
-            "comma-separated hosts must split via value_delimiter"
-        );
-
-        // 4. Web 自定义短参 -d（与全局 --debug 无短参语义不冲突）
-        let cli =
-            Cli::try_parse_from(["rupost", "web", "-d", "./docs"]).expect("web -d must parse");
-        let Some(Commands::Web(args)) = cli.command else {
-            panic!("expected Web subcommand");
-        };
-        let WebArgs { dir, .. } = args;
-        assert_eq!(dir, "./docs");
-
+        // 3–4. Web 表面契约见 feature = "web" 专用测试
         // 5. 根命令 trailing_var_arg + allow_hyphen_values：内联请求整体入 args
         let cli = Cli::try_parse_from(["rupost", "GET", "http://example.com", "-H", "X: 1"])
             .expect("inline request must parse via trailing var arg");
@@ -449,6 +427,7 @@ mod tests {
 
     /// R2 验收（TUI 流式调试 PRD）：`tui` 子命令的 --env/--var/--env-file 解析
     /// 与 TuiOptions 组装映射。变量允许多次 --var 累积；file 为可选位置参数。
+    #[cfg(feature = "tui")]
     #[test]
     fn test_tui_args_parse_and_options_mapping() {
         let cli = Cli::try_parse_from([
@@ -500,6 +479,7 @@ mod tests {
     }
 
     /// R2：无参 `tui` 的默认值（file/env/env_file 均空、vars 空集）
+    #[cfg(feature = "tui")]
     #[test]
     fn test_tui_defaults_without_file() {
         let cli = Cli::try_parse_from(["rupost", "tui"]).expect("bare tui must parse");
@@ -520,6 +500,36 @@ mod tests {
         assert!(cookie_file.is_none());
     }
 
+    #[cfg(feature = "web")]
+    #[test]
+    fn test_web_surface_delimiter_and_short_dir() {
+        let cli = Cli::try_parse_from([
+            "rupost",
+            "web",
+            "--allowed-hosts",
+            "a.example.com,b.example.com",
+        ])
+        .expect("web delimiter must parse");
+        let Some(Commands::Web(args)) = cli.command else {
+            panic!("expected Web subcommand");
+        };
+        let WebArgs { allowed_hosts, .. } = args;
+        assert_eq!(
+            allowed_hosts,
+            vec!["a.example.com".to_string(), "b.example.com".to_string()],
+            "comma-separated hosts must split via value_delimiter"
+        );
+
+        let cli =
+            Cli::try_parse_from(["rupost", "web", "-d", "./docs"]).expect("web -d must parse");
+        let Some(Commands::Web(args)) = cli.command else {
+            panic!("expected Web subcommand");
+        };
+        let WebArgs { dir, .. } = args;
+        assert_eq!(dir, "./docs");
+    }
+
+    #[cfg(feature = "web")]
     #[test]
     fn test_web_command_parsing_and_defaults() {
         // 默认参数
@@ -584,6 +594,7 @@ mod tests {
     }
 
     /// --dev 旗标解析（执行层的回环强制在 run_web_server，集成测试覆盖）
+    #[cfg(feature = "web")]
     #[test]
     fn test_web_dev_flag_parse() {
         let cli = Cli::try_parse_from(["rupost", "web", "--dev"]).expect("bare --dev must parse");

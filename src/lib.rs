@@ -1,3 +1,4 @@
+#[cfg(feature = "ai")]
 pub mod ai;
 pub mod assertion;
 pub mod diagnostics;
@@ -24,6 +25,7 @@ pub mod security;
 pub mod template;
 pub mod utils;
 pub mod variable;
+#[cfg(feature = "web")]
 pub mod web;
 pub mod ws;
 
@@ -46,4 +48,5 @@ pub fn install_broken_pipe_guard() {
     }));
 }
 
+#[cfg(feature = "tui")]
 pub mod tui;

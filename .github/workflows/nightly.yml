@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: workspace tests (core + optional UI/AI via full)
+      - name: workspace tests (full — core + optional UI/AI)
         run: cargo test --workspace --features full --quiet
       - name: verify_features (15 步核心特性冒烟)
         run: bash tests/verify_features.sh

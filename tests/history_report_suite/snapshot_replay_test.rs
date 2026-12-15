@@ -881,6 +881,7 @@ async fn test_smart_diff_cli_fourth_form_and_escapes() {
 }
 
 /// P1 AI 接线：`replay --explain` 无 Key 降级——规则版出现、AI 段不出现、exit 码仍由比对决定
+#[cfg(feature = "ai")]
 #[tokio::test]
 async fn test_replay_explain_no_key_degradation() {
     let mock_server = MockServer::start().await;

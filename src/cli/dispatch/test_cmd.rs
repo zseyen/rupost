@@ -83,6 +83,13 @@ pub(super) async fn run_test_cmd(
 
     // --explain 兼容环境变量开关（flag 未传时 RUPOST_AI_EXPLAIN=1/true/yes/on 生效）
     let explain_enabled = explain || env_flag_enabled("RUPOST_AI_EXPLAIN");
+    #[cfg(not(feature = "ai"))]
+    if explain_enabled || triage {
+        return Err(RupostError::FeatureRequired(
+            "--explain/--triage 需要 cargo feature `ai`（或 `full`）。重装示例：cargo install rupost --features full"
+                .into(),
+        ));
+    }
     // --timing 仅支持 off（02-artifact-contract-for-plugins.md §2 契约：none = 未采集）；未知模式按语法错误 exit 2
     let timing_off = match timing.as_deref() {
         None => false,

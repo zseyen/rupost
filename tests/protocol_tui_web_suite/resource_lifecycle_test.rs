@@ -9,12 +9,14 @@
 //! 反假守护检验：把 stop_server 的 shutdown 调用删掉 → 端口占用断言变红；
 //! 把 perform_prune 的年龄比较反转 → 幸存断言变红。
 
+#[cfg(feature = "web")]
 use std::net::TcpListener;
 use std::path::Path;
 use std::time::Duration;
 
 /// 最小 mock 文档：一个带条件变体 + 默认分支的 ```http 卡片
 /// （格式与 tests/web_api_integration_test.rs 的 mock 用例同源）
+#[cfg(feature = "web")]
 const MOCK_DOC: &str = r#"# Mock Doc
 
 ```http
@@ -36,6 +38,7 @@ Content-Type: application/json
 "#;
 
 /// Mock 启停的端口生命周期：占用 → 停止即释放 → 同端口可重启 → 登记簿清空。
+#[cfg(feature = "web")]
 #[tokio::test]
 async fn mock_server_stop_frees_port_and_allows_restart() {
     use rupost::web::mock_manager::WebMockManager;

@@ -2,7 +2,9 @@
 //! 全部复用既有 lib 公开入口，TUI 侧仅做编排与错误浮出。
 
 use super::state::AppState;
+#[cfg(feature = "ai")]
 use crate::ai::AssertionTranslator;
+#[cfg(feature = "ai")]
 use crate::ai::config::resolve as resolve_ai_config;
 use crate::diagnostics::BufferedWarningSink;
 use crate::middleware::ERR_COOKIE_PERSIST;
@@ -181,6 +183,7 @@ pub async fn toggle_mock_server(state: &mut AppState, event_tx: &Sender<TuiEvent
 }
 
 /// R12：AI 断言翻译（`I` 键模态提交后）。结果经事件回流插入编辑器。
+#[cfg(feature = "ai")]
 pub fn spawn_ai_assert(event_tx: &Sender<TuiEvent>, text: &str) {
     let text = text.to_string();
     let tx = event_tx.clone();
@@ -201,6 +204,20 @@ pub fn spawn_ai_assert(event_tx: &Sender<TuiEvent>, text: &str) {
                     .await;
             }
         }
+    });
+}
+
+/// 无 `ai` feature 时：TUI 仍可打开 AI 断言模态，提交后给出可操作重建指引。
+#[cfg(not(feature = "ai"))]
+pub fn spawn_ai_assert(event_tx: &Sender<TuiEvent>, _text: &str) {
+    let tx = event_tx.clone();
+    tokio::spawn(async move {
+        let _ = tx
+            .send(TuiEvent::AiAssertDone(Err(
+                "AI assert requires cargo feature `ai` (or `full`); rebuild with --features full"
+                    .into(),
+            )))
+            .await;
     });
 }
 

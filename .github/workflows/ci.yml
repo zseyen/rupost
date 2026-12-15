@@ -86,20 +86,35 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   # Job 3: 多平台编译、全量测试与调试版本工件直出 (Linux / macOS / Windows)
+  # P0-1：Ubuntu 覆盖 default(cli-core) + full；macOS/Windows 跑 full（发布等价面）
   test:
-    name: Test & Debug Artifact (${{ matrix.os }})
+    name: Test & Debug Artifact (${{ matrix.os }}${{ matrix.features_label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
+            cargo_features: ""
+            features_label: " / default"
             bin_path: target/debug/rupost
+            artifact_suffix: default
+          - os: ubuntu-latest
+            cargo_features: "--features full"
+            features_label: " / full"
+            bin_path: target/debug/rupost
+            artifact_suffix: full
           - os: macos-latest
+            cargo_features: "--features full"
+            features_label: " / full"
             bin_path: target/debug/rupost
+            artifact_suffix: full
           - os: windows-latest
+            cargo_features: "--features full"
+            features_label: " / full"
             bin_path: target/debug/rupost.exe
+            artifact_suffix: full
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust
@@ -107,18 +122,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          key: test-${{ matrix.artifact_suffix }}
       - name: Build Debug Binary (Full Symbols)
-        run: cargo build --workspace --bins
+        run: cargo build --workspace --bins ${{ matrix.cargo_features }}
       # PR 核心门禁刻意不含 tui_web_suite / ai_suite / web_session_reuse_test
       # （required-features）；可选覆盖见下方 test-ui-ai job 与 tests/release_preflight.sh。
-      - name: Run Tests (PR core — excludes optional tui/web/ai suites)
-        run: cargo test --workspace
+      # matrix.cargo_features="" = slim cli-core；`--features full` = 发布等价面。
+      - name: Run Tests (PR core — optional suites need features)
+        run: cargo test --workspace ${{ matrix.cargo_features }}
       - name: Upload Debug Binary Artifact
         # 即使某个测试出现失败，只要构建产物生成即执行上传，便于开发者拉取二进制进行本地复现排障
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rupost-debug-${{ matrix.os }}-${{ github.sha }}
+          name: rupost-debug-${{ matrix.os }}-${{ matrix.artifact_suffix }}-${{ github.sha }}
           path: ${{ matrix.bin_path }}
           retention-days: 7
           if-no-files-found: ignore
@@ -227,7 +244,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binary
-        run: cargo build --release --bin rupost
+        run: cargo build --release --features full --bin rupost
       - name: Install pytest
         run: pip install pytest
       - name: Run heterogeneous blackbox suite
@@ -252,7 +269,7 @@ jobs:
       - name: Install musl toolchain (gcc + cmake for aws-lc-rs)
         run: sudo apt-get update && sudo apt-get install -y musl-tools cmake
       - name: Build Static Release Binary
-        run: cargo build --release --target x86_64-unknown-linux-musl --bin rupost
+        run: cargo build --release --features full --target x86_64-unknown-linux-musl --bin rupost
       - name: Verify Static Linking (no dynamic deps)
         run: |
           FILE_OUT=$(file target/x86_64-unknown-linux-musl/release/rupost)

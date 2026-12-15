@@ -167,6 +167,7 @@ async fn test_var_state_never_overrides_explicit_var() {
 }
 
 /// R-3（TUI 语义在 lib 层锁定）：响应到达即承接捕获，断言失败不影响变量承接。
+#[cfg(feature = "tui")]
 #[test]
 fn test_capture_merge_survives_failed_assertions() {
     use rupost::tui::state::AppState;

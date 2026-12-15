@@ -1,6 +1,7 @@
 //! 子命令参数定义（解耦提案 v2 Phase 4）：每个变体一个文件，Args 结构体承载参数。
 //! CLI 表面契约由 cli/mod.rs 的表驱动测试与表面契约测试锁定，迁移不得漂移。
 
+#[cfg(feature = "ai")]
 mod ai;
 mod diagnose;
 mod export;
@@ -13,9 +14,12 @@ mod mock;
 pub(crate) mod preflight;
 mod replay;
 mod test;
+#[cfg(feature = "tui")]
 mod tui;
+#[cfg(feature = "web")]
 mod web;
 
+#[cfg(feature = "ai")]
 pub use ai::AiCommands;
 pub use diagnose::DiagnoseArgs;
 pub use export::ExportArgs;
@@ -36,7 +40,9 @@ pub use mock::MockArgs;
 pub use preflight::PreflightArgs;
 pub use replay::ReplayArgs;
 pub use test::TestArgs;
+#[cfg(feature = "tui")]
 pub use tui::TuiArgs;
+#[cfg(feature = "web")]
 pub use web::WebArgs;
 
 use clap::{Parser, Subcommand};
@@ -95,10 +101,12 @@ pub enum Commands {
     Ast(AstArgs),
 
     /// [optional] Start the live-doc Web workbench
+    #[cfg(feature = "web")]
     #[command(alias = "w")]
     Web(WebArgs),
 
     /// [optional] AI assisted authoring (degrades without API key)
+    #[cfg(feature = "ai")]
     Ai {
         #[command(subcommand)]
         command: AiCommands,
@@ -121,6 +129,7 @@ pub enum Commands {
     },
 
     /// [optional] Start interactive terminal UI (TUI) mode
+    #[cfg(feature = "tui")]
     Tui(TuiArgs),
 }
 

@@ -81,14 +81,21 @@ impl ExplainSession {
             .filter(|a| !a.passed)
             .map(|a| FailedAssertionInfo {
                 raw: mask_own(&a.raw),
-                // Gap Review P1-2：expected/actual/message 可能携带响应体敏感值
-                expected: redact_assertion_value(
-                    &a.raw,
-                    (!a.expected.is_empty()).then_some(a.expected.as_str()),
-                )
-                .map(|v| mask_own(&v)),
-                actual: redact_assertion_value(&a.raw, a.actual.as_deref()).map(|v| mask_own(&v)),
-                message: redact_assertion_value(&a.raw, a.message.as_deref()).map(|v| mask_own(&v)),
+                // Gap Review P1-2：expected/actual/message 可能携带响应体敏感值。
+                // 必须先 mask_own 再走 redact_assertion_value（全量自由文本脱敏）：
+                // 若顺序颠倒，PII/内联规则可能切开回显凭据，精确替换失配留前后缀。
+                expected: {
+                    let pre = (!a.expected.is_empty()).then(|| mask_own(&a.expected));
+                    redact_assertion_value(&a.raw, pre.as_deref())
+                },
+                actual: {
+                    let pre = a.actual.as_deref().map(mask_own);
+                    redact_assertion_value(&a.raw, pre.as_deref())
+                },
+                message: {
+                    let pre = a.message.as_deref().map(mask_own);
+                    redact_assertion_value(&a.raw, pre.as_deref())
+                },
             })
             .collect();
 
@@ -520,6 +527,50 @@ mod tests {
             "回显凭据整串必须被按值掩码（N4 出口闭环 A1）: {dump}"
         );
         assert!(dump.contains("[REDACTED]"), "按值掩码必须实际发生: {dump}");
+    }
+
+    /// Bugbot #36：断言 expected/actual/message 必须先 mask_own 再走
+    /// `redact_assertion_value` 全量自由文本脱敏。含手机号形态的回显凭据若
+    /// 顺序颠倒会被 `mask_pii` 切开，精确替换失配留下 `sess_` / `_tail`。
+    #[test]
+    fn test_build_context_masks_pii_split_prone_own_secret_in_assertions() {
+        use crate::history::RequestSnapshot;
+        const SECRET: &str = "sess_13800138000_tail";
+        let mut r = failed_result(1, "http://api.local/v1/echo", 200);
+        r.request = Some(RequestSnapshot {
+            method: "GET".to_string(),
+            url: "http://api.local/v1/echo".to_string(),
+            headers: {
+                let mut h = HeaderMap::new();
+                h.insert(
+                    reqwest::header::HeaderName::from_static("authorization"),
+                    reqwest::header::HeaderValue::from_static(SECRET),
+                );
+                h
+            },
+            body: None,
+            timeout: None,
+            redacted_var_hints: Vec::new(),
+        });
+        r.assertions.push(AssertionResult::failure(
+            "body.note == \"x\"".to_string(),
+            SECRET.to_string(),
+            format!("got {SECRET}"),
+            format!("mismatch near {SECRET}"),
+        ));
+
+        let ctx = ExplainSession::build_context(&r);
+        let a = ctx
+            .failed_assertions
+            .iter()
+            .find(|fa| fa.raw.contains("body.note"))
+            .expect("assertion present");
+        let dump = format!("{:?}{:?}{:?}", a.expected, a.actual, a.message);
+        assert!(
+            !dump.contains("sess_") && !dump.contains("_tail") && !dump.contains("13800138000"),
+            "PII carve-out must not defeat own-credential replace: {dump}"
+        );
+        assert!(dump.contains("[REDACTED]"), "{dump}");
     }
 
     /// A1 补充：sanitize 兜底此前漏 guard `log_excerpt` 字段——日志取证摘要中的

@@ -442,6 +442,133 @@ impl RedactionPolicy {
         }
     }
 
+    /// 按路径叶子键名掩码差异/展示值（replay Smart Diff 与断言路径同源）：
+    /// 路径命中敏感键 → 值整体 `[REDACTED]`，否则原样返回。
+    pub fn mask_value_by_key_path(&self, path: &str, value: &str) -> String {
+        if self.assertion_targets_sensitive_key(path) {
+            "[REDACTED]".to_string()
+        } else {
+            value.to_string()
+        }
+    }
+
+    /// 显式密钥按值擦除**先于**自由文本全量脱敏（预检 detail / 回显凭据出口）。
+    /// 顺序不可反：`mask_pii` / `mask_inline_secrets` 若先改写凭据子串，
+    /// 后续精确替换将失配，残留前后缀（Bugbot #36）。
+    pub fn mask_free_text_with_explicit_secrets(&self, text: &str, secrets: &[String]) -> String {
+        self.mask_free_text_and_secrets(&super::primitives::redact_explicit_secrets(text, secrets))
+    }
+
+    /// 判断断言表达式**引号外**标识符是否命中敏感键（跳过字符串字面量内的词，
+    /// 避免 `body.name == "token"` 误伤；与分词版 `assertion_targets_sensitive_key` 互补）。
+    pub fn expression_references_sensitive_field(&self, expr: &str) -> bool {
+        let mut in_quote: Option<char> = None;
+        let mut escaped = false;
+        let mut ident = String::new();
+        let flush_ident = |buf: &mut String, policy: &Self| -> bool {
+            if buf.is_empty() {
+                return false;
+            }
+            let hit = policy.is_sensitive(buf);
+            buf.clear();
+            hit
+        };
+
+        for ch in expr.chars() {
+            if let Some(q) = in_quote {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    in_quote = None;
+                }
+                continue;
+            }
+            if ch == '"' || ch == '\'' {
+                if flush_ident(&mut ident, self) {
+                    return true;
+                }
+                in_quote = Some(ch);
+            } else if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+                ident.push(ch);
+            } else if flush_ident(&mut ident, self) {
+                return true;
+            }
+        }
+        flush_ident(&mut ident, self)
+    }
+
+    /// 替换表达式中的字符串字面量为 `"[REDACTED]"`，保留字段名与比较符便于排障
+    pub fn redact_quoted_literals(expr: &str) -> String {
+        let mut out = String::with_capacity(expr.len());
+        let mut in_quote: Option<char> = None;
+        let mut escaped = false;
+        for ch in expr.chars() {
+            if let Some(q) = in_quote {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == q {
+                    out.push_str("[REDACTED]");
+                    out.push(ch);
+                    in_quote = None;
+                }
+            } else {
+                out.push(ch);
+                if ch == '"' || ch == '\'' {
+                    in_quote = Some(ch);
+                }
+            }
+        }
+        out
+    }
+
+    /// 断言表达式出口：敏感字段引用 → 字面量打码；否则自由文本全量脱敏
+    pub fn mask_assertion_expression(&self, expr: &str) -> String {
+        if self.expression_references_sensitive_field(expr) {
+            Self::redact_quoted_literals(expr)
+        } else {
+            self.mask_free_text_and_secrets(expr)
+        }
+    }
+
+    /// 敏感 Header 非 UTF-8 强制 `[REDACTED]` + 敏感值掩码；
+    /// 多值 Header（Set-Cookie 等同名多值）逐值掩码，结构保真。
+    pub fn mask_header_map(&self, map: &mut reqwest::header::HeaderMap) {
+        let mut last_name: Option<reqwest::header::HeaderName> = None;
+        let drained: Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> = map
+            .drain()
+            .filter_map(|(name, value)| {
+                if let Some(n) = name {
+                    last_name = Some(n);
+                }
+                last_name.clone().map(|n| (n, value))
+            })
+            .collect();
+        for (name, value) in drained {
+            match value.to_str() {
+                Ok(val) => {
+                    let masked = self.redact_header_value(name.as_str(), val);
+                    if let Ok(hv) = reqwest::header::HeaderValue::from_str(&masked) {
+                        map.append(name, hv);
+                    }
+                }
+                Err(_) => {
+                    if self.is_sensitive(name.as_str()) {
+                        map.append(
+                            name,
+                            reqwest::header::HeaderValue::from_static("[REDACTED]"),
+                        );
+                    } else {
+                        map.append(name, value);
+                    }
+                }
+            }
+        }
+    }
+
     /// 策略感知的响应体脱敏并安全截断至 `max_bytes`
     pub fn redact_and_truncate_body(&self, body: &str, max_bytes: usize) -> String {
         let masked = self.mask_body_secrets(body);

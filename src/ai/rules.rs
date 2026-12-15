@@ -48,7 +48,7 @@ pub fn context_from_json_test_report(r: &JsonTestReport) -> FailureContext {
 /// 进 LLM/报告前必须掩码。
 /// T4 增强（R6 §4.3 已知限制的既定修复）：body 失败条目合成断言证据——首处差异 path
 /// 进 raw（签名区分不同漂移路径，摆脱 no-error kind）；diff 已在采集点脱敏
-/// （mask_by_key + redact_free_text + 512B 截断），此处原样引用不二次处理。
+/// （RedactionPolicy::mask_value_by_key_path + mask_free_text_and_secrets + 512B 截断），此处原样引用不二次处理。
 pub fn context_from_replay_entry(e: &ReplayEntryResult) -> FailureContext {
     let failed_assertions: Vec<FailedAssertionInfo> = match &e.body_diff {
         Some(diff) => {

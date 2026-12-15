@@ -98,15 +98,20 @@ pub fn mask_urls(text: &str) -> String {
         .to_string()
 }
 
-/// 断言期望/实际/消息值的脱敏（Gap Review P1-2）：
-/// - raw 命中敏感键 → 值整体 `[REDACTED]`（值可能源自响应体敏感字段，无法从值本身判断敏感性）；
-/// - 否则仅做自由文本 URL 掩码 + 200 字符截断。
+/// 断言期望/实际/消息值的脱敏（委托内置 `RedactionPolicy` SSOT）：
+/// - raw 命中敏感键 → 值整体 `[REDACTED]`；
+/// - 否则走自由文本全量脱敏（URL + 内联凭据 + PII）+ 200B 截断。
+///
+/// 调用方若持有显式密钥清单（如 `own_credential_values`），必须**先**
+/// `redact_explicit_secrets` 再传入本函数——全量自由文本可能切开原串导致
+/// 后续精确替换失配（见 `ExplainSession::build_context` / Bugbot #36）。
 pub fn redact_assertion_value(raw: &str, value: Option<&str>) -> Option<String> {
-    if assertion_targets_sensitive_key(raw) {
-        value.map(|_| "[REDACTED]".to_string())
-    } else {
-        value.map(|s| truncate_utf8_safe(&redact_free_text(s), 200))
-    }
+    BUILTIN_POLICY.redact_assertion_value(raw, value)
+}
+
+/// HeaderMap 就地脱敏（委托内置策略；敏感非 UTF-8 → `[REDACTED]`）
+pub fn mask_header_map(map: &mut reqwest::header::HeaderMap) {
+    BUILTIN_POLICY.mask_header_map(map)
 }
 
 /// 按字符数截断错误消息，防止 AI 后端返回的超长错误体刷屏
@@ -243,8 +248,7 @@ pub const DEFAULT_SNIPPET_MAX_BYTES: usize = 512;
 
 /// 判断断言 raw 引用的字段是否命中敏感键（如 `body.access_token`、`headers.Authorization`）
 pub fn assertion_targets_sensitive_key(raw: &str) -> bool {
-    raw.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .any(is_sensitive_key)
+    BUILTIN_POLICY.assertion_targets_sensitive_key(raw)
 }
 
 /// 在 UTF-8 字符边界安全截断文本（按字节上限），超出时追加 `...[truncated]`。
@@ -659,16 +663,28 @@ mod body_masking_tests {
             ),
             Some("[REDACTED]".to_string())
         );
-        // 非敏感断言：仅 URL 掩码 + 截断
+        // 非敏感断言：自由函数与 RedactionPolicy SSOT 同源（URL + 内联凭据 + PII）
         assert_eq!(
             redact_assertion_value("status == 200", Some("401")),
             Some("401".to_string())
         );
-        assert_eq!(
-            redact_assertion_value("body.msg contains x", Some("see http://h.com/?token=abc")),
-            Some("see http://h.com/?token=%5BREDACTED%5D".to_string())
+        let url_masked =
+            redact_assertion_value("body.msg contains x", Some("see http://h.com/?token=abc"))
+                .unwrap();
+        assert!(
+            !url_masked.contains("token=abc") && url_masked.contains("[REDACTED]"),
+            "query secret must be masked via policy SSOT: {url_masked}"
         );
         assert_eq!(redact_assertion_value("status == 200", None), None);
+        let vendor = redact_assertion_value(
+            "body.note contains x",
+            Some("leak sk_live_abcdefghijklmnop here"),
+        )
+        .unwrap();
+        assert!(
+            !vendor.contains("sk_live_abcdefghijklmnop"),
+            "free fn must delegate full mask_free_text_and_secrets: {vendor}"
+        );
     }
 
     #[test]

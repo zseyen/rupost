@@ -245,16 +245,13 @@ fn collect_context_secrets(ctx: &VariableContext) -> Vec<String> {
         .collect()
 }
 
-/// 预检失败 detail 出口 SSOT：自由文本 Secrets Masker + 上下文敏感值按值擦除
+/// 预检失败 detail 出口：委托 `RedactionPolicy::mask_free_text_with_explicit_secrets`
 fn mask_preflight_detail(text: &str, secrets: &[String]) -> String {
-    redact_explicit_secrets(
-        &RedactionPolicy::builtin().mask_free_text_and_secrets(text),
-        secrets,
-    )
+    RedactionPolicy::builtin().mask_free_text_with_explicit_secrets(text, secrets)
 }
 
 /// 变量正则不符时的「实际值」展示：敏感键整体 `[REDACTED]`，
-/// 否则走策略版断言值脱敏（URL + 内联凭据/JWT + PII），再叠加上下文按值擦除
+/// 否则走策略版断言值脱敏，再叠加上下文按值擦除
 fn mask_var_pattern_actual(name: &str, value: &str, secrets: &[String]) -> String {
     let shown = RedactionPolicy::builtin()
         .redact_assertion_value(name, Some(value))

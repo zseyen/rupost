@@ -18,8 +18,11 @@ fn bench_registry_cache_read(c: &mut Criterion) {
             ),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let (mtime, hash) = rupost::plugin::registry::manifest_fingerprint(&manifest_path).unwrap();
         let manifest: rupost::plugin::PluginManifest =
             serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();

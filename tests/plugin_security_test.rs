@@ -22,6 +22,7 @@ use rupost::plugin::registry::{
 use rupost::plugin::types::{
     CommandCapability, PluginDirective, PluginManifest, PluginRuntime, PluginStage,
 };
+#[cfg(unix)]
 use rupost::security::fs::is_trusted_dir;
 use std::path::{Path, PathBuf};
 

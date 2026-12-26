@@ -259,7 +259,7 @@ rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 | AST/解析错误（ParseError） | `[ERROR] 解析错误: ...` |
 | 复现包工件创建失败（IncidentBundleError） | `[ERROR] 故障复现包创建失败: ...` |
 
-CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四值。
+CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时分别退出 `130` / `143`，stderr 含 `[INTERRUPTED]`，这是 POSIX 中断惯例，不属于测试成败判定。
 
 完整生命周期见 [examples/incident_bundle/README.md](../../examples/incident_bundle/README.md)。
 

@@ -184,7 +184,7 @@ rupost replay incident-01/snapshot.json --target http://staging.example.com
 rupost t incident-01/repro.http
 ```
 
-配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
+配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。进程被中断时另走 POSIX 惯例：`SIGINT` 退出 `130`、`SIGTERM` 退出 `143`，并向 stderr 输出 `[INTERRUPTED]`，不写入半截复现包或快照。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
 
 ---
 

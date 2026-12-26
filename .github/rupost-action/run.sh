@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Run rupost with mapped Action inputs and write a Step Summary.
+set -euo pipefail
+
+bin="${RUPOST_BIN:-rupost}"
+workdir="${INPUT_WORKING_DIRECTORY:-.}"
+report_dir="${RUNNER_TEMP:-$(mktemp -d)}"
+report_file="${report_dir}/rupost-action-report.json"
+incident_out="${INPUT_INCIDENT_OUT:-}"
+
+if [ ! -x "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
+  echo "rupost binary is not executable: $bin" >&2
+  exit 2
+fi
+
+args=(t)
+# shellcheck disable=SC2206
+paths=(${INPUT_PATHS})
+if [ "${#paths[@]}" -eq 0 ]; then
+  echo "paths input is required" >&2
+  exit 2
+fi
+args+=("${paths[@]}")
+args+=(--report json --report-file "$report_file" --no-history)
+
+if [ -n "${INPUT_ENV:-}" ]; then
+  args+=(--env "$INPUT_ENV")
+fi
+if [ "${INPUT_STRICT_VARS:-}" = "true" ]; then
+  args+=(--strict-vars)
+fi
+if [ "${INPUT_FAIL_FAST:-}" = "true" ]; then
+  args+=(--fail-fast)
+fi
+if [ -n "${INPUT_CONTRACT_BASELINE:-}" ]; then
+  args+=(--contract-baseline "$INPUT_CONTRACT_BASELINE")
+fi
+if [ "${INPUT_CONTRACT_STRICT:-}" = "true" ]; then
+  args+=(--contract-strict)
+fi
+if [ -n "$incident_out" ]; then
+  args+=(--incident-out "$incident_out")
+fi
+
+if [ -n "${INPUT_VARS:-}" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    for pair in $line; do
+      args+=(--var "$pair")
+    done
+  done <<< "$INPUT_VARS"
+fi
+
+if [ -n "${INPUT_EXTRA_ARGS:-}" ]; then
+  # shellcheck disable=SC2206
+  extra=(${INPUT_EXTRA_ARGS})
+  args+=("${extra[@]}")
+fi
+
+set +e
+(
+  cd "$workdir"
+  # JSON 已由 --report-file 落盘；stdout 不再重复倾倒，避免污染 Action 日志
+  "$bin" "${args[@]}" >/dev/null
+)
+code=$?
+set -e
+
+incident_dir=""
+if [ -n "$incident_out" ] && [ -d "$workdir/$incident_out" ]; then
+  incident_dir=$(cd "$workdir/$incident_out" && pwd)
+elif [ -n "$incident_out" ] && [ -d "$incident_out" ]; then
+  incident_dir=$(cd "$incident_out" && pwd)
+fi
+
+python3 "${GITHUB_ACTION_PATH:-.}/.github/rupost-action/summary.py" \
+  "$report_file" "$code" "$incident_dir"
+
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  {
+    echo "exit-code=$code"
+    echo "report-file=$report_file"
+    echo "incident-dir=$incident_dir"
+  } >> "$GITHUB_OUTPUT"
+fi
+
+exit "$code"

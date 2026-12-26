@@ -196,6 +196,10 @@ jobs:
         run: bash tests/verify_features.sh
         env:
           RUPOST_TEST_PORT_BASE: 19000
+      - name: GitHub Action script smoke
+        run: |
+          cargo build --release --features full --bin rupost
+          bash tests/github_action_smoke.sh
       - name: Verify install.sh syntax and offline checksum flow
         run: |
           sh -n install.sh

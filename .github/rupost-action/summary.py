@@ -24,7 +24,10 @@ def main() -> int:
     incident_dir = sys.argv[3] if len(sys.argv) > 3 else ""
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
 
-    reports = load_reports(report_file)
+    try:
+        reports = load_reports(report_file)
+    except (OSError, json.JSONDecodeError, SystemExit):
+        reports = []
     total = passed = failed = skipped = 0
     failures: list[str] = []
     for report in reports:

@@ -31,7 +31,7 @@ Action 会：
 
 | 输入 | 对应 CLI | 默认 |
 | :--- | :--- | :--- |
-| `paths` | `rupost t <PATHS>` | 必填 |
+| `paths` | `rupost t <PATHS>` | 必填；空格分隔，路径含空格时改为一行一个 |
 | `version` | 安装的 Release 版本 | 最新正式版 |
 | `binary` | 已有二进制路径 | 空（走下载） |
 | `env` | `--env` | 空 |

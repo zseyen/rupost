@@ -5,17 +5,36 @@ set -euo pipefail
 bin="${RUPOST_BIN:-rupost}"
 workdir="${INPUT_WORKING_DIRECTORY:-.}"
 report_dir="${RUNNER_TEMP:-$(mktemp -d)}"
+mkdir -p "$report_dir"
 report_file="${report_dir}/rupost-action-report.json"
 incident_out="${INPUT_INCIDENT_OUT:-}"
+action_root="${GITHUB_ACTION_PATH:-.}"
 
-if [ ! -x "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
+if [ ! -f "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
   echo "rupost binary is not executable: $bin" >&2
   exit 2
 fi
 
+# bash 3.2 无 nameref：按行或空白拆开后逐行读入数组
+split_input() {
+  local raw="$1"
+  local pair
+  [ -z "$raw" ] && return 0
+  if [[ "$raw" == *$'\n'* ]]; then
+    printf '%s\n' "$raw"
+  else
+    for pair in $raw; do
+      printf '%s\n' "$pair"
+    done
+  fi
+}
+
 args=(t)
-# shellcheck disable=SC2206
-paths=(${INPUT_PATHS})
+paths=()
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  paths+=("$line")
+done < <(split_input "${INPUT_PATHS:-}")
 if [ "${#paths[@]}" -eq 0 ]; then
   echo "paths input is required" >&2
   exit 2
@@ -42,20 +61,15 @@ if [ -n "$incident_out" ]; then
   args+=(--incident-out "$incident_out")
 fi
 
-if [ -n "${INPUT_VARS:-}" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    [ -z "$line" ] && continue
-    for pair in $line; do
-      args+=(--var "$pair")
-    done
-  done <<< "$INPUT_VARS"
-fi
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  args+=(--var "$line")
+done < <(split_input "${INPUT_VARS:-}")
 
-if [ -n "${INPUT_EXTRA_ARGS:-}" ]; then
-  # shellcheck disable=SC2206
-  extra=(${INPUT_EXTRA_ARGS})
-  args+=("${extra[@]}")
-fi
+while IFS= read -r line || [ -n "$line" ]; do
+  [ -z "$line" ] && continue
+  args+=("$line")
+done < <(split_input "${INPUT_EXTRA_ARGS:-}")
 
 set +e
 (
@@ -73,7 +87,7 @@ elif [ -n "$incident_out" ] && [ -d "$incident_out" ]; then
   incident_dir=$(cd "$incident_out" && pwd)
 fi
 
-python3 "${GITHUB_ACTION_PATH:-.}/.github/rupost-action/summary.py" \
+python3 "$action_root/.github/rupost-action/summary.py" \
   "$report_file" "$code" "$incident_dir"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then

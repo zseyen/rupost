@@ -5,21 +5,30 @@ set -euo pipefail
 REPO="${RUPOST_ACTION_REPO:-zseyen/rupost}"
 BIN_NAME="rupost"
 
+curl_gh() {
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
+  else
+    curl -fsSL "$@"
+  fi
+}
+
 emit_binary() {
   local bin="$1"
-  if [ ! -x "$bin" ] && [ ! -f "$bin" ]; then
+  if [ ! -f "$bin" ]; then
     echo "rupost binary not found: $bin" >&2
     exit 2
   fi
   local dir
   dir=$(cd "$(dirname "$bin")" && pwd)
+  local resolved="$dir/$(basename "$bin")"
   if [ -n "${GITHUB_PATH:-}" ]; then
     echo "$dir" >> "$GITHUB_PATH"
   fi
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "binary=$dir/$(basename "$bin")" >> "$GITHUB_OUTPUT"
+    echo "binary=$resolved" >> "$GITHUB_OUTPUT"
   fi
-  echo "[✓] using rupost: $dir/$(basename "$bin")"
+  echo "[✓] using rupost: $resolved"
 }
 
 if [ -n "${INPUT_BINARY:-}" ]; then
@@ -48,9 +57,8 @@ esac
 version="${INPUT_VERSION:-}"
 version="${version#v}"
 if [ -z "$version" ]; then
-  version=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-    "https://api.github.com/repos/${REPO}/releases/latest" \
-    | sed -n 's/.*"tag_name":[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)
+  version=$(curl_gh "https://api.github.com/repos/${REPO}/releases/latest" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
 fi
 [ -n "$version" ] || { echo "cannot resolve rupost version" >&2; exit 2; }
 
@@ -60,12 +68,10 @@ tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 
 echo "[*] downloading ${asset} (v${version})..."
-curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-  -o "$tmpdir/$asset" "$base/$asset"
-curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
-  -o "$tmpdir/$asset.sha256" "$base/$asset.sha256"
+curl_gh -o "$tmpdir/$asset" "$base/$asset"
+curl_gh -o "$tmpdir/$asset.sha256" "$base/$asset.sha256"
 
-expected=$(cut -d' ' -f1 "$tmpdir/$asset.sha256" | head -1)
+expected=$(cut -d' ' -f1 "$tmpdir/$asset.sha256" | tr -d '\r' | head -1)
 if command -v sha256sum >/dev/null 2>&1; then
   actual=$(sha256sum "$tmpdir/$asset" | cut -d' ' -f1)
 else
@@ -89,9 +95,8 @@ fi
 
 found=$(find "$tmpdir" -name "$BIN_NAME" -type f | head -1)
 [ -n "$found" ] || { echo "binary $BIN_NAME not found in $asset" >&2; exit 2; }
-chmod +x "$found" || true
 
-install_dir="${RUNNER_TEMP:-$tmpdir}/rupost-action-bin"
+install_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rupost-action-bin"
 mkdir -p "$install_dir"
 cp "$found" "$install_dir/$BIN_NAME"
 chmod +x "$install_dir/$BIN_NAME"

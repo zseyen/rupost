@@ -32,12 +32,15 @@ EOF
 
 "$BIN" mock "$WORKDIR/mock.json" --port "$PORT" > "$WORKDIR/mock.log" 2>&1 &
 MOCK_PID=$!
+ready=0
 for _ in $(seq 1 50); do
   if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
+    ready=1
     break
   fi
   sleep 0.1
 done
+[ "$ready" -eq 1 ] || { echo "mock server did not become ready on port $PORT" >&2; exit 1; }
 
 cat > "$WORKDIR/pass.http" << EOF
 ### health
@@ -66,6 +69,12 @@ mkdir -p "$RUNNER_TEMP"
 
 INPUT_BINARY="$BIN" bash "$ROOT/.github/rupost-action/install.sh"
 grep -q "binary=" "$GITHUB_OUTPUT"
+
+# 校验 Release 下载安装路径（当前最新正式版即可，不依赖本 PR 尚未发版的 Action）
+: > "$GITHUB_OUTPUT"
+INPUT_VERSION="" INPUT_BINARY="" bash "$ROOT/.github/rupost-action/install.sh"
+downloaded=$(sed -n 's/^binary=//p' "$GITHUB_OUTPUT" | tail -1)
+"$downloaded" --version | grep -q "rupost "
 
 : > "$GITHUB_OUTPUT"
 INPUT_PATHS="$WORKDIR/pass.http" \

@@ -105,6 +105,10 @@ pub fn run_template(r#type: &str, output: Option<&str>, force: bool, list: bool)
         println!("Generated accompanying config file: {}", path.display());
     }
 
+    if let Some(hint) = strategy.next_step_hint(&resolved_output) {
+        println!("\n{hint}");
+    }
+
     Ok(())
 }
 
@@ -199,6 +203,21 @@ mod tests {
             fs::read_to_string(&toml_path)
                 .unwrap()
                 .contains("environments")
+        );
+    }
+
+    #[test]
+    fn test_template_next_step_hint_contract() {
+        let smoke_hint = SmokeTemplate
+            .next_step_hint("smoke_template.http")
+            .expect("smoke template must provide next-step hint");
+        assert!(smoke_hint.contains("Next step:"), "{smoke_hint}");
+        assert!(smoke_hint.contains("127.0.0.1:8080"), "{smoke_hint}");
+        assert!(smoke_hint.contains("--var base_url="), "{smoke_hint}");
+        assert!(smoke_hint.contains("smoke_template.http"), "{smoke_hint}");
+        assert!(
+            ConfigTemplate.next_step_hint("rupost.toml").is_none(),
+            "config template should not emit smoke next-step hint"
         );
     }
 }

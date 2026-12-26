@@ -35,7 +35,7 @@ pub struct TestArgs {
     #[arg(long, value_name = "FILE")]
     pub report_file: Option<String>,
 
-    /// 遇到第一个失败文件时立即停止
+    /// 按文件粒度早停：遇到第一个失败文件后停止后续文件（同文件内剩余请求仍执行以保留完整单文件诊断）
     #[arg(long)]
     pub fail_fast: bool,
 

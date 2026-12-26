@@ -11,7 +11,7 @@
 | :--- | :--- |
 | `-e/--env`、`--var`、`--env-file`、`--site-file` | 环境与变量覆盖 |
 | `--report`、`--report-file` | 终端 / JSON / HTML / JUnit 报告 |
-| `--fail-fast` | 首个失败文件即停 |
+| `--fail-fast` | 首个失败文件后停止后续文件（按文件粒度，保留失败文件内完整诊断） |
 | `--strict-vars` | 未解析 `{{var}}` 拒绝外发（CI 硬门禁） |
 | `--incident-out` | 失败时产出复现包（强制脱敏） |
 | `--contract-baseline`、`--contract-strict` | 契约漂移基线与门禁 |

@@ -39,6 +39,19 @@ fn test_cli_template_smoke_generates_valid_http_and_toml() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Next step:"),
+        "init smoke stdout must include next-step hint, got:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("127.0.0.1:8080"),
+        "init smoke stdout must mention default target, got:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("--var base_url="),
+        "init smoke stdout must show --var base_url= override, got:\n{stdout}"
+    );
 
     let http_path = dir.path().join("smoke_template.http");
     let toml_path = dir.path().join("rupost.toml");

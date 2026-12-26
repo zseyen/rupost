@@ -6,6 +6,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- **信号中断契约与可读提示（N10 / #31）**：新增 `platform::signal` 监听 `SIGTERM` / `SIGINT`（Unix 同时捕获、非 Unix 监听 `ctrl_c`），在独立作用域内 drop 当前执行流并向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，按标准 POSIX 退出码 `143` / `130` 退出且不留半截复现包或快照工件。
+
+### Changed
+
+- **`init smoke` 首跑指引与模板注释（#34）**：`TemplateStrategy` 新增 `next_step_hint`，`rupost init smoke` 完成后明确提示 `rupost.toml` 默认目标 `http://127.0.0.1:8080/health` 与 `--var base_url=` 覆盖口令；模板头部补明 `!contains` / `!exists` 的 `absent -> pass` 语义。
+- **`--fail-fast` 粒度说明与 v0.6.x 迁移指南收口（#34）**：统一 `rupost test --help`、`cli_test_flags.md`、`batch_testing.md` 对 `--fail-fast` 文件粒度早停（保留失败文件内完整诊断）的表述；`debug_guide.md` §12 版本标题对齐 `v0.6.3` 并补全 N10、`--strict-vars` 与 `--fail-fast` 契约说明。
+
 ## [0.6.3] - 2026-12-15
 
 ### Added

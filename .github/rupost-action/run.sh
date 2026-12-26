@@ -15,17 +15,30 @@ if [ ! -f "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
   exit 2
 fi
 
-# bash 3.2 无 nameref：按行或空白拆开后逐行读入数组
+# bash 3.2 无 nameref：按行或空白拆开后逐行读入数组；单行模式禁 glob，多行模式保留行内空格
 split_input() {
   local raw="$1"
-  local pair
+  local line pair had_noglob=0
   [ -z "$raw" ] && return 0
   if [[ "$raw" == *$'\n'* ]]; then
-    printf '%s\n' "$raw"
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line#"${line%%[![:space:]]*}"}"
+      line="${line%"${line##*[![:space:]]}"}"
+      if [ -n "$line" ]; then
+        printf '%s\n' "$line"
+      fi
+    done <<< "$raw"
   else
+    case $- in
+      *f*) had_noglob=1 ;;
+      *) set -f ;;
+    esac
     for pair in $raw; do
       printf '%s\n' "$pair"
     done
+    if [ "$had_noglob" -eq 0 ]; then
+      set +f
+    fi
   fi
 }
 

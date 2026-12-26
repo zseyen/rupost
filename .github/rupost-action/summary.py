@@ -45,6 +45,9 @@ def main() -> int:
             failures.append(
                 f"- `{file_path}` {name}: {item.get('method', '')} {item.get('url', '')}"
             )
+            err = item.get("error")
+            if isinstance(err, str) and err.strip():
+                failures.append(f"  - error: {err.strip()}")
             for assertion in item.get("assertions", []):
                 if not assertion.get("passed", True):
                     raw = assertion.get("raw", "")

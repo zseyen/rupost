@@ -45,6 +45,10 @@ inputs:
     description: Directory passed to `--incident-out`. Created only on failure.
     required: false
     default: ""
+  artifact-name:
+    description: Optional artifact name for the uploaded incident bundle.
+    required: false
+    default: ""
   working-directory:
     description: Directory to run rupost in.
     required: false
@@ -97,9 +101,9 @@ runs:
         RUPOST_BIN: ${{ steps.install.outputs.binary }}
       run: bash "${GITHUB_ACTION_PATH}/.github/rupost-action/run.sh"
     - name: Upload incident bundle
-      if: ${{ steps.run.outputs.incident-dir != '' }}
+      if: ${{ always() && steps.run.outputs.incident-dir != '' }}
       uses: actions/upload-artifact@v4
       with:
-        name: rupost-incident-${{ github.run_id }}
+        name: ${{ inputs.artifact-name || format('rupost-incident-{0}-{1}-{2}', github.run_id, github.job, github.run_attempt) }}
         path: ${{ steps.run.outputs.incident-dir }}
         if-no-files-found: error

@@ -5,8 +5,16 @@ set -euo pipefail
 REPO="${RUPOST_ACTION_REPO:-zseyen/rupost}"
 BIN_NAME="rupost"
 
-curl_gh() {
+curl_api() {
   if [ -n "${GITHUB_TOKEN:-}" ]; then
+    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
+  else
+    curl -fsSL "$@"
+  fi
+}
+
+curl_download() {
+  if [ "${RUPOST_ACTION_DOWNLOAD_AUTH:-false}" = "true" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
     curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
   else
     curl -fsSL "$@"
@@ -56,22 +64,31 @@ esac
 
 version="${INPUT_VERSION:-}"
 version="${version#v}"
-if [ -z "$version" ]; then
-  version=$(curl_gh "https://api.github.com/repos/${REPO}/releases/latest" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+if [ -n "${RUPOST_ACTION_DOWNLOAD_BASE:-}" ]; then
+  base="${RUPOST_ACTION_DOWNLOAD_BASE%/}"
+  version="${version:-local}"
+else
+  if [ -z "$version" ]; then
+    version=$(curl_api "https://api.github.com/repos/${REPO}/releases/latest" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+  fi
+  [ -n "$version" ] || { echo "cannot resolve rupost version" >&2; exit 2; }
+  base="https://github.com/${REPO}/releases/download/v${version}"
 fi
-[ -n "$version" ] || { echo "cannot resolve rupost version" >&2; exit 2; }
 
 asset="rupost-${target}.${archive}"
-base="https://github.com/${REPO}/releases/download/v${version}"
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 
-echo "[*] downloading ${asset} (v${version})..."
-curl_gh -o "$tmpdir/$asset" "$base/$asset"
-curl_gh -o "$tmpdir/$asset.sha256" "$base/$asset.sha256"
+echo "[*] downloading ${asset} (${version})..."
+curl_download -o "$tmpdir/$asset" "$base/$asset"
+curl_download -o "$tmpdir/$asset.sha256" "$base/$asset.sha256"
 
 expected=$(cut -d' ' -f1 "$tmpdir/$asset.sha256" | tr -d '\r' | head -1)
+if [[ ! "$expected" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "invalid checksum format in $asset.sha256: '$expected'" >&2
+  exit 2
+fi
 if command -v sha256sum >/dev/null 2>&1; then
   actual=$(sha256sum "$tmpdir/$asset" | cut -d' ' -f1)
 else

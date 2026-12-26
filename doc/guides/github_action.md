@@ -35,12 +35,13 @@ Action 会：
 | `version` | 安装的 Release 版本 | 最新正式版 |
 | `binary` | 已有二进制路径 | 空（走下载） |
 | `env` | `--env` | 空 |
-| `vars` | `--var KEY=VALUE` | 空 |
+| `vars` | `--var KEY=VALUE` | 空；值含空格或通配符时建议一行一个 |
 | `strict-vars` | `--strict-vars` | `true` |
 | `fail-fast` | `--fail-fast` | `false` |
 | `contract-baseline` | `--contract-baseline` | 空 |
 | `contract-strict` | `--contract-strict` | `false` |
 | `incident-out` | `--incident-out` | 空 |
+| `artifact-name` | Artifact 名称 | 空（默认 `rupost-incident-<run_id>-<job>-<run_attempt>`） |
 | `working-directory` | 运行目录 | `.` |
 | `extra-args` | 追加原始参数 | 空 |
 

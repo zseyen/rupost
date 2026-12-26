@@ -2,8 +2,12 @@
 
 use rupost::history::mask_snapshot_entry;
 use rupost::history::model::{
-    ExecutionSnapshotFile, MaskingMode, RequestSnapshot, ResponseSnapshot, RunnerFingerprint,
-    SNAPSHOT_SCHEMA_VERSION, SnapshotEntry, SnapshotSuite, SocketDiagnostics, TimingWaterfallUs,
+    ExecutionSnapshotFile, RequestSnapshot, ResponseSnapshot, SnapshotEntry, SocketDiagnostics,
+    TimingWaterfallUs,
+};
+#[cfg(unix)]
+use rupost::history::model::{
+    MaskingMode, RunnerFingerprint, SNAPSHOT_SCHEMA_VERSION, SnapshotSuite,
 };
 #[cfg(unix)]
 use rupost::history::storage::write_execution_snapshot;

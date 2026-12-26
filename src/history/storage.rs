@@ -6,8 +6,12 @@ use crate::history::model::HistoryEntry;
 use crate::platform;
 use crate::variable::WorkspaceConfig;
 use std::env;
-use std::fs::{self, OpenOptions, Permissions};
-use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
+#[cfg(unix)]
+use std::fs::Permissions;
+use std::fs::{self, OpenOptions};
+#[cfg(unix)]
+use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;

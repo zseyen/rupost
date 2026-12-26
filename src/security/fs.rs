@@ -15,11 +15,15 @@ pub fn is_owner_only_regular_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return false;
+    #[cfg(not(unix))]
+    {
+        !meta.file_type().is_symlink() && meta.is_file()
     }
     #[cfg(unix)]
     {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return false;
+        }
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         if meta.uid() != unsafe { libc::geteuid() } {
             return false;
@@ -27,8 +31,8 @@ pub fn is_owner_only_regular_file(path: &Path) -> bool {
         if meta.permissions().mode() & 0o077 != 0 {
             return false;
         }
+        true
     }
-    true
 }
 
 /// 校验目录是否可信（存在、非 symlink、为目录；Unix 下属主为当前用户或 root，
@@ -37,11 +41,15 @@ pub fn is_trusted_dir(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return false;
+    #[cfg(not(unix))]
+    {
+        !meta.file_type().is_symlink() && meta.is_dir()
     }
     #[cfg(unix)]
     {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return false;
+        }
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let euid = unsafe { libc::geteuid() };
         let uid = meta.uid();
@@ -55,8 +63,8 @@ pub fn is_trusted_dir(path: &Path) -> bool {
         if uid == euid && (mode & 0o022 != 0) {
             return false;
         }
+        true
     }
-    true
 }
 
 /// 确保私有目录存在且属主与权限受控（非 symlink、属主为当前用户、Unix 下强制 `0700`）。

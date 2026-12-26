@@ -3,7 +3,8 @@ use super::state::AppState;
 use crate::Result;
 use crate::utils::path_guard::normalize_posix_path;
 use crossterm::{
-    event::{self, Event as CrosstermEvent},
+    cursor::Show,
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event as CrosstermEvent},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -54,6 +55,32 @@ fn ensure_interactive_tty(stdin_is_tty: bool, stdout_is_tty: bool) -> Result<()>
     Ok(())
 }
 
+/// RAII 终端恢复守卫：若 TUI 因信号取消（`SIGTERM`/`SIGINT`）或提前返回离开 `run_async`，
+/// 在 `Drop` 时尽力退出 raw mode、离开备选屏幕并恢复鼠标与光标，避免破坏用户终端。
+struct TerminalGuard {
+    active: bool,
+}
+
+impl TerminalGuard {
+    fn new() -> Self {
+        Self { active: true }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = disable_raw_mode();
+            let mut stdout = io::stdout();
+            let _ = execute!(stdout, LeaveAlternateScreen, DisableMouseCapture, Show);
+        }
+    }
+}
+
 /// 启动并运行 TUI 主事件循环
 pub async fn run(initial_file: Option<String>, options: super::TuiOptions) -> Result<()> {
     run_async(initial_file, options).await
@@ -63,13 +90,10 @@ async fn run_async(initial_file: Option<String>, options: super::TuiOptions) -> 
     // 1. 初始化终端（非 TTY 提前给出可读提示，避免底层 raw_mode 报 ENXIO）
     ensure_interactive_tty(io::stdin().is_terminal(), io::stdout().is_terminal())?;
     enable_raw_mode().map_err(crate::error::RupostError::IoError)?;
+    let mut term_guard = TerminalGuard::new();
     let mut stdout = std::io::stdout();
-    execute!(
-        stdout,
-        EnterAlternateScreen,
-        crossterm::event::EnableMouseCapture
-    )
-    .map_err(crate::error::RupostError::IoError)?;
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
+        .map_err(crate::error::RupostError::IoError)?;
 
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)
@@ -308,12 +332,13 @@ async fn run_async(initial_file: Option<String>, options: super::TuiOptions) -> 
     execute!(
         terminal.backend_mut(),
         LeaveAlternateScreen,
-        crossterm::event::DisableMouseCapture
+        DisableMouseCapture
     )
     .map_err(crate::error::RupostError::IoError)?;
     terminal
         .show_cursor()
         .map_err(|e| crate::error::RupostError::IoError(std::io::Error::other(e.to_string())))?;
+    term_guard.disarm();
 
     Ok(())
 }
@@ -670,5 +695,13 @@ mod context_tests {
                 "expected friendly TTY message, got: {msg}"
             );
         }
+    }
+
+    #[test]
+    fn test_terminal_guard_disarm_prevents_drop_restore() {
+        let mut guard = TerminalGuard::new();
+        assert!(guard.active);
+        guard.disarm();
+        assert!(!guard.active);
     }
 }

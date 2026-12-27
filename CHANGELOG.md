@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Fixed
+
+- **GitHub Action 复现包上传安全**：仅当本次运行新建了完整复现包时才设置 `incident-dir`；拒绝已存在路径、符号链接及复现包清单之外的文件。回归测试见 `tests/github_action_smoke.sh`。
+- **安装脚本版本解析限流**：根目录 `install.sh` 与 GitHub Action 安装脚本优先通过 GitHub Web 重定向解析最新版本，失败后回退到支持可选 token 的 REST API，并为 curl 请求增加重试，保留强制 SHA-256 校验。
+
 ### Added
 
 - **信号中断契约与可读提示（N10 / #31）**：新增 `platform::signal` 监听 `SIGTERM` / `SIGINT`（Unix 同时捕获、非 Unix 监听 `ctrl_c`），在独立作用域内 drop 当前执行流并向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，按标准 POSIX 退出码 `143` / `130` 退出且不留半截复现包或快照工件。README 与调试指南同步写明：`130` / `143` 是中断惯例，业务成败仍只看 `0 / 1 / 2`。

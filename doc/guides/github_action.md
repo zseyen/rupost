@@ -23,7 +23,7 @@ Action 会：
 1. 按 runner 架构下载对应 Release 产物，并用随附 `.sha256` 校验；校验失败即拒绝安装。
 2. 执行 `rupost t <paths> --report json --report-file …`。
 3. 把通过率、失败断言和退出码含义写入 `$GITHUB_STEP_SUMMARY`。
-4. 若设置了 `incident-out` 且目录已生成，上传为 Workflow Artifact，并在摘要中给出 `rupost t <dir>/repro.http`。
+4. 若设置了 `incident-out` 且本次运行新建了复现包，上传为 Workflow Artifact，并在摘要中给出 `rupost t <dir>/repro.http`。运行前该路径必须不存在；路径中的符号链接、`..`，以及复现包内的符号链接或清单之外的文件都会导致 Action 拒绝上传。
 
 本仓库 CI 自证时传入 `binary: target/release/rupost`，跳过下载。
 

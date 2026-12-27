@@ -204,6 +204,144 @@ grep -q "incident-dir=$WORKDIR/incident" "$GITHUB_OUTPUT"
 test -f "$WORKDIR/incident/repro.http"
 grep -q "rupost t $WORKDIR/incident/repro.http" "$GITHUB_STEP_SUMMARY"
 
+# 复现包输出回归：仅上传本次新建且内容安全的复现包
+python3 - "$ROOT" "$BIN" "$WORKDIR" <<'PY'
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root, binary, fixtures = map(Path, sys.argv[1:])
+
+with tempfile.TemporaryDirectory(prefix="rupost-incident-action-") as tmp:
+    base = Path(tmp).resolve()
+    outside = base / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside data", encoding="utf-8")
+
+    def run(name, incident, setup=None, fake=None, success=False, expect=False, expected_code=None):
+        case = base / name
+        work = case / "work"
+        runner = case / "runner"
+        work.mkdir(parents=True)
+        runner.mkdir()
+        shutil.copy(fixtures / "fail.http", work / "fail.http")
+        shutil.copy(fixtures / "pass.http", work / "pass.http")
+        if setup:
+            setup(work)
+        value = incident(work) if callable(incident) else incident
+        output = case / "output"
+        summary = case / "summary"
+        output.write_text("", encoding="utf-8")
+        summary.write_text("", encoding="utf-8")
+        env = dict(os.environ)
+        for key in list(env):
+            if key.startswith("INPUT_"):
+                del env[key]
+        env.update(
+            GITHUB_ACTION_PATH=str(root),
+            RUNNER_TEMP=str(runner),
+            GITHUB_OUTPUT=str(output),
+            GITHUB_STEP_SUMMARY=str(summary),
+            INPUT_PATHS="pass.http" if success else "fail.http",
+            INPUT_STRICT_VARS="true",
+            INPUT_INCIDENT_OUT=value,
+            INPUT_WORKING_DIRECTORY=str(work),
+            RUPOST_BIN=str(binary),
+        )
+        if fake:
+            wrapper = case / "fake-rupost"
+            wrapper.write_text(
+                f"#!{sys.executable}\n"
+                "import os, shutil, sys\n"
+                "from pathlib import Path\n"
+                f"target = Path({value!r})\n"
+                f"mode = {fake!r}\n"
+                f"outside = {str(outside)!r}\n"
+                f"source = Path({str(base / 'nested' / 'work' / 'artifacts' / 'incident')!r})\n"
+                "if mode == 'none':\n"
+                "    sys.exit(2)\n"
+                "if mode == 'incomplete':\n"
+                "    target.mkdir(parents=True)\n"
+                "    (target / 'other.txt').write_text('other')\n"
+                "    sys.exit(1)\n"
+                "shutil.copytree(source, target)\n"
+                "if mode == 'inner-file-link':\n"
+                "    (target / 'report.json').unlink()\n"
+                "    (target / 'report.json').symlink_to(Path(outside) / 'secret.txt')\n"
+                "elif mode == 'inner-dir-link':\n"
+                "    (target / 'logs').symlink_to(outside, target_is_directory=True)\n"
+                "elif mode == 'extra-file':\n"
+                "    (target / 'extra.txt').write_text('extra')\n"
+                "elif mode == 'final-link':\n"
+                "    shutil.rmtree(target)\n"
+                "    target.symlink_to(source, target_is_directory=True)\n"
+                "elif mode == 'parent-link':\n"
+                "    shutil.rmtree(target.parent)\n"
+                "    target.parent.symlink_to(source.parent, target_is_directory=True)\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            wrapper.chmod(0o755)
+            env["RUPOST_BIN"] = str(wrapper)
+        result = subprocess.run(
+            ["bash", str(root / ".github/rupost-action/run.sh")],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        outputs = [line.split("=", 1)[1] for line in output.read_text(encoding="utf-8").splitlines()
+                   if line.startswith("incident-dir=")]
+        incident_dir = outputs[-1] if outputs else ""
+        if expect:
+            expected = Path(value) if os.path.isabs(value) else work / value
+            assert incident_dir and Path(incident_dir).resolve() == expected.resolve(), (
+                name, result.returncode, incident_dir, result.stdout, result.stderr)
+            assert (expected / "repro.http").is_file(), name
+            assert result.returncode == 1, (name, result.returncode, result.stderr)
+        else:
+            assert not incident_dir, (name, result.returncode, incident_dir, result.stdout, result.stderr)
+            assert "### Incident bundle" not in summary.read_text(encoding="utf-8"), name
+        if expected_code is not None:
+            assert result.returncode == expected_code, (name, result.returncode, result.stdout, result.stderr)
+        print(f"[✓] incident regression: {name}")
+
+    def existing_dir(work):
+        (work / "incident").mkdir()
+        (work / "incident" / "keep.txt").write_text("keep", encoding="utf-8")
+
+    def existing_file(work):
+        (work / "incident").write_text("keep", encoding="utf-8")
+
+    run("nested", "artifacts/incident", expect=True)
+    run("absolute", lambda w: str(w / "incident"), expect=True)
+    run("existing-dir", "incident", setup=existing_dir)
+    run("existing-dir-green", "incident", setup=existing_dir, success=True)
+    run("existing-file", "incident", setup=existing_file)
+    run("existing-bundle", "incident",
+        setup=lambda w: shutil.copytree(base / "nested/work/artifacts/incident", w / "incident"))
+    run("symlink", "incident", setup=lambda w: (w / "incident").symlink_to(outside, target_is_directory=True))
+    run("dangling-symlink", "incident",
+        setup=lambda w: (w / "incident").symlink_to(outside / "missing", target_is_directory=True))
+    run("parent-symlink", "linked/incident",
+        setup=lambda w: (w / "linked").symlink_to(outside, target_is_directory=True))
+    run("absolute-parent-symlink", lambda w: str(w / "linked/incident"),
+        setup=lambda w: (w / "linked").symlink_to(outside, target_is_directory=True))
+    run("traversal", "../../outside/escaped")
+    run("green", "incident", success=True, expected_code=0)
+    run("not-created", "incident", fake="none")
+    run("incomplete", "incident", fake="incomplete")
+    run("inner-file-link", "incident", fake="inner-file-link")
+    run("inner-dir-link", "incident", fake="inner-dir-link")
+    run("extra-file", "incident", fake="extra-file")
+    run("created-symlink", "incident", fake="final-link")
+    run("created-parent-symlink", "artifacts/incident", fake="parent-link")
+
+    assert (base / "existing-dir/work/incident/keep.txt").read_text(encoding="utf-8") == "keep"
+    assert (outside / "secret.txt").read_text(encoding="utf-8") == "outside data"
+
+PY
+
 # 请求级 error（无断言）必须渲染在 Step Summary 中
 cat > "$WORKDIR/net_error.http" << 'EOF'
 ### unreachable

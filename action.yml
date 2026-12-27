@@ -1,0 +1,109 @@
+name: RuPost
+description: Run living-doc API tests, write a GitHub Step Summary, and expose incident bundle outputs.
+author: RuPost Contributors
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  version:
+    description: Release version to install (`0.6.3` or `v0.6.3`). Ignored when `binary` is set. Empty means latest.
+    required: false
+    default: ""
+  binary:
+    description: Path to an existing rupost binary. When set, skip download.
+    required: false
+    default: ""
+  paths:
+    description: Space-separated `.http` / `.md` files or directories.
+    required: true
+  env:
+    description: Environment name passed to `--env`.
+    required: false
+    default: ""
+  vars:
+    description: Variable overrides, one `KEY=VALUE` per line or space-separated.
+    required: false
+    default: ""
+  strict-vars:
+    description: Pass `--strict-vars`. Recommended for CI.
+    required: false
+    default: "true"
+  fail-fast:
+    description: Pass `--fail-fast` (file-granularity early stop).
+    required: false
+    default: "false"
+  contract-baseline:
+    description: Path passed to `--contract-baseline`.
+    required: false
+    default: ""
+  contract-strict:
+    description: Pass `--contract-strict` (requires `contract-baseline`).
+    required: false
+    default: "false"
+  incident-out:
+    description: Directory passed to `--incident-out`. Created only on failure.
+    required: false
+    default: ""
+  artifact-name:
+    description: Optional artifact name for the uploaded incident bundle.
+    required: false
+    default: ""
+  working-directory:
+    description: Directory to run rupost in.
+    required: false
+    default: "."
+  extra-args:
+    description: Extra CLI arguments appended after mapped flags.
+    required: false
+    default: ""
+  github-token:
+    description: Token used when downloading release assets.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: rupost process exit code.
+    value: ${{ steps.run.outputs.exit-code }}
+  report-file:
+    description: Path to the JSON report written by the action.
+    value: ${{ steps.run.outputs.report-file }}
+  incident-dir:
+    description: Incident bundle directory when `--incident-out` produced one.
+    value: ${{ steps.run.outputs.incident-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install rupost
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_BINARY: ${{ inputs.binary }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "${GITHUB_ACTION_PATH}/.github/rupost-action/install.sh"
+    - name: Run rupost
+      id: run
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_ENV: ${{ inputs.env }}
+        INPUT_VARS: ${{ inputs.vars }}
+        INPUT_STRICT_VARS: ${{ inputs.strict-vars }}
+        INPUT_FAIL_FAST: ${{ inputs.fail-fast }}
+        INPUT_CONTRACT_BASELINE: ${{ inputs.contract-baseline }}
+        INPUT_CONTRACT_STRICT: ${{ inputs.contract-strict }}
+        INPUT_INCIDENT_OUT: ${{ inputs.incident-out }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+        RUPOST_BIN: ${{ steps.install.outputs.binary }}
+      run: bash "${GITHUB_ACTION_PATH}/.github/rupost-action/run.sh"
+    - name: Upload incident bundle
+      if: ${{ always() && steps.run.outputs.incident-dir != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name || format('rupost-incident-{0}-{1}-{2}', github.run_id, github.job, github.run_attempt) }}
+        path: ${{ steps.run.outputs.incident-dir }}
+        if-no-files-found: error

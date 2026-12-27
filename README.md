@@ -184,7 +184,17 @@ rupost replay incident-01/snapshot.json --target http://staging.example.com
 rupost t incident-01/repro.http
 ```
 
-配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
+配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。进程被中断时另走 POSIX 惯例：`SIGINT` 退出 `130`、`SIGTERM` 退出 `143`，并向 stderr 输出 `[INTERRUPTED]`，不写入半截复现包或快照。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
+
+GitHub Actions 可直接引用本仓库的 Composite Action（校验 Release SHA-256、写 Step Summary、失败时上传 `--incident-out`）：
+
+```yaml
+- uses: zseyen/rupost@main
+  with:
+    paths: api/
+    strict-vars: "true"
+    incident-out: incident
+```
 
 ---
 
@@ -251,7 +261,7 @@ api_key_env = "OPENAI_API_KEY"
 | **调试与 Mock** | [全链路调试指南](doc/guides/debug_guide.md) · [网络诊断工具](doc/guides/network_diagnostics.md) · [本地 Mock 服务器](doc/guides/mock_server.md) |
 | **流式协议** | [WebSocket 调试指南](doc/guides/websocket_testing.md) · [SSE 与大模型流式测试](doc/guides/sse_testing.md) · [LLM 模板](doc/guides/llm_templates.md) |
 | **插件与生态** | [插件与扩展架构](doc/architecture/features/plugin_and_extensibility.md) · [社区插件索引](doc/community-plugins.md) |
-| **测试与自证** | [测试与功能验证指引](doc/guides/testing_guide.md) · [test 旗标分层](doc/guides/cli_test_flags.md) · [Dogfood 实况套件](examples/showcase/) · [金路径 examples](examples/README.md) · [安全策略 (SECURITY)](SECURITY.md) |
+| **测试与自证** | [测试与功能验证指引](doc/guides/testing_guide.md) · [test 旗标分层](doc/guides/cli_test_flags.md) · [GitHub Action](doc/guides/github_action.md) · [Dogfood 实况套件](examples/showcase/) · [金路径 examples](examples/README.md) · [安全策略 (SECURITY)](SECURITY.md) |
 | **项目演进** | [更新日志 (CHANGELOG)](CHANGELOG.md) · [贡献指南 (CONTRIBUTING)](CONTRIBUTING.md) · [架构决策 (ADR)](doc/adr/README.md) |
 
 ---

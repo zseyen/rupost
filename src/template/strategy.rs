@@ -7,6 +7,10 @@ pub trait TemplateStrategy {
     fn config_content(&self) -> Option<&'static str> {
         None
     }
+    /// 生成模板后打印给用户的极简下一步提示（默认无）。
+    fn next_step_hint(&self, _output_path: &str) -> Option<String> {
+        None
+    }
 }
 
 pub struct ConfigTemplate;
@@ -130,5 +134,11 @@ impl TemplateStrategy for SmokeTemplate {
 
     fn config_content(&self) -> Option<&'static str> {
         Some(include_str!("../../templates/smoke/rupost.toml"))
+    }
+
+    fn next_step_hint(&self, output_path: &str) -> Option<String> {
+        Some(format!(
+            "Next step:\n  Default target in rupost.toml is http://127.0.0.1:8080/health (override if no local server is running).\n  Run: rupost t {output_path} --var base_url=https://api.example.com --strict-vars --no-history"
+        ))
     }
 }

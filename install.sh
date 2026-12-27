@@ -43,14 +43,39 @@ case "$OS/$ARCH" in
     *)                         echo "unsupported platform: $OS/$ARCH"; exit 1 ;;
 esac
 
+curl_retry() {
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$@"
+}
+
 fetch() {
     # fetch <relative-url-path> <dest>
     if [ -n "$LOCAL_DIR" ]; then
         cp "$LOCAL_DIR/$1" "$2"
     else
         # KI-17：必须拼接 Release 基地址——裸文件名会被 curl 当作无效 URL
-        curl -fsSL "$BASE/v$VERSION/$1" -o "$2"
+        curl_retry "$BASE/v$VERSION/$1" -o "$2"
     fi
+}
+
+resolve_latest_via_redirect() {
+    EFFECTIVE_URL=$(curl_retry -I -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true)
+    case "$EFFECTIVE_URL" in
+        */releases/tag/v*) REDIRECT_VERSION="${EFFECTIVE_URL##*/releases/tag/v}" ;;
+        */releases/tag/*) REDIRECT_VERSION="${EFFECTIVE_URL##*/releases/tag/}" ;;
+        *) return 1 ;;
+    esac
+    [ -n "$REDIRECT_VERSION" ] || return 1
+    printf '%s\n' "$REDIRECT_VERSION"
+}
+
+resolve_latest_version() {
+    resolve_latest_via_redirect && return 0
+    TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+    if [ -n "$TOKEN" ]; then
+        curl_retry -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$REPO/releases/latest"
+    else
+        curl_retry "https://api.github.com/repos/$REPO/releases/latest"
+    fi | grep '"tag_name"' | head -1 | sed 's/.*"v\([^"]*\)".*/\1/'
 }
 
 api_get() {
@@ -59,8 +84,7 @@ api_get() {
         [ -n "$VERSION" ] || { echo "local mode requires -v <version> or RUPOST_INSTALL_VERSION"; exit 2; }
         echo "$VERSION"
     else
-        curl -fsSL "https://api.github.com/repos/$REPO/releases/$1" \
-            | grep '"tag_name"' | head -1 | sed 's/.*"v\([^"]*\)".*/\1/'
+        resolve_latest_version
     fi
 }
 
@@ -79,7 +103,7 @@ if [ -n "$LOCAL_DIR" ]; then
     done
 else
     for cand in "$BIN-$TARGET.tar.gz" "$BIN-$VERSION-$TARGET.tar.gz" "$BIN-v$VERSION-$TARGET.tar.gz"; do
-        if curl -fsLI "$BASE/v$VERSION/$cand" >/dev/null 2>&1; then TARBALL="$cand"; break; fi
+        if curl_retry -I "$BASE/v$VERSION/$cand" >/dev/null 2>&1; then TARBALL="$cand"; break; fi
     done
 fi
 [ -n "$TARBALL" ] || { echo "artifact for $TARGET not found in v$VERSION"; exit 1; }

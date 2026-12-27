@@ -5,19 +5,36 @@ set -euo pipefail
 REPO="${RUPOST_ACTION_REPO:-zseyen/rupost}"
 BIN_NAME="rupost"
 
-curl_api() {
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
-  else
-    curl -fsSL "$@"
-  fi
+curl_retry() {
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "$@"
+}
+
+resolve_latest_via_redirect() {
+    EFFECTIVE_URL=$(curl_retry -I -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true)
+    case "$EFFECTIVE_URL" in
+        */releases/tag/v*) REDIRECT_VERSION="${EFFECTIVE_URL##*/releases/tag/v}" ;;
+        */releases/tag/*) REDIRECT_VERSION="${EFFECTIVE_URL##*/releases/tag/}" ;;
+        *) return 1 ;;
+    esac
+    [ -n "$REDIRECT_VERSION" ] || return 1
+    printf '%s\n' "$REDIRECT_VERSION"
+}
+
+resolve_latest_version() {
+    resolve_latest_via_redirect && return 0
+    TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+    if [ -n "$TOKEN" ]; then
+        curl_retry -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$REPO/releases/latest"
+    else
+        curl_retry "https://api.github.com/repos/$REPO/releases/latest"
+    fi | grep '"tag_name"' | head -1 | sed 's/.*"v\([^"]*\)".*/\1/'
 }
 
 curl_download() {
   if [ "${RUPOST_ACTION_DOWNLOAD_AUTH:-false}" = "true" ] && [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
+    curl_retry -H "Authorization: Bearer ${GITHUB_TOKEN}" "$@"
   else
-    curl -fsSL "$@"
+    curl_retry "$@"
   fi
 }
 
@@ -69,8 +86,8 @@ if [ -n "${RUPOST_ACTION_DOWNLOAD_BASE:-}" ]; then
   version="${version:-local}"
 else
   if [ -z "$version" ]; then
-    version=$(curl_api "https://api.github.com/repos/${REPO}/releases/latest" \
-      | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))')
+    version=$(resolve_latest_version)
+    version="${version#v}"
   fi
   [ -n "$version" ] || { echo "cannot resolve rupost version" >&2; exit 2; }
   base="https://github.com/${REPO}/releases/download/v${version}"

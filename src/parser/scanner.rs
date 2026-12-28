@@ -17,7 +17,7 @@ impl DirectoryScanner {
         for path_str in paths {
             let path = Path::new(path_str);
             if !path.exists() {
-                return Err(RupostError::NotFound(format!("路径不存在: {}", path_str)));
+                return Err(RupostError::ParseError(format!("路径不存在: {}", path_str)));
             }
             let canonical = path.canonicalize()?;
             if canonical.is_file() {

@@ -39,7 +39,6 @@ async fn main() -> Result<()> {
                             | RupostError::PreflightFailed(_)
                             | RupostError::SeedInputError(_)
                             | RupostError::FeatureRequired(_)
-                            | RupostError::NotFound(_)
                     ) {
                         2
                     } else {

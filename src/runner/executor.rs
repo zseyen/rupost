@@ -373,12 +373,13 @@ impl TestExecutor {
 
         // 检测渲染后仍残留的占位符（未定义变量），收集为可见警告避免静默假通过
         let unresolved = VariableResolver::unresolved_placeholders(&parsed);
+        // strict 路径只指名占位符，避免把默认「已按字面量发送」警告拼进拒绝外发错误
         // E-4：--strict-vars 下未解析变量 → 拒绝外发（可读错误指名变量）。
         // P2-5（review）：base_url/baseUrl 除外——交由下方 BaseUrlNotConfigured
         // 专用分支（错误形态/处方一致：--env/--var base_url）
-        let strict_unresolved: Vec<&String> = unresolved
-            .iter()
-            .filter(|v| v.as_str() != "base_url" && v.as_str() != "baseUrl")
+        let strict_unresolved: Vec<String> = VariableResolver::placeholder_names(&parsed)
+            .into_iter()
+            .filter(|name| name != "{{base_url}}" && name != "{{baseUrl}}")
             .collect();
         if self.strict_vars && !strict_unresolved.is_empty() {
             return TestResult::error(
@@ -388,11 +389,7 @@ impl TestExecutor {
                 parsed.url.clone(),
                 format!(
                     "变量未解析（--strict-vars 拒绝外发；合法 {{{{}}}} 字面量亦会被拦截，请酌情关闭）: {}——请补齐 --var/.env/rupost.toml 或 --var-state",
-                    strict_unresolved
-                        .iter()
-                        .map(|v| v.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    strict_unresolved.join(", ")
                 ),
                 start.elapsed(),
             );

@@ -405,6 +405,18 @@ fn test_web_server_lifecycle() {
     let _ = child.wait();
 }
 
+/// #49：测试路径不存在属于输入错误，exit 2，且不得被 CI 当成断言失败。
+#[test]
+fn test_missing_test_path_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = tempfile::tempdir().unwrap();
+    cmd(dir.path(), history.path())
+        .args(["t", "missing.http", "--no-history"])
+        .assert()
+        .code(2)
+        .stderr(contains("路径不存在"));
+}
+
 /// P0-1：slim（无 `ai` feature）下 `--explain` 须 exit 2 + FeatureRequired 指引（0 外发）
 #[cfg(not(feature = "ai"))]
 #[test]

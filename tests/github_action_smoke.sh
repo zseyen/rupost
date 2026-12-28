@@ -203,6 +203,49 @@ grep -q "Result: \*\*failed\*\*" "$GITHUB_STEP_SUMMARY"
 grep -q "incident-dir=$WORKDIR/incident" "$GITHUB_OUTPUT"
 test -f "$WORKDIR/incident/repro.http"
 grep -q "rupost t $WORKDIR/incident/repro.http" "$GITHUB_STEP_SUMMARY"
+report_path=$(sed -n 's/^report-file=//p' "$GITHUB_OUTPUT" | tail -1)
+test -n "$report_path"
+test -f "$report_path"
+
+# 同 RUNNER_TEMP 第二次运行不得复用上一次报告
+: > "$GITHUB_OUTPUT"
+: > "$GITHUB_STEP_SUMMARY"
+set +e
+INPUT_PATHS="$WORKDIR/missing.http" \
+INPUT_STRICT_VARS=true \
+INPUT_WORKING_DIRECTORY="$WORKDIR" \
+RUPOST_BIN="$BIN" \
+  bash "$ROOT/.github/rupost-action/run.sh"
+missing_code=$?
+set -e
+[ "$missing_code" -eq 2 ]
+grep -q "exit-code=2" "$GITHUB_OUTPUT"
+second_report=$(sed -n 's/^report-file=//p' "$GITHUB_OUTPUT" | tail -1)
+[ "$second_report" != "$report_path" ]
+if [ -n "$second_report" ]; then
+  ! grep -q "status == 201" "$second_report"
+fi
+! grep -q "status == 201" "$GITHUB_STEP_SUMMARY"
+
+# True 视为开启；非法布尔值在发请求前 exit 2
+: > "$GITHUB_OUTPUT"
+INPUT_PATHS="$WORKDIR/pass.http" \
+INPUT_STRICT_VARS=True \
+INPUT_WORKING_DIRECTORY="$WORKDIR" \
+RUPOST_BIN="$BIN" \
+  bash "$ROOT/.github/rupost-action/run.sh"
+grep -q "exit-code=0" "$GITHUB_OUTPUT"
+
+set +e
+bad_bool=$(INPUT_PATHS="$WORKDIR/pass.http" \
+INPUT_STRICT_VARS=yes \
+INPUT_WORKING_DIRECTORY="$WORKDIR" \
+RUPOST_BIN="$BIN" \
+  bash "$ROOT/.github/rupost-action/run.sh" 2>&1)
+bad_bool_code=$?
+set -e
+[ "$bad_bool_code" -eq 2 ]
+echo "$bad_bool" | grep -q "invalid boolean input strict-vars"
 
 # 复现包输出回归：仅上传本次新建且内容安全的复现包
 python3 - "$ROOT" "$BIN" "$WORKDIR" <<'PY'

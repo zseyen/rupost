@@ -44,8 +44,9 @@ pub struct TestArgs {
     #[arg(long)]
     pub strict_vars: bool,
 
-    /// WP-4 故障复现包：仅在运行失败时创建该目录（manifest/report/snapshot 三文件，
-    /// 强制脱敏、绝不覆盖——目录必须不存在；与 --save-snapshot 相互独立）
+    /// WP-4 故障复现包：仅在运行失败时创建该目录（manifest/report/snapshot，
+    /// 另含 repro.http 与可选 logs/；强制脱敏、绝不覆盖——目录必须不存在；
+    /// 与 --save-snapshot 相互独立）
     #[arg(long, value_name = "DIR")]
     pub incident_out: Option<String>,
 

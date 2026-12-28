@@ -87,7 +87,7 @@ def main() -> int:
                 "",
                 "### Incident bundle",
                 f"- Directory: `{incident_dir}`",
-                f"- Replay: `rupost t {incident_dir}/repro.http`",
+                f"- Replay: `rupost t {incident_dir}/repro.http --strict-vars`",
             ]
         )
 

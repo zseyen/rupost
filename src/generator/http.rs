@@ -40,6 +40,41 @@ struct EntryFormatCtx<'a> {
     policy: Option<&'a RedactionPolicy>,
     keep_credentials: bool,
     repro_alloc: Option<&'a mut ReproSecretAllocator>,
+    original_assertions: Option<&'a [String]>,
+}
+
+fn first_placeholder_name(template: &str) -> Option<String> {
+    let start = template.find("{{")?;
+    let rest = &template[start + 2..];
+    let end = rest.find("}}")?;
+    let name = rest[..end].trim();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
+fn align_capture_names_with_hints(plan: &mut super::trace::TracePlan, entries: &[HistoryEntry]) {
+    for link in &mut plan.links {
+        for entry in entries.iter().skip(link.upstream_idx + 1) {
+            for (header, template) in &entry.request.redacted_var_hints {
+                let Some(value) = entry.request.headers.get(header.as_str()) else {
+                    continue;
+                };
+                let resolved = String::from_utf8_lossy(value.as_bytes());
+                let core = resolved
+                    .split_once(' ')
+                    .map(|(_, rest)| rest.trim())
+                    .unwrap_or(resolved.as_ref());
+                if (core == link.value || resolved.contains(&link.value))
+                    && let Some(name) = first_placeholder_name(template)
+                {
+                    link.capture_name = name;
+                }
+            }
+        }
+    }
 }
 
 pub struct HttpGenerator;
@@ -86,6 +121,7 @@ impl HttpGenerator {
             policy,
             keep_credentials,
             SecretTemplateMode::Standard,
+            None,
         )
     }
 
@@ -96,12 +132,22 @@ impl HttpGenerator {
         entries: &[HistoryEntry],
         policy: Option<&RedactionPolicy>,
     ) -> Result<(String, Vec<String>)> {
+        Self::generate_for_repro_with_assertions(entries, None, policy)
+    }
+
+    /// 复现包生成：优先写入原始断言（已脱敏），使未修复用例重跑仍失败。
+    pub fn generate_for_repro_with_assertions(
+        entries: &[HistoryEntry],
+        assertions: Option<&[Vec<String>]>,
+        policy: Option<&RedactionPolicy>,
+    ) -> Result<(String, Vec<String>)> {
         Self::generate_internal(
             entries,
             true,
             policy,
             false,
             SecretTemplateMode::ReproScoped,
+            assertions,
         )
     }
 
@@ -111,13 +157,15 @@ impl HttpGenerator {
         policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
         mode: SecretTemplateMode,
+        original_assertions: Option<&[Vec<String>]>,
     ) -> Result<(String, Vec<String>)> {
         let mut output = String::new();
         let mut variables = BTreeSet::new();
         let mut used_names: HashMap<String, usize> = HashMap::new();
 
         // T2：链式值溯源（时间序即拓扑序；上游产出 → 下游 {{capture}} 重建数据流）
-        let trace_plan = super::trace::build_trace_plan_with_policy(entries, policy);
+        let mut trace_plan = super::trace::build_trace_plan_with_policy(entries, policy);
+        align_capture_names_with_hints(&mut trace_plan, entries);
         let has_trace =
             !trace_plan.links.is_empty() || !trace_plan.upstream_cookie_names.is_empty();
         let mut repro_alloc = (mode == SecretTemplateMode::ReproScoped).then(|| {
@@ -142,6 +190,8 @@ impl HttpGenerator {
                 policy,
                 keep_credentials,
                 repro_alloc: repro_alloc.as_mut(),
+                original_assertions: original_assertions
+                    .and_then(|all| all.get(i).map(Vec::as_slice)),
             };
             output.push_str(&Self::format_entry(
                 entry,
@@ -243,6 +293,15 @@ impl HttpGenerator {
                         val_str = stripped;
                     }
                 }
+            }
+            if let Some((_, template)) = entry
+                .request
+                .redacted_var_hints
+                .iter()
+                .find(|(hint_key, _)| hint_key.eq_ignore_ascii_case(key_str))
+            {
+                block.push_str(&format!("{key_str}: {template}\n"));
+                continue;
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——
             // `Bearer <token>` 还原为 `Bearer {{token}}`（保留 scheme 前缀）
@@ -346,12 +405,22 @@ impl HttpGenerator {
             block.push('\n');
         }
 
-        // 5. Assertions (Metadata)
-        // Add implicit assertion for status code
-        block.push_str(&format!(
-            "\n# @assert status == {}\n",
-            entry.response.status
-        ));
+        // 5. Assertions：复现包优先保留原始断言；否则回退到录制状态码。
+        if let Some(asserts) = ctx.original_assertions.filter(|items| !items.is_empty()) {
+            block.push('\n');
+            for assertion in asserts {
+                let masked = match ctx.policy {
+                    Some(policy) => policy.mask_assertion_expression(assertion),
+                    None => RedactionPolicy::builtin().mask_assertion_expression(assertion),
+                };
+                block.push_str(&format!("# @assert {masked}\n"));
+            }
+        } else {
+            block.push_str(&format!(
+                "\n# @assert status == {}\n",
+                entry.response.status
+            ));
+        }
 
         block
     }
@@ -562,6 +631,7 @@ impl HttpGenerator {
             policy,
             keep_credentials,
             repro_alloc: None,
+            original_assertions: None,
         };
         Self::variabilize_url_at(raw, &mut ctx)
     }

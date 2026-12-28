@@ -290,7 +290,7 @@ pub async fn present_suite_outcome(
             )
             .map_err(|e| RupostError::IncidentBundleError(e.to_user_friendly_string()))?;
             eprintln!(
-                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost t {incident_out}/repro.http -e <env> --var-state` 跨环境复现，或 `rupost replay {incident_out} --target <URL>` 对照快照 Diff）"
+                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost t {incident_out}/repro.http --strict-vars -e <env> --var-state` 跨环境复现，或 `rupost replay {incident_out} --target <URL>` 对照快照 Diff）"
             );
         } else {
             eprintln!(
@@ -330,6 +330,7 @@ fn build_redacted_repro_http(
     let policy =
         rupost::variable::ConfigLoader::find_and_load_redaction_policy_with_base(config_base);
     let mut entries = Vec::new();
+    let mut repro_assertions: Vec<Vec<String>> = Vec::new();
     let mut secret_values: Vec<String> = explicit_secret_values.to_vec();
 
     for (file_idx, (_, results)) in batch_results.iter().enumerate() {
@@ -378,6 +379,12 @@ fn build_redacted_repro_http(
                     body: resp_body,
                 },
             });
+            repro_assertions.push(
+                r.assertions
+                    .iter()
+                    .map(|assertion| assertion.raw.clone())
+                    .collect(),
+            );
         }
     }
 
@@ -389,7 +396,11 @@ fn build_redacted_repro_http(
         return None;
     }
 
-    let (generated, vars) = match HttpGenerator::generate_for_repro(&entries, Some(&policy)) {
+    let (generated, vars) = match HttpGenerator::generate_for_repro_with_assertions(
+        &entries,
+        Some(&repro_assertions),
+        Some(&policy),
+    ) {
         Ok(res) => res,
         Err(e) => {
             tracing::debug!(

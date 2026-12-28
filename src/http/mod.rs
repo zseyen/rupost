@@ -41,6 +41,14 @@ use crate::Result;
 pub async fn run_diagnose(url: &str, report: &str) -> Result<()> {
     // 配置期早失败：若环境变量 SSL_CERT_FILE 非法，统一返回 InvalidConfig（exit 2）
     validate_ssl_cert_file_env()?;
+    match report.to_ascii_lowercase().as_str() {
+        "terminal" | "json" => {}
+        other => {
+            return Err(crate::RupostError::ParseError(format!(
+                "无效的 --report '{other}'（合法取值: terminal|json）"
+            )));
+        }
+    }
     let report_data = diagnose_url(url)
         .await
         .map_err(crate::RupostError::NetworkError)?;

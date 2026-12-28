@@ -37,6 +37,21 @@ strict_vars=$(parse_bool "strict-vars" "${INPUT_STRICT_VARS:-true}")
 fail_fast=$(parse_bool "fail-fast" "${INPUT_FAIL_FAST:-false}")
 contract_strict=$(parse_bool "contract-strict" "${INPUT_CONTRACT_STRICT:-false}")
 
+parse_upload_incident() {
+  local raw="$1"
+  local lowered
+  lowered=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+  case "$lowered" in
+    bundle|report|false) printf '%s\n' "$lowered" ;;
+    *)
+      echo "invalid upload-incident: '${raw}' (expected bundle, report, or false)" >&2
+      exit 2
+      ;;
+  esac
+}
+
+upload_incident=$(parse_upload_incident "${INPUT_UPLOAD_INCIDENT:-bundle}")
+
 # bash 3.2 无 nameref：按行或空白拆开后逐行读入数组；单行模式禁 glob，多行模式保留行内空格
 split_input() {
   local raw="$1"
@@ -294,6 +309,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "exit-code=$code"
     echo "report-file=$report_file"
     echo "incident-dir=$incident_dir"
+    echo "upload-incident=$upload_incident"
   } >> "$GITHUB_OUTPUT"
 fi
 

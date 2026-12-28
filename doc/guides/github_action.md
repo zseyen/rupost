@@ -43,7 +43,7 @@ Action 会：
 | `incident-out` | `--incident-out` | 空 |
 | `artifact-name` | Artifact 名称 | 空（默认 `rupost-incident-<run_id>-<job>-<run_attempt>`） |
 | `retention-days` | 上传工件保留天数 | `14` |
-| `upload-incident` | `bundle` 上传整个复现包；`report` 只上传 `report.json`；`false` 关闭上传 | `bundle` |
+| `upload-incident` | `bundle` 上传整个复现包；`report` 只上传 `report.json`；`false` 关闭上传。大小写不敏感；无法识别的值在发请求前 exit 2 | `bundle` |
 | `working-directory` | 运行目录 | `.` |
 | `extra-args` | 追加原始参数 | 空 |
 

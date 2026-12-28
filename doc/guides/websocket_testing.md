@@ -185,8 +185,8 @@ CLOSE
   { "timestamp_ns": 1000990, "direction": "Inbound", "frame_type": "Text", "payload": "{\"event\":\"ticker\",\"price\":62500}" }
 ]
 ```
-* **本地重放复现**：
-  在本地调试时，只需将该快照配置进本地 `rupost mock` 服务，Mock 引擎会自动按照其中的时间偏移和数据载荷还原出当时 CI 现场一模一样的推送流量。开发人员可在本地连接此 Mock 桩，以完全一致的状态重放剧本，实现 100% 故障复现。
+* **本地复现**：
+  `ws_snapshot.json` 是帧记录，不是 `rupost mock` 的路由配置。Mock 需要 JSON 规则或带 `@mock` 的 `.http`/`.md`。流式故障请重跑原 `@websocket` 剧本；HTTP 快照模型不含 SSE/WS 帧。
 
 ---
 

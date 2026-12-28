@@ -26,7 +26,7 @@ rupost init smoke
 rupost t smoke_template.http --var base_url=https://api.example.com --strict-vars --no-history
 ```
 
-生成骨架即内置三条正交基线：`status == 200`（契约）、`body.error !contains "fatal"`（缺失空满足 `absent -> pass`）、`headers.x-debug-token !exists`（调试头禁令）。需要**三探针成对矩阵 + 连续 2 次失败迟滞 + CI 工作流模板**，见 [examples/post_deploy_gate/](examples/post_deploy_gate/) 与 [部署后门禁指南](doc/guides/post_deploy_gate.md)。
+生成骨架即内置四条正交基线：`status == 200`（契约）、`body.status == "ok"`、`body.error !contains "fatal"`（缺失空满足 `absent -> pass`）、`headers.x-debug-token !exists`（调试头禁令）。需要**三探针成对矩阵 + 连续 2 次失败迟滞 + CI 工作流模板**，见 [examples/post_deploy_gate/](examples/post_deploy_gate/) 与 [部署后门禁指南](doc/guides/post_deploy_gate.md)。
 
 主路径口令：`rupost init smoke` → `rupost t …` → 失败时 `--incident-out` → `rupost replay` / `rupost t <dir>/repro.http`。TUI / Web / AI / Plugin 均为**可选工作台或扩展**，见文末「可选工作台」。
 
@@ -47,11 +47,13 @@ curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /t
 **方式 B：源码安装**——确保本机已安装 Rust 工具链（`rustc` / `cargo`），在仓库根目录执行：
 
 ```bash
-# 安装到 ~/.cargo/bin（推荐）
-cargo install --path .
+# 默认源码构建只启用 cli-core（不含 TUI / Web / AI）。
+# GitHub Release 与 install.sh 提供的是 full 完整二进制。
+# 需要与官方产物对齐时：
+cargo install --path . --features full
 
-# 或仅编译 release 二进制（target/release/rupost）
-cargo build --release
+# 或仅编译完整 release 二进制（target/release/rupost）
+cargo build --release --features full
 ```
 
 ### 2. 免建文件，直接发一个请求
@@ -125,7 +127,7 @@ rupost t suite/ --incident-out ./incident-01
 
 # 快照基线 Diff；验修直接跑复现包内 repro.http
 rupost replay incident-01/snapshot.json --target http://staging.example.com
-rupost t incident-01/repro.http
+rupost t incident-01/repro.http --strict-vars
 ```
 
 ---
@@ -157,7 +159,7 @@ rupost t incident-01/repro.http
 `.md`/`.http` 活文档同时是给人读的 API 说明与可执行的回归，在 PR 里同时被审"文案与断言"。`--contract-baseline` 让"改了实现没改文档"无处遁形：
 
 ```bash
-# 首次运行生成响应字段结构基线（提交进仓库，随 PR 评审；条目 id 优先 @name，加行不漂移）
+# 首次运行生成断言基线（只记录断言原文与通过状态，不记录响应字段结构；提交进仓库，随 PR 评审）
 rupost t api.http --contract-baseline baseline.json
 
 # CI 门禁：--contract-strict 使缺失/转失败判失败（exit 1），红时基线保留不吸收漂移
@@ -181,7 +183,7 @@ rupost t suite/ --incident-out ./incident-01 --explain
 rupost replay incident-01/snapshot.json --target http://staging.example.com
 
 # 验证修复：直接运行复现包内的脱敏可执行用例（自动处理 Cookie Jar 与 XSRF-TOKEN → X-CSRF-Token 联动）
-rupost t incident-01/repro.http
+rupost t incident-01/repro.http --strict-vars
 ```
 
 配合 `--report json` 机器可读报告与稳定三值退出码（0 全绿 / 1 断言失败 / 2 工具或工件错误），失败可在人与本地与 CI 之间无损移交。进程被中断时另走 POSIX 惯例：`SIGINT` 退出 `130`、`SIGTERM` 退出 `143`，并向 stderr 输出 `[INTERRUPTED]`，不写入半截复现包或快照。可选的 `rupost ai triage` 仅在配置 Key 时增强归因，无 Key 时降级为确定性分组。
@@ -210,6 +212,8 @@ GitHub Actions 可直接引用本仓库的 Composite Action（校验 Release SHA
 - **导入导出与历史**：与 `curl` / `httpie` / `wget` 双向互通（`import curl ... --templatize-host` 导入并模板化域名；`export curl demo.http --redact` 脱敏导出）；`history list/export` 与 `generate` 从历史提炼回归文件。
 
 ### 可选工作台与扩展（非主楔子）
+
+源码默认构建不含下列命令。需要时使用 `cargo install --path . --features full`，或安装 GitHub Release / `install.sh` 的完整二进制。
 
 | 能力 | 命令 | 说明 |
 | :--- | :--- | :--- |

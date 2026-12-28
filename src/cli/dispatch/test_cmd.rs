@@ -211,7 +211,7 @@ pub(super) async fn run_test_cmd(
         process::exit(1);
     }
     // KI-6：无可执行用例（路径存在但无 .http/.md、目录为空）属于输入错误，
-    // 非 0 退出防 CI 假绿（与「路径不存在 exit 1」区分，归工具/输入错误 exit 2）
+    // 非 0 退出防 CI 假绿。路径不存在同样是输入错误，由 ParseError 归 exit 2。
     if outcome.batch_results.is_empty() {
         process::exit(2);
     }

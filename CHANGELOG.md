@@ -6,21 +6,35 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-28
+
 ### Fixed
 
 - **GitHub Action 复现包上传安全**：仅当本次运行新建了完整复现包时才设置 `incident-dir`；拒绝已存在路径、符号链接及复现包清单之外的文件。回归测试见 `tests/github_action_smoke.sh`。
 - **安装脚本版本解析限流**：根目录 `install.sh` 与 GitHub Action 安装脚本优先通过 GitHub Web 重定向解析最新版本，失败后回退到支持可选 token 的 REST API，并为 curl 请求增加重试，保留强制 SHA-256 校验。
+- **GitHub Action 布尔输入校验（#48）**：`strict-vars` / `fail-fast` / `contract-strict` 接受大小写不敏感的 `true`/`false`；无法识别的值在发请求前 exit 2。
+- **GitHub Action 独立报告文件（#46）**：每次调用写入独立 JSON 报告；本次未生成报告时不再引用上一次结果。
+- **测试路径不存在改为 exit 2（#49）**：`路径不存在` 归入输入错误，避免 CI 把它当成断言失败。
+- **`repro.http` 保留原始断言（#45）**：未修复的失败用例重跑不再因为只剩状态码断言而假通过。断言写回源文件中的原文，避免把插值后的凭据写进复现包。
+- **未回填 `{{repro_*}}` 不再假通过**：复现包占位变量未提供时拒绝按字面量外发。
+- **replay 回填名与 repro 捕获名对齐**：原始请求占位符（如 `tok`）不再被改写成另一套捕获名（如 `token`）。混合字面凭据的请求头提示不会原样写入导出文件；多个下游占位符不一致时保持单一 `@capture` 名。
+- **`--strict-vars` 拒绝外发文案**：错误不再写「已按字面量发送」。
+- **`diagnose --report` 校验**：仅接受 `terminal|json`，非法值 exit 2。
+- **diagnose TTFB 失败不再重复「网络错误:」前缀**。
+- **`file.http#Name` 片段**：文件存在时按 `@name` 选择请求。
 
 ### Added
 
 - **信号中断契约与可读提示（N10 / #31）**：新增 `platform::signal` 监听 `SIGTERM` / `SIGINT`（Unix 同时捕获、非 Unix 监听 `ctrl_c`），在独立作用域内 drop 当前执行流并向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，按标准 POSIX 退出码 `143` / `130` 退出且不留半截复现包或快照工件。README 与调试指南同步写明：`130` / `143` 是中断惯例，业务成败仍只看 `0 / 1 / 2`。
 - **官方 GitHub Action（C2）**：新增仓库根目录 `action.yml`，按 runner 架构下载并校验 Release 产物（或使用已有 `binary`），映射现有 `rupost t` 旗标，把 `--report json` 渲染进 Step Summary，并在失败且产出 `--incident-out` 时上传复现包。
+- **GitHub Action 上传控制（#47）**：新增 `retention-days`（默认 14）与 `upload-incident`（`bundle` / `report` / `false`）。`upload-incident` 大小写不敏感，无法识别的值在发请求前 exit 2，避免 `False` / `Report` 回落到整包上传。
 
 ### Changed
 
 - **`init smoke` 首跑指引与模板注释（#34）**：`TemplateStrategy` 新增 `next_step_hint`，`rupost init smoke` 完成后明确提示 `rupost.toml` 默认目标 `http://127.0.0.1:8080/health` 与 `--var base_url=` 覆盖口令；模板头部补明 `!contains` / `!exists` 的 `absent -> pass` 语义。
 - **`--fail-fast` 粒度说明与 v0.6.x 迁移指南收口（#34）**：统一 `rupost test --help`、`cli_test_flags.md`、`batch_testing.md` 对 `--fail-fast` 文件粒度早停（保留失败文件内完整诊断）的表述；`debug_guide.md` §12 版本标题对齐 `v0.6.3` 并补全 N10、`--strict-vars` 与 `--fail-fast` 契约说明。
 - **`--only` 依赖工作流说明（#34）**：`debug_guide.md` §1.3 明确单跑依赖请求需配合 `--with-deps` 或 `--var-state`，避免前序 Login 被 skip 后误判 401。
+- **文档与帮助对齐当前契约（#50–#55、#34、#52）**：默认源码构建需 `--features full` 才含 TUI/Web/AI；调试指南、手动测试指引与 README 可选工作台已注明该差异。复现包错误前缀、文件清单、重放比对、入门示例、测试命令、SSE/LLM/插件/WS 示例与 `SECURITY.md` 支持版本已按当前实现修正。`manifest.artifacts` 继续表示 schema 1.0 核心三文件，完整清单以 `artifact_digests` 为准。
 
 ## [0.6.3] - 2026-12-15
 

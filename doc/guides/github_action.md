@@ -42,8 +42,12 @@ Action 会：
 | `contract-strict` | `--contract-strict` | `false` |
 | `incident-out` | `--incident-out` | 空 |
 | `artifact-name` | Artifact 名称 | 空（默认 `rupost-incident-<run_id>-<job>-<run_attempt>`） |
+| `retention-days` | 上传工件保留天数 | `14` |
+| `upload-incident` | `bundle` 上传整个复现包；`report` 只上传 `report.json`；`false` 关闭上传。大小写不敏感；无法识别的值在发请求前 exit 2 | `bundle` |
 | `working-directory` | 运行目录 | `.` |
 | `extra-args` | 追加原始参数 | 空 |
+
+公开仓库请保持默认 `retention-days: 14`。若响应含敏感业务数据，将 `upload-incident` 设为 `report` 或 `false`。布尔输入只接受 `true` / `false`（大小写不敏感）；`True` 视为开启，`yes` 等无法识别的值会在发请求前以 exit 2 失败。
 
 ## 退出码
 

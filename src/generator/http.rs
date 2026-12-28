@@ -40,7 +40,12 @@ struct EntryFormatCtx<'a> {
     policy: Option<&'a RedactionPolicy>,
     keep_credentials: bool,
     repro_alloc: Option<&'a mut ReproSecretAllocator>,
+    original_assertions: Option<&'a [String]>,
 }
+
+use super::header_hints::{
+    align_capture_names_with_hints, first_placeholder_name, safe_header_hint,
+};
 
 pub struct HttpGenerator;
 
@@ -86,6 +91,7 @@ impl HttpGenerator {
             policy,
             keep_credentials,
             SecretTemplateMode::Standard,
+            None,
         )
     }
 
@@ -96,12 +102,22 @@ impl HttpGenerator {
         entries: &[HistoryEntry],
         policy: Option<&RedactionPolicy>,
     ) -> Result<(String, Vec<String>)> {
+        Self::generate_for_repro_with_assertions(entries, None, policy)
+    }
+
+    /// 复现包生成：优先写入原始断言（已脱敏），使未修复用例重跑仍失败。
+    pub fn generate_for_repro_with_assertions(
+        entries: &[HistoryEntry],
+        assertions: Option<&[Vec<String>]>,
+        policy: Option<&RedactionPolicy>,
+    ) -> Result<(String, Vec<String>)> {
         Self::generate_internal(
             entries,
             true,
             policy,
             false,
             SecretTemplateMode::ReproScoped,
+            assertions,
         )
     }
 
@@ -111,13 +127,15 @@ impl HttpGenerator {
         policy: Option<&RedactionPolicy>,
         keep_credentials: bool,
         mode: SecretTemplateMode,
+        original_assertions: Option<&[Vec<String>]>,
     ) -> Result<(String, Vec<String>)> {
         let mut output = String::new();
         let mut variables = BTreeSet::new();
         let mut used_names: HashMap<String, usize> = HashMap::new();
 
         // T2：链式值溯源（时间序即拓扑序；上游产出 → 下游 {{capture}} 重建数据流）
-        let trace_plan = super::trace::build_trace_plan_with_policy(entries, policy);
+        let mut trace_plan = super::trace::build_trace_plan_with_policy(entries, policy);
+        align_capture_names_with_hints(&mut trace_plan, entries);
         let has_trace =
             !trace_plan.links.is_empty() || !trace_plan.upstream_cookie_names.is_empty();
         let mut repro_alloc = (mode == SecretTemplateMode::ReproScoped).then(|| {
@@ -142,6 +160,8 @@ impl HttpGenerator {
                 policy,
                 keep_credentials,
                 repro_alloc: repro_alloc.as_mut(),
+                original_assertions: original_assertions
+                    .and_then(|all| all.get(i).map(Vec::as_slice)),
             };
             output.push_str(&Self::format_entry(
                 entry,
@@ -243,6 +263,15 @@ impl HttpGenerator {
                         val_str = stripped;
                     }
                 }
+            }
+            if let Some(template) =
+                safe_header_hint(entry, key_str, &val_str, ctx.traced, ctx.entry_idx)
+            {
+                if let Some(name) = first_placeholder_name(template) {
+                    ctx.variables.insert(name);
+                }
+                block.push_str(&format!("{key_str}: {template}\n"));
+                continue;
             }
             // T2 最高优先（PRD 管线序）：溯源命中值豁免凭据模板化——
             // `Bearer <token>` 还原为 `Bearer {{token}}`（保留 scheme 前缀）
@@ -346,12 +375,22 @@ impl HttpGenerator {
             block.push('\n');
         }
 
-        // 5. Assertions (Metadata)
-        // Add implicit assertion for status code
-        block.push_str(&format!(
-            "\n# @assert status == {}\n",
-            entry.response.status
-        ));
+        // 5. Assertions：复现包优先保留原始断言；否则回退到录制状态码。
+        if let Some(asserts) = ctx.original_assertions.filter(|items| !items.is_empty()) {
+            block.push('\n');
+            for assertion in asserts {
+                let masked = match ctx.policy {
+                    Some(policy) => policy.mask_assertion_expression(assertion),
+                    None => RedactionPolicy::builtin().mask_assertion_expression(assertion),
+                };
+                block.push_str(&format!("# @assert {masked}\n"));
+            }
+        } else {
+            block.push_str(&format!(
+                "\n# @assert status == {}\n",
+                entry.response.status
+            ));
+        }
 
         block
     }
@@ -562,6 +601,7 @@ impl HttpGenerator {
             policy,
             keep_credentials,
             repro_alloc: None,
+            original_assertions: None,
         };
         Self::variabilize_url_at(raw, &mut ctx)
     }
@@ -1333,5 +1373,57 @@ mod tests {
             generated.contains("{{repro_pass}}") && generated.contains("{{repro_auth_tokens}}"),
             "nested sensitive leaves must be templatized as repro vars:\n{generated}"
         );
+    }
+
+    fn hint_entry(auth_value: &str, hint: &str) -> HistoryEntry {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_str(auth_value).unwrap(),
+        );
+        HistoryEntry {
+            id: "hint-1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 10,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "GET".to_string(),
+                url: "https://api.com/profile".to_string(),
+                headers,
+                body: None,
+                redacted_var_hints: vec![("Authorization".to_string(), hint.to_string())],
+            },
+            response: ResponseMeta {
+                status: 401,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        }
+    }
+
+    #[test]
+    fn test_mixed_literal_header_hint_does_not_leak() {
+        let entry = hint_entry(
+            "Bearer LITERAL-SECRET-XYZ tok-live",
+            "Bearer LITERAL-SECRET-XYZ {{tok}}",
+        );
+        let generated = HttpGenerator::generate(&[entry]).unwrap();
+        assert!(
+            !generated.contains("LITERAL-SECRET-XYZ"),
+            "mixed literal hint must not be written through:\n{generated}"
+        );
+    }
+
+    #[test]
+    fn test_safe_header_hint_keeps_original_placeholder() {
+        let entry = hint_entry("Bearer tok-live-abc", "Bearer {{tok}}");
+        let generated = HttpGenerator::generate(&[entry]).unwrap();
+        assert!(
+            generated.contains("authorization: Bearer {{tok}}")
+                || generated.contains("Authorization: Bearer {{tok}}"),
+            "safe hint must keep original placeholder:\n{generated}"
+        );
+        assert!(!generated.contains("tok-live-abc"));
     }
 }

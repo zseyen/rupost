@@ -251,3 +251,41 @@ fn test_invalid_ssl_cert_file_exits_two_without_panic() {
         }
     }
 }
+
+/// diagnose --report 只接受 terminal|json；非法值必须 exit 2，不得静默按终端格式输出。
+#[test]
+fn test_diagnose_rejects_unknown_report_format() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rupost"))
+        .args(["diagnose", "http://127.0.0.1:9/echo", "--report", "yaml"])
+        .output()
+        .expect("run diagnose --report yaml");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("无效的 --report") && stderr.contains("yaml"),
+        "stderr: {stderr}"
+    );
+}
+
+/// TTFB 失败时 CLI 只保留一层「网络错误:」前缀。
+#[test]
+fn test_diagnose_ttfb_failure_does_not_duplicate_network_prefix() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((stream, _)) = listener.accept() {
+            drop(stream);
+        }
+    });
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rupost"))
+        .args(["diagnose", &format!("http://127.0.0.1:{port}/echo")])
+        .output()
+        .expect("run diagnose against reset port");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("网络错误: 网络错误:"),
+        "duplicate prefix: {stderr}"
+    );
+    assert!(stderr.contains("网络错误:"), "stderr: {stderr}");
+}

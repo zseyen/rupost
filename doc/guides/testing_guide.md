@@ -29,14 +29,14 @@
 
 | 测试文件 | 守护的 wedge 契约 | 快速运行 |
 | :--- | :--- | :--- |
-| `tests/contract_drift_test.rs` | **W1 契约漂移检测**：首跑建基线、复跑 stderr 报告漂移（缺失/转失败/修复/新增四态）、teardown 排除、空基线防侵蚀；`--contract-strict` 门禁（漂移判失败 exit 1、红不写回、宕机不误伤）；基线 I/O 错误 exit 2 | `cargo test --test contract_drift_test` |
-| `tests/markdown_integration_test.rs` | **W1 活文档格式**：`.md` 代码块解析执行与行号定位 | `cargo test --test markdown_integration_test` |
+| `tests/runner_suite/contract_drift_test.rs` | **W1 契约漂移检测**：首跑建基线、复跑 stderr 报告漂移（缺失/转失败/修复/新增四态）、teardown 排除、空基线防侵蚀；`--contract-strict` 门禁（漂移判失败 exit 1、红不写回、宕机不误伤）；基线 I/O 错误 exit 2 | `cargo test --test runner_suite contract_drift` |
+| `tests/runner_suite/markdown_integration_test.rs` | **W1 活文档格式**：`.md` 代码块解析执行与行号定位 | `cargo test --test runner_suite markdown_integration` |
 | `tests/history_fidelity_test.rs` | **W2 复现包保真**：双 Set-Cookie 同名多值 Header 贯穿 `record → 落盘 → 回读` 全程不折叠（wedge P0-T1） | `cargo test --test history_fidelity_test` |
-| `tests/byte_fidelity_test.rs` | **W2 字节保真**：请求体原样透传，加签场景零重排 | `cargo test --test byte_fidelity_test` |
-| `tests/incident_bundle_test.rs` | **W2 复现包契约**：失败 exit 1 + 三工件（manifest/report/snapshot）+ 原始凭据零泄漏 + `replay` 可直接消费 + 全绿不建目录 | `cargo test --test incident_bundle_test` |
-| `tests/snapshot_replay_test.rs` | **W2 快照重放**：目标地址改写、逐条响应差异定位、损坏快照容错 | `cargo test --test snapshot_replay_test` |
-| `tests/report_schema_test.rs`<br>`tests/junit_schema_test.rs` | **W2 报告 schema**：JSON/JUnit 精确键集合；失败项携带脱敏响应片段与 expected/actual | `cargo test --test report_schema_test` |
-| `tests/binary_contract_test.rs` | 二进制级 exit code 三值契约（0 全绿 / 1 断言失败 / 2 工具或工件错误） | `cargo test --test binary_contract_test` |
+| `tests/runner_suite` 字节保真相关用例 | **W2 字节保真**：请求体原样透传，加签场景零重排 | `cargo test --test runner_suite` |
+| `tests/history_report_suite/incident_bundle_test.rs` | **W2 复现包契约**：失败 exit 1 + 核心工件与 `repro.http` + 原始凭据零泄漏 + `replay` 可直接消费 + 全绿不建目录 | `cargo test --test history_report_suite incident_bundle` |
+| `tests/history_report_suite/snapshot_replay_test.rs` | **W2 快照重放**：目标地址改写、逐条响应差异定位、损坏快照容错 | `cargo test --test history_report_suite snapshot_replay` |
+| `tests/history_report_suite/report_schema_test.rs`<br>`tests/history_report_suite/junit_schema_test.rs` | **W2 报告 schema**：JSON/JUnit 精确键集合；失败项携带脱敏响应片段与 expected/actual | `cargo test --test history_report_suite report_schema` |
+| `tests/cli_suite/binary_contract_test.rs` | 二进制级 exit code 三值契约（0 全绿 / 1 断言失败 / 2 工具或工件错误） | `cargo test --test cli_suite binary_contract` |
 
 > 保真类守护全部经变异实证：还原折叠/丢值实现必红（反假守护纪律见 §7.3）。
 
@@ -81,12 +81,12 @@ RuPost 维持了极高的测试覆盖质量，所有的核心业务逻辑和网�
 
 | 测试用例文件 | 覆盖的特性与核心功能 | 验证指标 |
 | :--- | :--- | :--- |
-| [`user_agent_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/user_agent_test.rs) | User-Agent 级联覆盖 | 验证：默认 UA -> 变量配置覆盖 -> 用例 Header 最高优先级覆盖的级联链路。 |
-| [`cookie_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/cookie_test.rs)<br>[`cookie_isolation_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/cookie_isolation_test.rs) | Cookie 管理与并行隔离 | 验证：Cookie 自动保存与提取，多并行分支测试时的 Cookie 物理隔离。 |
-| [`variable_integration_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/variable_integration_test.rs) | 四层级变量覆盖逻辑 | 验证：CLI、环境变量、本地 `.env` 及 `rupost.toml` 的级联覆盖与优先级。 |
-| [`batch_testing_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/batch_testing_test.rs) | 拓扑 DAG、并行调度、沙箱防护及状态单向克隆 | 验证：Kahn 算法拓扑排序、有向依赖环检测、并行模式下的并发限制、Fail-Fast 流程中断，以及有依赖节点间 `State Cloning`。<br>包含对路径穿越越权拦截 `test_dependency_resolver_sandbox_jail` 的测试。 |
-| [`diagnose_integration_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/diagnose_integration_test.rs)<br>[`timing_diagnostics_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/timing_diagnostics_test.rs) | 连通性分析与 X.509 解析 | 验证：时延时序拆分的计算合理性、证书 Validity 的剩余天数计算、临期/过期判定。 |
-| [`mock_integration_test.rs`](file:///Users/zsyzzx/project/rust/rupost/tests/mock_integration_test.rs) | Trie 树匹配与变体评估 | 验证：路径参数捕获（`:id`）、通配符匹配、Header/Query/Body JSONPath 变体匹配及兜底逻辑。 |
+| [`tests/cli_suite/user_agent_test.rs`](../../tests/cli_suite/user_agent_test.rs) | User-Agent 级联覆盖 | 验证：默认 UA -> 变量配置覆盖 -> 用例 Header 最高优先级覆盖的级联链路。 |
+| [`tests/runner_suite/cookie_test.rs`](../../tests/runner_suite/cookie_test.rs)<br>[`tests/runner_suite/cookie_isolation_test.rs`](../../tests/runner_suite/cookie_isolation_test.rs) | Cookie 管理与并行隔离 | 验证：Cookie 自动保存与提取，多并行分支测试时的 Cookie 物理隔离。 |
+| [`tests/variable_integration_test.rs`](../../tests/variable_integration_test.rs) | 四层级变量覆盖逻辑 | 验证：CLI、环境变量、本地 `.env` 及 `rupost.toml` 的级联覆盖与优先级。 |
+| [`tests/runner_suite/batch_testing_test.rs`](../../tests/runner_suite/batch_testing_test.rs) | 拓扑 DAG、并行调度、沙箱防护及状态单向克隆 | 验证：Kahn 算法拓扑排序、有向依赖环检测、并行模式下的并发限制、Fail-Fast 流程中断，以及有依赖节点间 `State Cloning`。<br>包含对路径穿越越权拦截 `test_dependency_resolver_sandbox_jail` 的测试。 |
+| [`tests/cli_suite/diagnose_integration_test.rs`](../../tests/cli_suite/diagnose_integration_test.rs)<br>[`tests/runner_suite/timing_diagnostics_test.rs`](../../tests/runner_suite/timing_diagnostics_test.rs) | 连通性分析与 X.509 解析 | 验证：时延时序拆分的计算合理性、证书 Validity 的剩余天数计算、临期/过期判定。 |
+| [`tests/cli_suite/mock_integration_test.rs`](../../tests/cli_suite/mock_integration_test.rs) | Trie 树匹配与变体评估 | 验证：路径参数捕获（`:id`）、通配符匹配、Header/Query/Body JSONPath 变体匹配及兜底逻辑。 |
 
 ---
 
@@ -254,23 +254,21 @@ make coverage
 
 | 套件 / 所在文件 | 守护功能 | 快速运行 |
 | :--- | :--- | :--- |
-| `tests/tui_features_full_test.rs` | **九项功能全量守护**：多请求执行簿记与 `is_loading` 生命周期（R2/R3）、cookie 会话延续（R5，服务端实收断言）、timing 四段渲染（R6）、失败自动切 Diagnose tab（R7）、X 导出脱敏决策表（R8）、快照脱敏落盘（R9）、History 生成可解析（R9）、mock 开关真实 HTTP 往返（R11） | `cargo test --test tui_features_full_test` |
-| `tests/tui_ws_session_test.rs` | **WS 交互会话**：echo 回环 + 授权握手捕获（`accept_hdr_async`）+ 非 WS/死端口拒绝 + 关闭通知 | `cargo test --test tui_ws_session_test` |
-| `tests/tui_smoke_test.rs`（52 项） | **TestBackend 渲染冒烟**：布局三态、主题轴（Dark/Light 取色差异）、消息搜索高亮、Auth/Search/WsSend/Selector 模态矩阵、Results/Diagnose tab、快照跳转可见性、新键臂 | `cargo test --test tui_smoke_test` |
-| `src/tui/handlers/editor.rs`（selector_wiring/wiring/quick_auth/ws_orchestration 测试模块） | **接线层**：触发链注入实收、选择器 `#2` 归一化后仅选中端点收流量、越界零流量浮错、W/S/D/A 全键编排、互斥 | `cargo test --lib tui::handlers` |
-| `src/tui/state/search.rs`、`stream.rs` | **流式与搜索纯函数**：增量折行位点、CJK、1MB 截断复位、WS 溢出重建、环绕跳转决策表、吸底暂停 | `cargo test --lib tui::state` |
-| `tests/capture_integration_test.rs` | **变量捕获**：逐条降级（坏的进 warnings 不污染 success）、变量名含 `from`、regex 源内含 `from`、`global.` 跨文件可见 | `cargo test --test capture_integration_test` |
-| `tests/cookie_persistence_test.rs` | **cookie 持久化契约**：串行逐文件落盘 / 并行不落盘 / 触发运行中的外部观测 | `cargo test --test cookie_persistence_test` |
-| `tests/report_schema_test.rs` | **JSON 报告 schema**：批量报告与 diagnose 报告精确键集合、失败形态、Duration 序列化 | `cargo test --test report_schema_test` |
-| `tests/sse_stream_resilience_test.rs` | **SSE 韧性**：EOF/RST 断流尾帧 flush、1MB 单事件截断复位、无换行残片截断 | `cargo test --test sse_stream_resilience_test` |
-| `tests/single_request_test.rs` | **单请求重跑**：`t case.http#3` / `--only <n\|@name>` 片段与选择器契约 | `cargo test --test single_request_test` |
+| `tests/tui_web_suite.rs` | **TUI 功能与冒烟**：需 `--features tui,web` | `cargo test --features tui,web --test tui_web_suite` |
+| `src/tui/handlers/editor.rs`（selector_wiring/wiring/quick_auth/ws_orchestration 测试模块） | **接线层**：触发链注入实收、选择器 `#2` 归一化后仅选中端点收流量、越界零流量浮错、W/S/D/A 全键编排、互斥 | `cargo test --features tui --lib tui::handlers` |
+| `src/tui/state/search.rs`、`stream.rs` | **流式与搜索纯函数**：增量折行位点、CJK、1MB 截断复位、WS 溢出重建、环绕跳转决策表、吸底暂停 | `cargo test --features tui --lib tui::state` |
+| `tests/runner_suite/capture_integration_test.rs` | **变量捕获**：逐条降级（坏的进 warnings 不污染 success）、变量名含 `from`、regex 源内含 `from`、`global.` 跨文件可见 | `cargo test --test runner_suite capture_integration` |
+| `tests/runner_suite/cookie_persistence_test.rs` | **cookie 持久化契约**：串行逐文件落盘 / 并行不落盘 / 触发运行中的外部观测 | `cargo test --test runner_suite cookie_persistence` |
+| `tests/history_report_suite/report_schema_test.rs` | **JSON 报告 schema**：批量报告与 diagnose 报告精确键集合、失败形态、Duration 序列化 | `cargo test --test history_report_suite report_schema` |
+| `tests/protocol_tui_web_suite/sse_stream_resilience_test.rs` | **SSE 韧性**：EOF/RST 断流尾帧 flush、1MB 单事件截断复位、无换行残片截断 | `cargo test --test protocol_tui_web_suite sse_stream_resilience` |
+| `tests/runner_suite/single_request_test.rs` | **单请求重跑**：`t case.http#3` / `t case.http#Name` / `--only <n\|@name>` 片段与选择器契约 | `cargo test --test runner_suite single_request` |
 
 ### 7.2 分层验证模型（如何跑）
 
 1. **纯函数 / 状态机层（L0–L1）**：`cargo test --lib`——秒级，提交前必跑；
 2. **接线 / 集成层（L2）**：`cargo test --workspace`——CI 门禁同口径（含子 crate 与全部 tests/），本地约 1–2 分钟；
-3. **渲染冒烟（TestBackend）**：`cargo test --test tui_smoke_test`——多尺寸 × 主题 × 模态矩阵，改 UI 后必跑；
-4. **真机手工冒烟（L5）**：`doc/tui/usage_and_testing.md` 的三组清单（流式调试 / CLI 能力接入 / WS 交互），覆盖 IME、真实光标、外网、WS 重连等 TestBackend 不可达项。
+3. **渲染冒烟（TestBackend）**：`cargo test --features tui,web --test tui_web_suite`——多尺寸 × 主题 × 模态矩阵，改 UI 后必跑；
+4. **真机手工冒烟（L5）**：按 `.agent/skills/adapter-ui/SKILL.md` 的 TUI 约束做手工清单（流式调试 / CLI 能力接入 / WS 交互），覆盖 IME、真实光标、外网、WS 重连等 TestBackend 不可达项。
 
 ### 7.3 红验证纪律（本批次方法论沉淀）
 

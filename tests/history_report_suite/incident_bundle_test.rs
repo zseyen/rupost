@@ -464,3 +464,240 @@ async fn test_incident_manifest_carries_env_from_cli_flag() {
     let snap: serde_json::Value = serde_json::from_slice(&snap_bytes).unwrap();
     assert_eq!(snap["environment"], "staging");
 }
+
+/// #45：repro.http 保留原始断言；服务端未修复时重跑必须失败。
+#[tokio::test]
+async fn test_repro_http_keeps_original_assertions() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/a"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"name":"one"}"#))
+        .mount(&server)
+        .await;
+    std::fs::write(
+        workdir.path().join("a.http"),
+        format!(
+            "GET {}/a\n@assert body.name == \"expected\"\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "a.http".into(),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        repro.contains("body.name == \"expected\""),
+        "repro.http must keep original assertion: {repro}"
+    );
+
+    let rerun = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            incident.join("repro.http").to_string_lossy().into_owned(),
+            "--no-history".into(),
+            "--strict-vars".into(),
+        ],
+    );
+    assert_eq!(
+        rerun.status.code(),
+        Some(1),
+        "unfixed service must still fail: stdout {} stderr {}",
+        String::from_utf8_lossy(&rerun.stdout),
+        String::from_utf8_lossy(&rerun.stderr)
+    );
+}
+
+/// replay 回填名与 repro 捕获名对齐到原始占位符 `tok`。
+#[tokio::test]
+async fn test_repro_and_replay_share_original_placeholder_name() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"token":"tok-live-abc"}"#))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/profile"))
+        .and(header("Authorization", "Bearer tok-live-abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"name":"lee"}"#))
+        .mount(&server)
+        .await;
+    std::fs::write(
+        workdir.path().join("auth.http"),
+        format!(
+            "### login\n# @capture token from body.token\nPOST {}/login\n\n### profile\n# @assert body.name == \"expected\"\nGET {}/profile\nAuthorization: Bearer {{{{tok}}}}\n",
+            server.uri(),
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc-tok");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "auth.http".into(),
+            "--var".into(),
+            "tok=tok-live-abc".into(),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        repro.contains("@capture tok from body.token") && repro.contains("{{tok}}"),
+        "repro must keep original placeholder tok: {repro}"
+    );
+
+    let replay = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "replay".into(),
+            incident.to_string_lossy().into_owned(),
+            "--target".into(),
+            server.uri(),
+        ],
+    );
+    let replay_err = String::from_utf8_lossy(&replay.stderr);
+    assert!(
+        replay_err.contains("tok"),
+        "replay must ask for tok: {replay_err}"
+    );
+}
+
+/// 未回填 `{{repro_*}}` 时不得按字面量外发并假通过。
+#[tokio::test]
+async fn test_unfilled_repro_vars_cannot_false_pass() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ok":true}"#))
+        .mount(&server)
+        .await;
+    std::fs::write(
+        workdir.path().join("pay.http"),
+        format!(
+            "POST {}/login\nAuthorization: Bearer demo-secret-token-xyz\nContent-Type: application/json\n\n{{\"amount\":1}}\n@assert status == 200\n@assert body.ok == false\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc-repro-var");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "pay.http".into(),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        repro.contains("{{repro_authorization}}"),
+        "repro should templatize Authorization: {repro}"
+    );
+
+    let rerun = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            incident.join("repro.http").to_string_lossy().into_owned(),
+            "--var".into(),
+            format!("base_url={}", server.uri()),
+            "--no-history".into(),
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&rerun.stdout);
+    assert_ne!(
+        rerun.status.code(),
+        Some(0),
+        "unfilled repro vars must not pass: {stdout}"
+    );
+    assert!(
+        stdout.contains("复现包变量未回填") && stdout.contains("repro_authorization"),
+        "must name the missing repro var: {stdout}"
+    );
+}
+
+/// 插值进非敏感字段断言的凭据不得以明文进入 repro.http。
+#[tokio::test]
+async fn test_repro_http_does_not_leak_interpolated_assertion_secret() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/a"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"msg":"nope"}"#))
+        .mount(&server)
+        .await;
+    let secret = "live-secret-token-xyz";
+    std::fs::write(
+        workdir.path().join("a.http"),
+        format!(
+            "GET {}/a\nAuthorization: Bearer {secret}\n\n@assert status == 500\n@assert body.msg == \"{{{{tok}}}}\"\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc-assert-secret");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "a.http".into(),
+            "--var".into(),
+            format!("tok={secret}"),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        !repro.contains(secret),
+        "interpolated assertion secret leaked into repro.http: {repro}"
+    );
+    assert!(
+        repro.contains("body.msg == \"{{tok}}\""),
+        "repro.http must keep the original assertion placeholder: {repro}"
+    );
+}

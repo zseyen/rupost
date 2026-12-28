@@ -1,4 +1,5 @@
 pub mod dynamic;
+pub(crate) mod header_hints;
 pub mod http;
 pub mod repro_secrets;
 pub mod trace;

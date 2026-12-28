@@ -394,6 +394,10 @@ async fn test_strict_vars_rejects_unresolved_placeholders() {
         stdout.contains("missing_var_e4") && stdout.contains("--strict-vars"),
         "错误必须指名变量并注明门禁: {stdout}"
     );
+    assert!(
+        !stdout.contains("已按字面量发送"),
+        "strict-vars 拒绝外发时不得再写已按字面量发送: {stdout}"
+    );
 
     // 对照：默认语义维持（字面量发送 + 警告）——请求真实到达 mock
     let out2 = run(
@@ -407,4 +411,26 @@ async fn test_strict_vars_rejects_unresolved_placeholders() {
         serde_json::json!(200),
         "默认语义：字面量发送请求真实到达"
     );
+}
+
+/// `file.http#Name` 在文件存在时按 @name 选择，不再误报路径不存在。
+#[tokio::test]
+async fn test_name_fragment_runs_named_request() {
+    let dir = tempdir().unwrap();
+    let (case, _server) = setup(dir.path(), 200).await;
+
+    let out = run(
+        dir.path(),
+        &["t", &format!("{case}#second"), "--report", "json"],
+    );
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = json_stdout(&out);
+    let results = report[0]["results"].as_array().unwrap();
+    assert_eq!(results[1]["skipped"], serde_json::json!(false));
+    assert_eq!(results[1]["name"], serde_json::json!("second"));
+    assert_eq!(results[0]["skipped"], serde_json::json!(true));
 }

@@ -1,14 +1,14 @@
 # Security Policy
 
-> 现状准绳：本文是 [architecture_review §11 威胁模型](doc/architecture/architecture_review_2026-11.md) 与
+> 现状准绳：本文是 [开发规范中的信任边界纪律](doc/dev/development_standards.md) 与
 > [development_standards §13 信任边界纪律](doc/dev/development_standards.md) 的对外窗口，措辞与内部裁决一致。
 
 ## 支持版本 (Supported Versions)
 
 | Version | Supported |
 |---------|-----------|
-| 0.5.x   | ✅ |
-| < 0.5.0 | ❌ |
+| 0.6.x   | ✅ |
+| < 0.6.0 | ❌ |
 
 ## 威胁模型（Threat Model — 显式边界）
 
@@ -35,7 +35,7 @@ RuPost 的安全设计对齐以下模型；**边界外的部署形态不在支�
 ## 已知限制
 
 - Windows 产物为 **experimental**（代码库含 88 处 unix 平台门控；部分插件/权限特性不可用）。
-- `aarch64-linux` 产物首版未提供（可 `cargo install --path .` 自建）。
+- Linux aarch64 自 v0.6.1 起提供 `aarch64-unknown-linux-musl` 产物（例如 v0.6.3 的 `rupost-aarch64-unknown-linux-musl.tar.gz`）。
 
 ## 报告漏洞 (Reporting a Vulnerability)
 

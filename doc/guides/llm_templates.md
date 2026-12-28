@@ -129,7 +129,7 @@ graph TD
     在没有配置线上 Key 时，可以运行 RuPost 本地自带的 Mock 服务验证大模型请求链路：
     ```bash
     # 步骤一：开启本地 Mock 网关 (端口 8080)
-    rupost mock --port 8080
+    rupost mock examples/debug_demo/mock_backend.json --port 8080
     
     # 步骤二：运行大模型调试模板，请求将被安全拦截并返回模拟的流式 Token
     rupost test my_llm.http --verbose

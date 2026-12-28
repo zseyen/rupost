@@ -7,6 +7,7 @@
 
 use crate::parser::types::ParsedFile;
 use crate::{Result, RupostError};
+use std::path::Path;
 
 /// 单请求选择器
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,19 +77,53 @@ pub fn split_path_fragment(path: &str) -> (String, Option<usize>) {
     (path.to_string(), None)
 }
 
+/// 当完整路径不存在、但 `#` 前的文件存在时，把非数字后缀当作 `@name` 选择器。
+/// 真实文件名本身含 `#` 时优先按文件处理。
+pub fn split_path_name_fragment(path: &str) -> Option<(String, String)> {
+    if Path::new(path).exists() {
+        return None;
+    }
+    let (base, suffix) = path.rsplit_once('#')?;
+    if suffix.is_empty() || suffix.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if !Path::new(base).is_file() {
+        return None;
+    }
+    let name = suffix.strip_prefix('@').unwrap_or(suffix);
+    if name.is_empty() {
+        return None;
+    }
+    Some((base.to_string(), name.to_string()))
+}
+
 /// 从 paths 与 `--only` 构建选择器计划；校验互斥与"单一文件路径"约束。
 pub fn build_selector_plan(paths: &[String], only: Option<&str>) -> Result<SelectorPlan> {
     let mut split = Vec::with_capacity(paths.len());
-    let mut fragment: Option<(usize, usize)> = None;
+    let mut fragment: Option<(usize, RequestSelector)> = None;
     for (i, p) in paths.iter().enumerate() {
         let (base, frag) = split_path_fragment(p);
-        if let Some(n) = frag {
+        let named = if frag.is_none() {
+            split_path_name_fragment(p)
+        } else {
+            None
+        };
+        if frag.is_some() || named.is_some() {
             if fragment.is_some() {
                 return Err(RupostError::Other(
-                    "多个路径同时携带 #n 片段：片段选择器仅支持单一文件路径".to_string(),
+                    "多个路径同时携带 # 片段：片段选择器仅支持单一文件路径".to_string(),
                 ));
             }
-            fragment = Some((i, n));
+            if let Some(n) = frag {
+                fragment = Some((i, RequestSelector::Ordinal(n)));
+                split.push(base);
+                continue;
+            }
+            if let Some((name_base, name)) = named {
+                fragment = Some((i, RequestSelector::Name(name)));
+                split.push(name_base);
+                continue;
+            }
         }
         split.push(base);
     }
@@ -106,7 +141,7 @@ pub fn build_selector_plan(paths: &[String], only: Option<&str>) -> Result<Selec
     }
     let selector = match (selector, fragment) {
         (Some(sel), _) => Some(sel),
-        (None, Some((_, n))) => Some(RequestSelector::Ordinal(n)),
+        (None, Some((_, sel))) => Some(sel),
         (None, None) => None,
     };
     Ok(SelectorPlan {

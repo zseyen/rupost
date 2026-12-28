@@ -6,7 +6,10 @@ bin="${RUPOST_BIN:-rupost}"
 workdir="${INPUT_WORKING_DIRECTORY:-.}"
 report_dir="${RUNNER_TEMP:-$(mktemp -d)}"
 mkdir -p "$report_dir"
-report_file="${report_dir}/rupost-action-report.json"
+# 每次调用使用独立报告，避免同 job 多次运行互相覆盖或读到上一次结果。
+# mktemp 会先创建空文件；删掉后再交给 rupost，避免“报告已存在，将覆盖”噪音。
+report_file=$(mktemp "${report_dir}/rupost-action-report.XXXXXX")
+rm -f "$report_file"
 incident_out="${INPUT_INCIDENT_OUT:-}"
 action_root="${GITHUB_ACTION_PATH:-.}"
 
@@ -14,6 +17,40 @@ if [ ! -f "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
   echo "rupost binary is not executable: $bin" >&2
   exit 2
 fi
+
+parse_bool() {
+  local name="$1"
+  local raw="$2"
+  local lowered
+  lowered=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+  case "$lowered" in
+    true) printf 'true\n' ;;
+    false) printf 'false\n' ;;
+    *)
+      echo "invalid boolean input ${name}: '${raw}' (expected true or false)" >&2
+      exit 2
+      ;;
+  esac
+}
+
+strict_vars=$(parse_bool "strict-vars" "${INPUT_STRICT_VARS:-true}")
+fail_fast=$(parse_bool "fail-fast" "${INPUT_FAIL_FAST:-false}")
+contract_strict=$(parse_bool "contract-strict" "${INPUT_CONTRACT_STRICT:-false}")
+
+parse_upload_incident() {
+  local raw="$1"
+  local lowered
+  lowered=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+  case "$lowered" in
+    bundle|report|false) printf '%s\n' "$lowered" ;;
+    *)
+      echo "invalid upload-incident: '${raw}' (expected bundle, report, or false)" >&2
+      exit 2
+      ;;
+  esac
+}
+
+upload_incident=$(parse_upload_incident "${INPUT_UPLOAD_INCIDENT:-bundle}")
 
 # bash 3.2 无 nameref：按行或空白拆开后逐行读入数组；单行模式禁 glob，多行模式保留行内空格
 split_input() {
@@ -58,16 +95,16 @@ args+=(--report json --report-file "$report_file" --no-history)
 if [ -n "${INPUT_ENV:-}" ]; then
   args+=(--env "$INPUT_ENV")
 fi
-if [ "${INPUT_STRICT_VARS:-}" = "true" ]; then
+if [ "$strict_vars" = "true" ]; then
   args+=(--strict-vars)
 fi
-if [ "${INPUT_FAIL_FAST:-}" = "true" ]; then
+if [ "$fail_fast" = "true" ]; then
   args+=(--fail-fast)
 fi
 if [ -n "${INPUT_CONTRACT_BASELINE:-}" ]; then
   args+=(--contract-baseline "$INPUT_CONTRACT_BASELINE")
 fi
-if [ "${INPUT_CONTRACT_STRICT:-}" = "true" ]; then
+if [ "$contract_strict" = "true" ]; then
   args+=(--contract-strict)
 fi
 if [ -n "$incident_out" ]; then
@@ -259,14 +296,20 @@ if [ "$incident_allowed" -eq 1 ] && [ "$code" -ne 0 ]; then
   fi
 fi
 
+if [ ! -s "$report_file" ]; then
+  rm -f "$report_file"
+  report_file=""
+fi
+
 python3 "$action_root/.github/rupost-action/summary.py" \
-  "$report_file" "$code" "$incident_dir"
+  "${report_file:-/dev/null}" "$code" "$incident_dir"
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     echo "exit-code=$code"
     echo "report-file=$report_file"
     echo "incident-dir=$incident_dir"
+    echo "upload-incident=$upload_incident"
   } >> "$GITHUB_OUTPUT"
 fi
 

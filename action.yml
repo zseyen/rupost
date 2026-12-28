@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: Release version to install (`0.6.3` or `v0.6.3`). Ignored when `binary` is set. Empty means latest.
+    description: Release version to install (`0.6.4` or `v0.6.4`). Ignored when `binary` is set. Empty means latest.
     required: false
     default: ""
   binary:
@@ -49,6 +49,14 @@ inputs:
     description: Optional artifact name for the uploaded incident bundle.
     required: false
     default: ""
+  retention-days:
+    description: Artifact retention in days for uploaded incident bundles. Public repos should keep 14.
+    required: false
+    default: "14"
+  upload-incident:
+    description: What to upload after a failure (`bundle`, `report`, or `false`).
+    required: false
+    default: "bundle"
   working-directory:
     description: Directory to run rupost in.
     required: false
@@ -96,14 +104,24 @@ runs:
         INPUT_CONTRACT_BASELINE: ${{ inputs.contract-baseline }}
         INPUT_CONTRACT_STRICT: ${{ inputs.contract-strict }}
         INPUT_INCIDENT_OUT: ${{ inputs.incident-out }}
+        INPUT_UPLOAD_INCIDENT: ${{ inputs.upload-incident }}
         INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
         RUPOST_BIN: ${{ steps.install.outputs.binary }}
       run: bash "${GITHUB_ACTION_PATH}/.github/rupost-action/run.sh"
     - name: Upload incident bundle
-      if: ${{ always() && steps.run.outputs.incident-dir != '' }}
+      if: ${{ always() && steps.run.outputs.incident-dir != '' && steps.run.outputs.upload-incident == 'bundle' }}
       uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.artifact-name || format('rupost-incident-{0}-{1}-{2}', github.run_id, github.job, github.run_attempt) }}
         path: ${{ steps.run.outputs.incident-dir }}
         if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+    - name: Upload incident report
+      if: ${{ always() && steps.run.outputs.incident-dir != '' && steps.run.outputs.upload-incident == 'report' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name || format('rupost-incident-report-{0}-{1}-{2}', github.run_id, github.job, github.run_attempt) }}
+        path: ${{ steps.run.outputs.incident-dir }}/report.json
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}

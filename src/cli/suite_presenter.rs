@@ -290,7 +290,7 @@ pub async fn present_suite_outcome(
             )
             .map_err(|e| RupostError::IncidentBundleError(e.to_user_friendly_string()))?;
             eprintln!(
-                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost t {incident_out}/repro.http -e <env> --var-state` 跨环境复现，或 `rupost replay {incident_out} --target <URL>` 对照快照 Diff）"
+                "[i] 故障复现包已生成: {incident_out}（强制脱敏；可用 `rupost t {incident_out}/repro.http --strict-vars -e <env> --var-state` 跨环境复现，或 `rupost replay {incident_out} --target <URL>` 对照快照 Diff）"
             );
         } else {
             eprintln!(
@@ -330,9 +330,10 @@ fn build_redacted_repro_http(
     let policy =
         rupost::variable::ConfigLoader::find_and_load_redaction_policy_with_base(config_base);
     let mut entries = Vec::new();
+    let mut repro_assertions: Vec<Vec<String>> = Vec::new();
     let mut secret_values: Vec<String> = explicit_secret_values.to_vec();
 
-    for (file_idx, (_, results)) in batch_results.iter().enumerate() {
+    for (file_idx, (file_path, results)) in batch_results.iter().enumerate() {
         if file_idx > last_failed_file_idx {
             break;
         }
@@ -349,7 +350,7 @@ fn build_redacted_repro_http(
             let Some(req) = r.request.as_ref() else {
                 continue;
             };
-            secret_values.extend(r.own_credential_values());
+            secret_values.extend(credential_secret_values(r));
             // N2b 方案 Y：保持原始请求体交由 HttpGenerator::generate_for_repro 按统一管线序
             // （T2 @capture > ReproScoped 敏感占位 {{repro_<slug>}} > T1 动态形状）处理，
             // 末尾仍经 redact_explicit_secrets 做 0 明文纵深兜底。
@@ -378,6 +379,7 @@ fn build_redacted_repro_http(
                     body: resp_body,
                 },
             });
+            repro_assertions.push(original_or_recorded_assertions(file_path, r));
         }
     }
 
@@ -389,7 +391,11 @@ fn build_redacted_repro_http(
         return None;
     }
 
-    let (generated, vars) = match HttpGenerator::generate_for_repro(&entries, Some(&policy)) {
+    let (generated, vars) = match HttpGenerator::generate_for_repro_with_assertions(
+        &entries,
+        Some(&repro_assertions),
+        Some(&policy),
+    ) {
         Ok(res) => res,
         Err(e) => {
             tracing::debug!(
@@ -411,4 +417,39 @@ fn build_redacted_repro_http(
 
     // 纵深兜底：对显式与自身凭据值再扫一遍，确保即便 Request Body 携带明文凭据也绝不落盘
     Some(redact_explicit_secrets(&generated, &secret_values))
+}
+
+/// 复现包优先写回源文件里的原始断言（保留 `{{var}}`），避免把插值后的凭据写进 `repro.http`。
+fn original_or_recorded_assertions(path: &Path, result: &TestResult) -> Vec<String> {
+    if let Ok(content) = std::fs::read_to_string(path)
+        && let Ok(parsed) = rupost::parser::parse_document_by_path(path, &content)
+        && let Some(req) = result
+            .request_number
+            .checked_sub(1)
+            .and_then(|idx| parsed.requests.get(idx))
+        && !req.metadata.assertions.is_empty()
+    {
+        return req.metadata.assertions.clone();
+    }
+    result
+        .assertions
+        .iter()
+        .map(|assertion| assertion.raw.clone())
+        .collect()
+}
+
+/// 敏感头整值之外，再纳入 scheme 之后的裸凭据，避免断言里只出现 token 本体时漏掩。
+fn credential_secret_values(result: &TestResult) -> Vec<String> {
+    let mut values = result.own_credential_values();
+    let cores: Vec<String> = values
+        .iter()
+        .filter_map(|value| {
+            value
+                .split_once(' ')
+                .map(|(_, rest)| rest.trim().to_string())
+                .filter(|core| !core.is_empty())
+        })
+        .collect();
+    values.extend(cores);
+    values
 }

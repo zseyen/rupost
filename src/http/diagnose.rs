@@ -374,7 +374,7 @@ async fn probe_after_connect(
 
     if is_https {
         // 3. TLS 握手诊断
-        let connector = build_tls_connector().map_err(|e| e.to_string())?;
+        let connector = build_tls_connector().map_err(|e| unwrap_error_message(&e))?;
         let server_name = ServerName::try_from(host.to_string())
             .map_err(|e| format!("Invalid server name '{}': {}", host, e))?;
 
@@ -420,7 +420,11 @@ async fn probe_after_connect(
                 http_version = Some(version);
             }
             Err(err) => {
-                return handle_stage_error(err.to_string(), tls_handshake_duration, cert_info);
+                return handle_stage_error(
+                    unwrap_error_message(&err),
+                    tls_handshake_duration,
+                    cert_info,
+                );
             }
         }
     } else {
@@ -433,7 +437,7 @@ async fn probe_after_connect(
                 http_version = Some(version);
             }
             Err(err) => {
-                return handle_stage_error(err.to_string(), None, None);
+                return handle_stage_error(unwrap_error_message(&err), None, None);
             }
         }
     }

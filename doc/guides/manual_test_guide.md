@@ -10,7 +10,8 @@
 ## M0 环境准备与冒烟
 
 ```bash
-cargo build --release
+# 本指引覆盖 TUI / Web / AI，源码构建需 --features full。默认 cli-core 不含这些子命令。
+cargo build --release --features full
 export RUPOST=./target/release/rupost
 WS=$(mktemp -d "${TMPDIR:-/tmp}/manual_XXXXXX") && cd "$WS"
 export RUPOST_HISTORY_DIR="$WS/history" && mkdir -p "$RUPOST_HISTORY_DIR"
@@ -198,7 +199,7 @@ Content-Type: application/json
 EOF
 $RUPOST t pay.http --incident-out ./inc1 --mask-secret-value demo-secret-token-xyz ; echo "exit=$?"
 ```
-**预期**：exit 1；`./inc1/` 出现三文件；`manifest.json` 含 `artifact_digests`（恰 report/snapshot 两条，sha256 64 位小写 hex）；**三个文件 grep 不到明文 token**；目录权限 0700/文件 0600。
+**预期**：exit 1；`./inc1/` 出现 `manifest.json` / `report.json` / `snapshot.json` / `repro.http`（若启用日志取证还会有 `logs/`）；`manifest.artifacts` 仍列出核心三文件，完整清单以 `artifact_digests` 为准（含 `repro.http`）；**工件 grep 不到明文 token**；目录权限 0700/文件 0600。
 **完整性校验（接收方视角）**：
 ```bash
 shasum -a 256 inc1/snapshot.json    # 与 manifest.artifact_digests 中 file=snapshot.json 的 sha256 一致
@@ -206,7 +207,7 @@ shasum -a 256 inc1/snapshot.json    # 与 manifest.artifact_digests 中 file=sna
 ### M7.2 消费
 ```bash
 $RUPOST r inc1/snapshot.json --target http://127.0.0.1:18095
-# 预期:加载 1 条 → 掩码形态警告("数据不完整") → 重放(token 已掩码,命中 401 兜底也属正常语义)
+# 预期:加载 1 条 → 脱敏头无法回填时发送前拦截并 exit 2；回填 `--var` 后才重放
 $RUPOST ai triage --snapshot inc1/snapshot.json    # 规则版分诊,无密钥可用
 ```
 ### M7.3 边界
@@ -386,7 +387,7 @@ RUPOST_HISTORY_DIR=$RUPOST_HISTORY_DIR $RUPOST ai bootstrap --from history --las
 | 测试/断言失败 | 1 | 报告正文 |
 | clap 参数错误 | 2 | `error: unexpected argument ...` |
 | 解析错误 | 2 | `[ERROR] 解析错误: ...` |
-| 复现包/契约基线 I/O | 2 | `[ERROR] 故障复现包创建失败: ...` / `[ERROR] 契约基线工件错误: ...` |
+| 复现包/契约基线 I/O | 2 | `[ERROR] 故障复现包错误: ...` / `[ERROR] 契约基线工件错误: ...` |
 ### 安全红线抽查
 - 掩码三表面：快照/报告/终端均无明文凭据（M6/M7 的 grep 抽查）；
 - 历史文件 0600；快照 0600、复现包目录 0700；

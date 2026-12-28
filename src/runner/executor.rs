@@ -394,6 +394,29 @@ impl TestExecutor {
                 start.elapsed(),
             );
         }
+        // 复现包 `{{repro_*}}` 未回填时不得按字面量外发，否则验修会假通过。
+        let repro_unresolved: Vec<String> = strict_unresolved
+            .iter()
+            .filter(|name| {
+                name.trim_start_matches("{{")
+                    .trim_end_matches("}}")
+                    .starts_with("repro_")
+            })
+            .cloned()
+            .collect();
+        if !repro_unresolved.is_empty() {
+            return TestResult::error(
+                request_number,
+                parsed.name().map(|s| s.to_string()),
+                parsed.method_or_default().to_string(),
+                parsed.url.clone(),
+                format!(
+                    "复现包变量未回填: {}——请用 --var / --var-state 提供后再运行 repro.http",
+                    repro_unresolved.join(", ")
+                ),
+                start.elapsed(),
+            );
+        }
 
         // 检查未配置的 base_url/baseUrl 占位符
         if parsed.url.contains("{{base_url}}") || parsed.url.contains("{{baseUrl}}") {

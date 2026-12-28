@@ -16,6 +16,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **GitHub Action 独立报告文件（#46）**：每次调用写入独立 JSON 报告；本次未生成报告时不再引用上一次结果。
 - **测试路径不存在改为 exit 2（#49）**：`路径不存在` 归入输入错误，避免 CI 把它当成断言失败。
 - **`repro.http` 保留原始断言（#45）**：未修复的失败用例重跑不再因为只剩状态码断言而假通过。
+- **未回填 `{{repro_*}}` 不再假通过**：复现包占位变量未提供时拒绝按字面量外发。
 - **replay 回填名与 repro 捕获名对齐**：原始请求占位符（如 `tok`）不再被改写成另一套捕获名（如 `token`）。
 - **`--strict-vars` 拒绝外发文案**：错误不再写「已按字面量发送」。
 - **`diagnose --report` 校验**：仅接受 `terminal|json`，非法值 exit 2。

@@ -592,3 +592,65 @@ async fn test_repro_and_replay_share_original_placeholder_name() {
         "replay must ask for tok: {replay_err}"
     );
 }
+
+/// 未回填 `{{repro_*}}` 时不得按字面量外发并假通过。
+#[tokio::test]
+async fn test_unfilled_repro_vars_cannot_false_pass() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ok":true}"#))
+        .mount(&server)
+        .await;
+    std::fs::write(
+        workdir.path().join("pay.http"),
+        format!(
+            "POST {}/login\nAuthorization: Bearer demo-secret-token-xyz\nContent-Type: application/json\n\n{{\"amount\":1}}\n@assert status == 200\n@assert body.ok == false\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc-repro-var");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "pay.http".into(),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        repro.contains("{{repro_authorization}}"),
+        "repro should templatize Authorization: {repro}"
+    );
+
+    let rerun = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            incident.join("repro.http").to_string_lossy().into_owned(),
+            "--var".into(),
+            format!("base_url={}", server.uri()),
+            "--no-history".into(),
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&rerun.stdout);
+    assert_ne!(
+        rerun.status.code(),
+        Some(0),
+        "unfilled repro vars must not pass: {stdout}"
+    );
+    assert!(
+        stdout.contains("复现包变量未回填") && stdout.contains("repro_authorization"),
+        "must name the missing repro var: {stdout}"
+    );
+}

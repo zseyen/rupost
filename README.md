@@ -36,19 +36,52 @@ rupost t smoke_template.http --var base_url=https://api.example.com --strict-var
 
 ### 1. 安装
 
-**方式 A：二进制安装（推荐，v0.5.0 起）**——从 [Releases](https://github.com/zseyen/rupost/releases) 下载对应平台产物（含 `.sha256` 校验），或用安装脚本（下载 + SHA256 强校验，失败拒装）：
+官方 Release、`install.sh` 与 Docker 镜像提供的都是 `full` 完整二进制（含 TUI / Web / AI）。
+
+**方式 A：Linux / macOS 二进制安装（推荐）**——`install.sh` 会按平台下载 [Releases](https://github.com/zseyen/rupost/releases) 产物，并用随附 `.sha256` 强校验，失败即拒装。脚本覆盖 `Linux/x86_64`、`Linux/aarch64`、`Darwin/arm64`、`Darwin/x86_64`：
 
 ```bash
 # 先下载后执行：curl 失败时整个命令以非 0 退出（`sh <(curl …)` 会吞掉下载失败）
 curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh && sh /tmp/rupost-install.sh
+# 指定版本：sh /tmp/rupost-install.sh -v 0.6.4
 # 离线 / 自证：下载产物后 RUPOST_INSTALL_LOCAL=/path/to/dist sh install.sh -v <ver>
 ```
 
-**方式 B：源码安装**——确保本机已安装 Rust 工具链（`rustc` / `cargo`），在仓库根目录执行：
+**方式 B：Windows 二进制安装**——`install.sh` 不覆盖 Windows。从 Releases 下载 `rupost-x86_64-pc-windows-msvc.zip` 与同名 `.sha256`，校验通过后再解压。Windows 产物目前为 experimental，已知限制见 [SECURITY.md](SECURITY.md)。
+
+```powershell
+# 将 0.6.4 换成目标版本
+$ver = "0.6.4"
+$base = "https://github.com/zseyen/rupost/releases/download/v$ver"
+Invoke-WebRequest "$base/rupost-x86_64-pc-windows-msvc.zip" -OutFile rupost.zip
+Invoke-WebRequest "$base/rupost-x86_64-pc-windows-msvc.zip.sha256" -OutFile rupost.zip.sha256
+$expected = ((Get-Content rupost.zip.sha256) -split "\s+")[0].ToLower()
+$actual = (Get-FileHash rupost.zip -Algorithm SHA256).Hash.ToLower()
+if ($expected -ne $actual) { throw "checksum mismatch" }
+Expand-Archive rupost.zip -DestinationPath . -Force
+.\rupost.exe --version
+```
+
+**方式 C：Docker 镜像**——公开镜像 `ghcr.io/zseyen/rupost`，标签为版本号（如 `0.6.4`）与 `latest`。镜像基于 Alpine，入口就是 `rupost`，工作目录是 `/workspace`。Mac / Windows 通过 Docker Desktop 运行这份 Linux 镜像。
+
+```bash
+docker pull ghcr.io/zseyen/rupost:0.6.4
+
+# 查看版本，或直接发请求（不需要挂载本地文件）
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 --version
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 GET https://httpbin.org/get
+
+# 跑本地 .http / .md：把当前目录挂到 /workspace
+docker run --rm -v "$PWD:/workspace" -w /workspace \
+  ghcr.io/zseyen/rupost:0.6.4 t demo.http --no-history
+```
+
+容器访问宿主机服务时：Docker Desktop 一般可用 `host.docker.internal`；Linux 可用 `--network host` 后请求 `http://127.0.0.1:<port>`，或加 `--add-host=host.docker.internal:host-gateway`。不挂载目录时，容器看不到宿主机上的用例文件。
+
+**方式 D：源码安装**——确保本机已安装 Rust 工具链（`rustc` / `cargo`），在仓库根目录执行：
 
 ```bash
 # 默认源码构建只启用 cli-core（不含 TUI / Web / AI）。
-# GitHub Release 与 install.sh 提供的是 full 完整二进制。
 # 需要与官方产物对齐时：
 cargo install --path . --features full
 
@@ -213,7 +246,7 @@ GitHub Actions 可直接引用本仓库的 Composite Action（校验 Release SHA
 
 ### 可选工作台与扩展（非主楔子）
 
-源码默认构建不含下列命令。需要时使用 `cargo install --path . --features full`，或安装 GitHub Release / `install.sh` 的完整二进制。
+源码默认构建不含下列命令。需要时使用 `cargo install --path . --features full`，或安装 GitHub Release / `install.sh` / Docker 镜像中的完整二进制。
 
 | 能力 | 命令 | 说明 |
 | :--- | :--- | :--- |

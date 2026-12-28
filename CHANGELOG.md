@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Changed
+
+- **安装文档补齐 Docker 与 Windows**：README 与快速上手指南写明 `ghcr.io/zseyen/rupost` 的拉取、挂载与访问宿主机方式，以及 Windows 需手动下载 `rupost-x86_64-pc-windows-msvc.zip` 并校验 `.sha256`（`install.sh` 不覆盖 Windows）。
+
 ## [0.6.4] - 2026-12-28
 
 ### Fixed

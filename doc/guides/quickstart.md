@@ -6,13 +6,32 @@
 
 ## 1. 安装与验证
 
-不想装 Rust 工具链？直接用官方二进制（含 `.sha256` 强校验安装脚本），见 [README「方式 A：二进制安装」](../../README.md)；以下为源码安装路径。
+不想装 Rust 工具链？按平台选官方产物。完整命令见 [README「安装」](../../README.md)。
 
-确保本地已安装 Rust 工具链（`rustc` / `cargo`），在项目根目录执行：
+**Linux / macOS** 用安装脚本（下载 + `.sha256` 强校验，失败拒装）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh && sh /tmp/rupost-install.sh
+```
+
+**Windows** 从 [Releases](https://github.com/zseyen/rupost/releases) 下载 `rupost-x86_64-pc-windows-msvc.zip` 与同名 `.sha256`，校验通过后解压得到 `rupost.exe`。`install.sh` 不覆盖 Windows；该产物目前为 experimental。
+
+**Docker** 使用公开镜像 `ghcr.io/zseyen/rupost:<version>` 或 `latest`。入口就是 `rupost`，工作目录是 `/workspace`：
+
+```bash
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 --version
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 GET https://httpbin.org/get
+docker run --rm -v "$PWD:/workspace" -w /workspace \
+  ghcr.io/zseyen/rupost:0.6.4 t demo.http --no-history
+```
+
+本地文件必须挂载进容器。访问宿主机服务时，Docker Desktop 一般可用 `host.docker.internal`；Linux 可用 `--network host`。
+
+源码安装需要本机已有 Rust 工具链（`rustc` / `cargo`），在项目根目录执行：
 
 ```bash
 # 默认源码构建只启用 cli-core。完整能力（TUI / Web / AI）需要 --features full。
-# GitHub Release 二进制已是 full。
+# GitHub Release、install.sh 与 Docker 镜像已是 full。
 cargo install --path . --features full
 
 # 或者仅编译完整 release 二进制（位于 target/release/rupost）
@@ -242,7 +261,7 @@ RuPost 推荐**“项目配置与个人密钥分离”**：
 
 ## 7. 可选工作台与 AI（非主路径）
 
-主楔子不依赖 TUI / Web / AI。这些命令需要 `--features full`（或对应 `tui` / `web` / `ai` feature）构建的二进制；默认 `cargo install --path .` 不含它们。需要本地可视化或创作辅助时再用：
+主楔子不依赖 TUI / Web / AI。这些命令需要 `--features full`（或对应 `tui` / `web` / `ai` feature）构建的二进制；默认 `cargo install --path .` 不含它们。GitHub Release、`install.sh` 与 Docker 镜像已是完整二进制。需要本地可视化或创作辅助时再用：
 
 ```bash
 # [optional] 终端交互界面

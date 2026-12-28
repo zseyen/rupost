@@ -654,3 +654,50 @@ async fn test_unfilled_repro_vars_cannot_false_pass() {
         "must name the missing repro var: {stdout}"
     );
 }
+
+/// 插值进非敏感字段断言的凭据不得以明文进入 repro.http。
+#[tokio::test]
+async fn test_repro_http_does_not_leak_interpolated_assertion_secret() {
+    let workdir = tempdir().unwrap();
+    let history = tempdir().unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/a"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"msg":"nope"}"#))
+        .mount(&server)
+        .await;
+    let secret = "live-secret-token-xyz";
+    std::fs::write(
+        workdir.path().join("a.http"),
+        format!(
+            "GET {}/a\nAuthorization: Bearer {secret}\n\n@assert status == 500\n@assert body.msg == \"{{{{tok}}}}\"\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let incident = workdir.path().join("inc-assert-secret");
+    let out = run_rupost(
+        workdir.path(),
+        history.path(),
+        &[
+            "t".into(),
+            "a.http".into(),
+            "--var".into(),
+            format!("tok={secret}"),
+            "--incident-out".into(),
+            incident.to_string_lossy().into_owned(),
+            "--no-history".into(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let repro = std::fs::read_to_string(incident.join("repro.http")).unwrap();
+    assert!(
+        !repro.contains(secret),
+        "interpolated assertion secret leaked into repro.http: {repro}"
+    );
+    assert!(
+        repro.contains("body.msg == \"{{tok}}\""),
+        "repro.http must keep the original assertion placeholder: {repro}"
+    );
+}

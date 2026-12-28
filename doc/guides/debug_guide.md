@@ -70,13 +70,13 @@ rupost t suite/ --debug-on-failure
 rupost t api.http --debug
 ```
 
-诊断信息同时进入 JSON 报告的 `diagnose_report` 字段（`--report json` 时机器可读）。网络层拆分与 X.509 证书健康分析的完整说明见[网络诊断工具指南](file:///doc/guides/network_diagnostics.md)。
+诊断信息同时进入 JSON 报告的 `diagnose_report` 字段（`--report json` 时机器可读）。网络层拆分与 X.509 证书健康分析的完整说明见[网络诊断工具指南](network_diagnostics.md)。
 
 ### 2.2 主动诊断任意 URL
 
 ```bash
 rupost diagnose https://api.example.com   # 别名：rupost d <URL>
-rupost d https://api.example.com --report json   # 13 字段机器可读报告
+rupost d https://api.example.com --report json   # 14 字段机器可读报告
 ```
 
 ---
@@ -239,7 +239,7 @@ rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 * `manifest.json` — Incident schema 1.0：来源路径、环境、通过/失败/跳过计数、工件清单与 `artifact_digests`；
 * `report.json` — JSON 报告（与 `--report json` 同契约，可直接 `ai triage`）；
 * `snapshot.json` — 执行快照 Schema v1.0，**强制** `masking: "secrets"`（键名 + 显式值双重掩码）；
-* `repro.http` — 基于内存原值脱敏生成的可执行复现文件（#32）：包含前置请求、`@depends-on` 上游非 teardown 依赖与 `# Variables:` 契约头；当上游存在 `Set-Cookie` 时自动剥离下游写死的旧 `Cookie:` 头改走 Cookie Jar，并自动联动 `XSRF-TOKEN` → `X-CSRF-Token`；
+* `repro.http` — 基于内存原值脱敏生成的可执行复现文件（#32 / #45）：包含前置请求、`@depends-on` 上游非 teardown 依赖、原始断言与 `# Variables:` 契约头；当上游存在 `Set-Cookie` 时自动剥离下游写死的旧 `Cookie:` 头改走 Cookie Jar，并自动联动 `XSRF-TOKEN` → `X-CSRF-Token`。`manifest.artifacts` 仍列出核心三文件，完整工件以 `artifact_digests` 为准；
 * `logs/<file_seq>-<req_seq>-<src>.log` — 配合 `--log-source` 抓取的 1-based 脱敏服务端日志归档（未开启日志取证时不生成）。
 
 安全语义与边界：
@@ -258,7 +258,7 @@ rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 | :-- | :-- |
 | clap 参数错误 | `error: unexpected argument ...`（以 `error: ` 开头） |
 | AST/解析错误（ParseError） | `[ERROR] 解析错误: ...` |
-| 复现包工件创建失败（IncidentBundleError） | `[ERROR] 故障复现包创建失败: ...` |
+| 复现包工件错误（IncidentBundleError） | `[ERROR] 故障复现包错误: ...` |
 
 CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时分别退出 `130` / `143`，stderr 含 `[INTERRUPTED]`，这是 POSIX 中断惯例，不属于测试成败判定。
 
@@ -290,7 +290,7 @@ rupost ai assert "返回的 data.items 数组非空" --last 3
 | **小赵 · QA/回归** | 测试（CI 靶场） | CI 批量回归 | 一夜 50 红平铺，人工分诊 1–2 小时；重放只知道"挂了几个"不知道挂了哪几条；CI 需要可编程的成败信号 | `--triage`/`ai triage`、`replay` 定位到条 + exit 1、`history export` |
 | **小张 · 前端联调** | 开发/联调 | 契约与环境差异比对 | 录制过的交互要在灰度/本地复现，定位"哪个接口行为变了" | `history export` → `replay --target` |
 | **评估者** | 本地 | 快速上手与离线验证 | 零配置跑通闭环，不被外部服务卡住 | `init`、`mock`、`bootstrap --no-ai` |
-| **流式场景标签（小王）** | 开发 | SSE/WS 实时链路调试 | 流式剧本、软匹配断言、断线自愈——**边界：快照重放不覆盖流式帧**（replay 走 HTTP 执行器，快照模型不含 SSE/WS 帧数据） | `@websocket`/SSE 剧本（见[协议专章](file:///doc/guides/websocket_testing.md)） |
+| **流式场景标签（小王）** | 开发 | SSE/WS 实时链路调试 | 流式剧本、软匹配断言、断线自愈——**边界：快照重放不覆盖流式帧**（replay 走 HTTP 执行器，快照模型不含 SSE/WS 帧数据） | `@websocket`/SSE 剧本（见[协议专章](websocket_testing.md)） |
 
 ### 9.2 需求 → 能力映射（每条需求都有"下一条路"）
 
@@ -302,7 +302,7 @@ rupost ai assert "返回的 data.items 数组非空" --last 3
 | 查服务端日志要切 k9s 逐 Pod 翻 | `--on-failure` + trace 锚点 | **B0 确定性** | 假脚本捕获 env 三元组集成测试 | §5 |
 | 重放只回聚合计数，CI 无门禁信号 | replay per-entry + 失败 exit 1 | **B0 确定性** | 混合守恒/退出码双向/stdout 断言 | §6 |
 | 历史无法变成可重放资产（供给链断） | `history export` 桩转实 | **B0 确定性** | 导出→重放闭环测试 | §7 |
-| 网络通/断/TLS 问题难分辨 | `--debug-on-failure` / `diagnose` | **B0 确定性** | 四项守护 + 13 键 schema 契约 | §2 |
+| 网络通/断/TLS 问题难分辨 | `--debug-on-failure` / `diagnose` | **B0 确定性** | 四项守护 + 14 键 schema 契约 | §2 |
 | 调试成果散逸，无法防复发 | `ai bootstrap --from history` | **B1** | 无 Key 机械降级离线闭环 | §8 |
 
 ### 9.3 兜底哲学：没有 AI 也能走完修复回路
@@ -311,7 +311,7 @@ rupost ai assert "返回的 data.items 数组非空" --last 3
 
 ### 9.4 边界与安全注记
 
-* **凭据外发面**：快照与历史**原样保存凭据头**；`replay`/`export` 把录制凭据打向 `--target` 指向的环境——请勿指向不可信方，对外分享请走 `export --redact`（终端命令导出）路径；
+* **凭据外发面**：`--incident-out` 强制脱敏；`--save-snapshot` 与历史默认跟随 `[history] mode`，可用 `--mask-secrets` / `--no-mask-secrets` 覆盖。`replay`/`export` 把录制内容打向 `--target` 指向的环境——请勿指向不可信方，对外分享请走 `export --redact`（终端命令导出）路径；
 * **AI 出站默认关**：AI 归因/聚类仅在配置后主动触发，且发送前脱敏截断（4KB/条）；执行期零 AI（测试成败永远由确定性断言决定）；
 * **取证只给锚点**：`--on-failure` 只暴露 URL/状态码/trace-id，日志聚合展示完全委托用户管道（stern/kubectl），rupost 不内建集群操作；
 * **重放不覆盖流式**：快照模型不含 SSE/WS 帧，流式链路用剧本重跑验证。
@@ -320,7 +320,7 @@ rupost ai assert "返回的 data.items 数组非空" --last 3
 
 ## 10. 场景化实战演练
 
-> **可一键实跑**：本章 SC-1 ~ SC-4 的脚本化版本在 [`examples/debug_demo/`](file:///examples/debug_demo/README.md)——`./run_demo.sh` 用 mock 双实例（正常态 9500 / 升级故障态 9501）端到端演示全部阶段，零外网、零 AI 配置（展示 B1 降级路径）。
+> **可一键实跑**：本章 SC-1 ~ SC-4 的脚本化版本在 [`examples/debug_demo/`](../../examples/debug_demo/README.md)——`./run_demo.sh` 用 mock 双实例（正常态 9500 / 升级故障态 9501）端到端演示全部阶段，零外网、零 AI 配置（展示 B1 降级路径）。
 
 ### 10.1 后端小李：401 归因与修复（SC-1）
 
@@ -388,7 +388,7 @@ $ rupost replay snap.json -t http://127.0.0.1:8080
    - #2 POST http://127.0.0.1:8080/login (expected 200, got 401)
 ```
 
-**能定位什么**：接口下线/路径变更（404）、鉴权行为差异（401/403）、服务端异常（5xx）、超时劣化——**状态码级**契约差异全部定位到条。**边界**：body 字段级差异比对（状态码不变、内容变了）属 T4 Smart Diff 规划项，当前版本建议配合 `--explain` 的规则版提示或对录制响应用 `ai assert` 生成断言覆盖。
+**能定位什么**：接口下线/路径变更（404）、鉴权行为差异（401/403）、服务端异常（5xx）、超时劣化，以及状态码相同但 JSON 响应体字段变化的差异（例如 `Body mismatch: name: "one" → "two"`）。脱敏快照会按“数据不完整”降级 body 比对。
 
 ### 10.4 后端小李：生产灰度取证（SC-4）
 
@@ -429,7 +429,7 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 
 ---
 
-## 12. v0.6.3 / v0.6.1 行为变更迁移与已知边界
+## 12. v0.6.4 / v0.6.3 / v0.6.1 行为变更迁移与已知边界
 
 升级至 `v0.6.3` 时的主要契约更新：
 
@@ -444,11 +444,11 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 
 升级至 `v0.6.1` 时请注意以下行为变更与设计边界：
 
-* **退出码收敛（N8：`exit 1 → 2`）**：空目录扫描、非法 `--mode`/`--report` 参数、非法 `@assert` 运算符、`preflight` 门禁失败、`@seed site` 缺失变量及复现包/基线工件 I/O 失败均统一返回 **`exit 2`**（配置/解析/工具层错误），与测试断言失败（`exit 1`）严格区分。CI 脚本若曾把所有非零等同为断言失败，请按 `0 / 1 / 2` 三值契约更新判读。
+* **退出码收敛（N8：`exit 1 → 2`）**：不带子命令直接运行 `rupost`、空目录扫描、测试路径不存在、非法 `--mode`/`--report` 参数、非法 `@assert` 运算符、`preflight` 门禁失败、`@seed site` 缺失变量及复现包/基线工件 I/O 失败均统一返回 **`exit 2`**（配置/解析/工具层错误），与测试断言失败（`exit 1`）严格区分。CI 脚本若曾把所有非零等同为断言失败，请按 `0 / 1 / 2` 三值契约更新判读。
 * **多值响应头合并（G26）**：同名响应头按 RFC 7230 语义完整保留并通过统一入口暴露，不再仅取首值；非 UTF-8 响应头采用 `from_utf8_lossy` 安全降级，不再静默丢弃或中断断言。
 * **响应体硬上限（N6：1 MiB）**：单次响应体读取受有界上限保护，超长响应将按边界截断并在诊断/报告中标明，避免异常大包导致 OOM。
 * **`--only` 依赖上下文提示**：使用 `rupost t file.http --only <name|index>` 单独重跑某条请求时，默认不执行前置请求与 `@seed`；若该请求依赖上游捕获变量，请配合 `--with-deps` 或先通过 `--var-state <file>` 持久化变量上下文。
-* **插件 TOFU 非交互信任（CI / 自动化）**：首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 或自动化流水线请预先在本地信任并固化指纹至信任注册表，或仅使用受信任用户目录中的已登记插件（项目内插件需显式传入 `--allow-project-plugins`）。
+* **插件 TOFU 非交互信任（CI / 自动化）**：首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 可预先向 `~/.rupost/tofu-commands.txt` 追加一行：`<插件可执行文件绝对路径> <SHA-256 十六进制>`（路径与哈希之间一个空格）。项目内插件仍需显式传入 `--allow-project-plugins`。
 * **`rupost.toml` 祖先目录发现（H1）**：运行套件或独立命令时，引擎会从目标文件/工作目录向上级祖先目录逐层查找 `rupost.toml`（用于环境配置与 `[preflight]` 相对文件路径基点）。在隔离测试子目录中运行时，若不想继承上层仓库的 `rupost.toml`，请在子目录内放置独立的 `rupost.toml` 或移出仓库目录树。
 * **无独立 `rupost validate` 子命令**：语法与断言运算符静态校验已在 `rupost t` 载入阶段自动执行（非法语法直接 `exit 2` 零发包），部署前环境/变量/文件校验请使用 `rupost preflight`。
 
@@ -456,7 +456,7 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 
 ## 相关文档
 
-* [网络诊断工具指南](file:///doc/guides/network_diagnostics.md) —— D2 瀑布图与证书分析细节
-* [批量测试指南](file:///doc/guides/batch_testing.md) —— DAG 依赖、并行模式与状态克隆
-* [变量与环境管理指南](file:///doc/guides/variables_and_environments.md) —— 级联覆盖与 `.env`
-* [测试指南](file:///doc/guides/testing_guide.md) —— 断言语法与测试组织
+* [网络诊断工具指南](network_diagnostics.md) —— D2 瀑布图与证书分析细节
+* [批量测试指南](batch_testing.md) —— DAG 依赖、并行模式与状态克隆
+* [变量与环境管理指南](variables_and_environments.md) —— 级联覆盖与 `.env`
+* [测试指南](testing_guide.md) —— 断言语法与测试组织

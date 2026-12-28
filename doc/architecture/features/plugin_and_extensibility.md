@@ -2,8 +2,7 @@
 
 > **状态更新（2026-11-13）**：本档案已按**已落地的 Stdio IPC 体系**全面重写。
 > 旧版的 Wasm 运行时 / `plugin.toml` 权限模型 / network-fs-env 分级授权设计**已废弃**，
-> 被 2026-11-10 立项、M1–M7 全量落地的 **静态 manifest + Unix Stdio IPC 进程管道**
-> 体系取代（权威设计：`doc/plans/2026-11-10-cross-scenario-engine-and-plugins/03-plugin-spi-and-degradation.md`）。
+> 被 **静态 manifest + Unix Stdio IPC 进程管道** 体系取代。现行契约见 [ADR-004](../../adr/README.md#adr-004-stdio-ipc-插件-spi-与-rupost-ast-桥否决-wasm-与运行时脚本)。
 
 ---
 
@@ -11,11 +10,9 @@
 
 | 主题 | 唯一事实来源 |
 |---|---|
-| MVP 范围与里程碑（M1–M7） | `doc/plans/2026-11-10-cross-scenario-engine-and-plugins/06-mvp-implementation-plan-personas-and-scenarios.md` |
-| 插件 SPI / IPC 协议 / 降级语义 / 执行仲裁 | 同目录 `03-plugin-spi-and-degradation.md` |
-| 黑匣子快照契约（Schema v1.0） | 同目录 `02-artifact-contract-for-plugins.md` |
-| P0/P1 与 M6 对账底账 | 同目录 `p0-p1-remediation-plan.md` |
-| 免重填/重放收口底账 | 已完成归档——结论存档 `../executed_plans_digest.md` §2.2，原文 git 历史 |
+| 插件 SPI / TOFU / AST 桥 | [ADR-004](../../adr/README.md#adr-004-stdio-ipc-插件-spi-与-rupost-ast-桥否决-wasm-与运行时脚本) |
+| 失败复现与重放分工 | [ADR-005](../../adr/README.md) |
+| 已归档的立项与对账原文 | 见 git 历史（2026-11 治理归档） |
 
 ## 2. 当前架构（已落地，M1–M7 全量交付）
 
@@ -98,7 +95,7 @@ rupost plugin schema --manifest-schema-only > .rupost/rupost-plugin-manifest.sch
 命令插件需要理解 `.http/.md` 文档时，**不要自行实现解析**（断言语义/变量约定极易与核心漂移）——经内核注入的 `RUPOST_BIN` 自调只读命令获取稳定 AST：
 
 ```bash
-rupost "$RUPOST_BIN" ast suite.http        # → AstDocument JSON v1.0（stdout 纯 JSON）
+"$RUPOST_BIN" ast suite.http        # → AstDocument JSON v1.0（stdout 纯 JSON）
 ```
 
 * **契约**：顶层 4 键（`schema_version`/`source_path`/`dependencies`/`requests`）；请求级含 `method`/`url`（**未插值原文**，`{{var}}` 原样）/`headers`（保序）/`body`/`name`/`skip`/`assertions`（原文）/`captures`（原始声明）/`source_line`（方法行 1-based 行号）；
@@ -130,7 +127,7 @@ rupost "$RUPOST_BIN" ast suite.http        # → AstDocument JSON v1.0（stdout 
 
 **扩展缝指引**：`import`/`export` 管线**不开放**插件扩展点（2026-11-13 评估裁决）；转换类工具一律走命令插件形态。
 
-**社区扩展方向参考**（2026-11-13 范围裁决移交社区）：OpenAPI 导入（建议命令名 `openapi2md`）与 k6 场景草稿（`k6gen`）——设计骨架（WP-P3a/P3b 暂缓节、importer/exporter 字段与变量插值语义）、承载能力评估与 AST 桥使用方案/版本协调原文见 git 历史（2026-11-19 治理归档），结论存档 `executed_plans_digest.md` §2.3。
+**社区扩展方向参考**（2026-11-13 范围裁决移交社区）：OpenAPI 导入（建议命令名 `openapi2md`）与 k6 场景草稿（`k6gen`）——设计骨架（WP-P3a/P3b 暂缓节、importer/exporter 字段与变量插值语义）、承载能力评估与 AST 桥使用方案/版本协调原文见 git 历史（2026-11-19 治理归档），结论见 git 历史。
 
 ### 3.3 隐私边界（§11 专项审计 S4，2026-11-23）
 

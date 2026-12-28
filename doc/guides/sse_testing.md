@@ -85,31 +85,16 @@ Content-Type: application/json
 
 ---
 
-## 二、 `template` 命令与 `init` 命令深度对比
+## 二、 用 `init` 生成 SSE 模板
 
-在 RuPost 的 CLI 功能矩阵中，`template` 与 `init` 都承载了“快速脚手架初始化”的作用，但它们的定位和处理逻辑有着清晰的区别。
+`template` 是 `init` 的别名。当前命令是：
 
-### 1. 深度对比表
+```bash
+rupost init --list
+rupost init sse -o tests/my_sse.http
+```
 
-| 对比维度 | `rupost init` | `rupost template` |
-| :--- | :--- | :--- |
-| **核心定位** | **项目全局环境与基础配置文件**的底座初始化。 | **特定测试场景/用例资产**的快速脚手架构建。 |
-| **产出物文件** | 固定生成 `rupost.toml`（包含全局变量、dev/prod 环境配置等）。 | 生成指定的测试样例（如 `sse_template.http`）以及对应的环境变量说明模板 `.env.example`。 |
-| **参数灵活性** | 无参数，开箱即用，面向整个测试项目根目录。 | 支持 `-t/--type` 指定模板类型，支持 `-o/--output` 修改输出路径，支持 `--list` 罗列所有模板。 |
-| **资产来源** | 内部硬编码的默认 TOML 字符串模板。 | 采用 `include_str!` 编译在二进制内的物理资产文件包，支持 IDE 语法高亮且易于扩展。 |
-| **覆写安全策略**| 如果检测到 `rupost.toml` 存在，则静默跳过不覆盖，保护用户配置。 | 默认检测到文件存在会报错阻断，必须显式传递 `-f/--force` 参数才能强制覆盖。 |
-
-### 2. 相似点解析
-* **防止误操作**：两者均内置了防护机制。默认情况下都不会破坏用户已有的配置文件或测试用例，安全系数极高。
-* **渐进式上手理念**：降低新手学习曲线。`init` 负责解决“如何配置环境”的问题，`template` 负责解决“如何编写高级语法文件（如 SSE）”的问题。
-
-### 3. 差异点深度剖析
-* **作用层级不同**：
-  * `init` 是 **Project-level (项目级)**。一个测试工程通常只需要在根目录下执行一次 `rupost init`。
-  * `template` 是 **Task-level (任务/用例级)**。针对不同的协议（如 SSE, gRPC, REST），开发者可以在不同的子目录多次执行 `rupost template -t <type> -o <path>`。
-* **扩展机制不同**：
-  * `init` 极少发生改动，其配置格式遵循 `rupost` 的内核解析协议。
-  * `template` 遵循 **开闭原则 (Open-Closed Principle)**，通过 `TemplateStrategy` 抽象 Trait 进行解耦。未来如果新增 `grpc` 或 `auth` 模板，只需实现该 Trait，并在 `get_templates` 中注册即可，而核心写入逻辑（机制层）完全不需要做任何修改。
+`rupost init sse` 只生成指定的 `.http` 文件，不会额外写出 `.env.example`。已存在文件默认拒绝覆盖，需要时加 `--force`。
 
 ---
 
@@ -121,10 +106,10 @@ Content-Type: application/json
 graph TD
     A[新建测试目录] --> B[运行 rupost init]
     B --> C[生成 rupost.toml]
-    C --> D[运行 rupost template -t sse -o tests/sse_test.http]
-    D --> E[生成 tests/sse_test.http 与 tests/.env.example]
-    E --> F[重命名并配置 .env]
-    F --> G[运行 rupost mock <mock_config.json> --port 8080  # file 为必填：提供含 /v1/chat/completions 路由的 mock 配置 本地验证]
+    C --> D[运行 rupost init sse -o tests/sse_test.http]
+    D --> E[生成 tests/sse_test.http]
+    E --> F[按需配置环境变量]
+    F --> G[运行 rupost mock examples/debug_demo/mock_backend.json --port 8080]
     G --> H[运行 rupost test tests/sse_test.http 自动化断言]
 ```
 
@@ -137,11 +122,11 @@ graph TD
 
 2. **拉取流式测试用例**：
    ```bash
-   rupost template -t sse -o tests/my_sse.http
+   rupost init sse -o tests/my_sse.http
    ```
-   它会在 `tests/` 目录下创建 `my_sse.http`，并在同级生成 `.env.example`。
+   它会在 `tests/` 目录下创建 `my_sse.http`。
 
 3. **配置密钥并执行**：
-   * 将 `tests/.env.example` 复制为 `tests/.env`，写入大模型 API KEY。
-   * 启动本地 mock测试：`rupost mock <mock_config.json> --port 8080  # file 为必填：提供含 /v1/chat/completions 路由的 mock 配置`
+   * 按模板注释配置所需环境变量。
+   * 启动本地 mock测试：`rupost mock examples/debug_demo/mock_backend.json --port 8080`
    * 执行用例：`rupost test tests/my_sse.http --verbose`

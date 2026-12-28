@@ -18,7 +18,7 @@ RuPost 设计了一套极简但高抗冲突的变量管理体系，支持静态�
     { "username": "admin" }
     
     @capture auth_token from body.token
-    @capture session_id from headers.set-cookie.0
+    @capture session_id from cookie.session_id
     ```
 
 ### 1.2 四层级变量优先级控制 (Cascading Priority)
@@ -128,7 +128,7 @@ RuPost 提供了一个开箱即用、完全可插拔的轻量级 Mock 服务器�
 
 ### 5.1 启动 Mock 服务
 ```bash
-rupost mock examples/mock_config.json --port 9000
+rupost mock examples/debug_demo/mock_backend.json --port 9000
 ```
 支持读入两类格式配置：
 1.  **JSON 规则定义**：自定义的匹配路径与变体组。

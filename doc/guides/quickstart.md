@@ -11,11 +11,12 @@
 确保本地已安装 Rust 工具链（`rustc` / `cargo`），在项目根目录执行：
 
 ```bash
-# 编译并安装到 ~/.cargo/bin（推荐，后续可全局直接运行 rupost）
-cargo install --path .
+# 默认源码构建只启用 cli-core。完整能力（TUI / Web / AI）需要 --features full。
+# GitHub Release 二进制已是 full。
+cargo install --path . --features full
 
-# 或者仅编译 release 二进制（位于 target/release/rupost）
-cargo build --release
+# 或者仅编译完整 release 二进制（位于 target/release/rupost）
+cargo build --release --features full
 ```
 
 安装完成后检查版本与命令列表：
@@ -182,10 +183,9 @@ rupost t profile.http --var-state
 rupost t login.http --cookie-file cookies.json -e dev
 ```
 
-> **注意**：`--var-state` 会把本次运行结束时变量表中的**全部键值**（含命令行
-> `--var key=value` 显式传入的值与 `@capture` 捕获的 token 等凭据）明文写入
-> `.rupost/vars.json`（文件权限 `0600`，不入快照/报告）。请勿把该文件提交到
-> 仓库；若只需回灌捕获变量，避免在同一次运行混用含敏感值的 `--var`。
+> **注意**：`--var-state` 默认只把配置变量和 `@capture` 捕获值写入
+> `.rupost/vars.json`（文件权限 `0600`）。命令行 `--var` 默认不落盘；需要一并写入时加
+> `--var-state-include-cli`。请勿把该文件提交到仓库。
 
 ---
 
@@ -199,11 +199,11 @@ rupost t login.http --cookie-file cookies.json -e dev
 2. **重放快照对比差异，并用 repro.http 验修**：
    ```bash
    rupost replay ./incident-01/snapshot.json --target http://127.0.0.1:8080
-   rupost t ./incident-01/repro.http
+   rupost t ./incident-01/repro.http --strict-vars
    ```
 3. **API 契约漂移检测（适合接入 CI）**：
    ```bash
-   # 首次运行建立结构基线；后续运行自动对比字段新增、类型变更或字段删除
+   # 首次运行建立断言基线（断言原文 + 通过状态）；后续运行对比断言漂移
    rupost t api.http --contract-baseline baseline.json
    ```
 4. **严格模式与无痕运行**：
@@ -242,7 +242,7 @@ RuPost 推荐**“项目配置与个人密钥分离”**：
 
 ## 7. 可选工作台与 AI（非主路径）
 
-主楔子不依赖 TUI / Web / AI。需要本地可视化或创作辅助时再用：
+主楔子不依赖 TUI / Web / AI。这些命令需要 `--features full`（或对应 `tui` / `web` / `ai` feature）构建的二进制；默认 `cargo install --path .` 不含它们。需要本地可视化或创作辅助时再用：
 
 ```bash
 # [optional] 终端交互界面

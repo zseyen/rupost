@@ -28,13 +28,15 @@ rupost t examples/incident_bundle/green.http \
   --incident-out /tmp/should-not-exist
 ```
 
-## 目录契约（三文件）
+## 目录契约
 
 | 文件 | 含义 |
 | --- | --- |
-| `manifest.json` | Incident schema 1.0：来源路径、环境、通过/失败/跳过计数、工件清单与脱敏声明 |
+| `manifest.json` | Incident schema 1.0：来源路径、环境、通过/失败/跳过计数、工件清单与脱敏声明。`artifacts` 列出核心三文件；`repro.http` 与 `logs/` 登记在 `repro_file` / `log_artifacts` / `artifact_digests` |
 | `report.json` | JSON 报告（与 `--report json` 同一契约，可直接 `ai triage`） |
 | `snapshot.json` | 执行快照 Schema v1.0，**强制** `masking: "secrets"`（键名 + 显式值双重掩码，无关闭开关） |
+| `repro.http` | 脱敏可执行复现用例，保留原始断言 |
+| `logs/` | 可选；启用 `--log-source` 时的 1-based 脱敏日志归档 |
 
 安全语义：
 
@@ -49,4 +51,4 @@ rupost t examples/incident_bundle/green.http \
 - 掩码后 body diff/验签类结论按"数据不完整"降级（replay 加载时会明示警告）；
 - 复现包含整套非 teardown 交互（登录等上游依赖是重放的必要上下文），不摘除非失败请求；
 - 退出码契约：全绿 0 / 测试失败 1 / 工件创建失败 2。exit 2 三来源鉴别（stderr 前缀）：
-  `error: ...`=clap 参数错误 / `[ERROR] 解析错误: ...`=AST 错误 / `[ERROR] 故障复现包创建失败: ...`=工件 I/O；CI 判读：exit 2 一律视为配置/路径问题，重跑无意义。
+  `error: ...`=clap 参数错误 / `[ERROR] 解析错误: ...`=AST 错误 / `[ERROR] 故障复现包错误: ...`=工件 I/O；CI 判读：exit 2 一律视为配置/路径问题，重跑无意义。

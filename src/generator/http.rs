@@ -43,39 +43,9 @@ struct EntryFormatCtx<'a> {
     original_assertions: Option<&'a [String]>,
 }
 
-fn first_placeholder_name(template: &str) -> Option<String> {
-    let start = template.find("{{")?;
-    let rest = &template[start + 2..];
-    let end = rest.find("}}")?;
-    let name = rest[..end].trim();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name.to_string())
-    }
-}
-
-fn align_capture_names_with_hints(plan: &mut super::trace::TracePlan, entries: &[HistoryEntry]) {
-    for link in &mut plan.links {
-        for entry in entries.iter().skip(link.upstream_idx + 1) {
-            for (header, template) in &entry.request.redacted_var_hints {
-                let Some(value) = entry.request.headers.get(header.as_str()) else {
-                    continue;
-                };
-                let resolved = String::from_utf8_lossy(value.as_bytes());
-                let core = resolved
-                    .split_once(' ')
-                    .map(|(_, rest)| rest.trim())
-                    .unwrap_or(resolved.as_ref());
-                if (core == link.value || resolved.contains(&link.value))
-                    && let Some(name) = first_placeholder_name(template)
-                {
-                    link.capture_name = name;
-                }
-            }
-        }
-    }
-}
+use super::header_hints::{
+    align_capture_names_with_hints, first_placeholder_name, safe_header_hint,
+};
 
 pub struct HttpGenerator;
 
@@ -294,12 +264,12 @@ impl HttpGenerator {
                     }
                 }
             }
-            if let Some((_, template)) = entry
-                .request
-                .redacted_var_hints
-                .iter()
-                .find(|(hint_key, _)| hint_key.eq_ignore_ascii_case(key_str))
+            if let Some(template) =
+                safe_header_hint(entry, key_str, &val_str, ctx.traced, ctx.entry_idx)
             {
+                if let Some(name) = first_placeholder_name(template) {
+                    ctx.variables.insert(name);
+                }
                 block.push_str(&format!("{key_str}: {template}\n"));
                 continue;
             }
@@ -1403,5 +1373,57 @@ mod tests {
             generated.contains("{{repro_pass}}") && generated.contains("{{repro_auth_tokens}}"),
             "nested sensitive leaves must be templatized as repro vars:\n{generated}"
         );
+    }
+
+    fn hint_entry(auth_value: &str, hint: &str) -> HistoryEntry {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            HeaderName::from_static("authorization"),
+            HeaderValue::from_str(auth_value).unwrap(),
+        );
+        HistoryEntry {
+            id: "hint-1".to_string(),
+            timestamp: chrono::Utc::now(),
+            duration_ms: 10,
+            source: None,
+            request: RequestSnapshot {
+                timeout: None,
+                method: "GET".to_string(),
+                url: "https://api.com/profile".to_string(),
+                headers,
+                body: None,
+                redacted_var_hints: vec![("Authorization".to_string(), hint.to_string())],
+            },
+            response: ResponseMeta {
+                status: 401,
+                headers: HeaderMap::new(),
+                body: None,
+            },
+        }
+    }
+
+    #[test]
+    fn test_mixed_literal_header_hint_does_not_leak() {
+        let entry = hint_entry(
+            "Bearer LITERAL-SECRET-XYZ tok-live",
+            "Bearer LITERAL-SECRET-XYZ {{tok}}",
+        );
+        let generated = HttpGenerator::generate(&[entry]).unwrap();
+        assert!(
+            !generated.contains("LITERAL-SECRET-XYZ"),
+            "mixed literal hint must not be written through:\n{generated}"
+        );
+    }
+
+    #[test]
+    fn test_safe_header_hint_keeps_original_placeholder() {
+        let entry = hint_entry("Bearer tok-live-abc", "Bearer {{tok}}");
+        let generated = HttpGenerator::generate(&[entry]).unwrap();
+        assert!(
+            generated.contains("authorization: Bearer {{tok}}")
+                || generated.contains("Authorization: Bearer {{tok}}"),
+            "safe hint must keep original placeholder:\n{generated}"
+        );
+        assert!(!generated.contains("tok-live-abc"));
     }
 }

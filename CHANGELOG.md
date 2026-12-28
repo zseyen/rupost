@@ -17,7 +17,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **测试路径不存在改为 exit 2（#49）**：`路径不存在` 归入输入错误，避免 CI 把它当成断言失败。
 - **`repro.http` 保留原始断言（#45）**：未修复的失败用例重跑不再因为只剩状态码断言而假通过。
 - **未回填 `{{repro_*}}` 不再假通过**：复现包占位变量未提供时拒绝按字面量外发。
-- **replay 回填名与 repro 捕获名对齐**：原始请求占位符（如 `tok`）不再被改写成另一套捕获名（如 `token`）。
+- **replay 回填名与 repro 捕获名对齐**：原始请求占位符（如 `tok`）不再被改写成另一套捕获名（如 `token`）。混合字面凭据的请求头提示不会原样写入导出文件；多个下游占位符不一致时保持单一 `@capture` 名。
 - **`--strict-vars` 拒绝外发文案**：错误不再写「已按字面量发送」。
 - **`diagnose --report` 校验**：仅接受 `terminal|json`，非法值 exit 2。
 - **diagnose TTFB 失败不再重复「网络错误:」前缀**。
@@ -27,7 +27,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 - **信号中断契约与可读提示（N10 / #31）**：新增 `platform::signal` 监听 `SIGTERM` / `SIGINT`（Unix 同时捕获、非 Unix 监听 `ctrl_c`），在独立作用域内 drop 当前执行流并向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，按标准 POSIX 退出码 `143` / `130` 退出且不留半截复现包或快照工件。README 与调试指南同步写明：`130` / `143` 是中断惯例，业务成败仍只看 `0 / 1 / 2`。
 - **官方 GitHub Action（C2）**：新增仓库根目录 `action.yml`，按 runner 架构下载并校验 Release 产物（或使用已有 `binary`），映射现有 `rupost t` 旗标，把 `--report json` 渲染进 Step Summary，并在失败且产出 `--incident-out` 时上传复现包。
-- **GitHub Action 上传控制（#47）**：新增 `retention-days`（默认 14）与 `upload-incident`（`bundle` / `report` / `false`）。
+- **GitHub Action 上传控制（#47）**：新增 `retention-days`（默认 14）与 `upload-incident`（`bundle` / `report` / `false`）。`upload-incident` 大小写不敏感，无法识别的值在发请求前 exit 2，避免 `False` / `Report` 回落到整包上传。
 
 ### Changed
 

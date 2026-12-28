@@ -34,7 +34,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 - **`init smoke` 首跑指引与模板注释（#34）**：`TemplateStrategy` 新增 `next_step_hint`，`rupost init smoke` 完成后明确提示 `rupost.toml` 默认目标 `http://127.0.0.1:8080/health` 与 `--var base_url=` 覆盖口令；模板头部补明 `!contains` / `!exists` 的 `absent -> pass` 语义。
 - **`--fail-fast` 粒度说明与 v0.6.x 迁移指南收口（#34）**：统一 `rupost test --help`、`cli_test_flags.md`、`batch_testing.md` 对 `--fail-fast` 文件粒度早停（保留失败文件内完整诊断）的表述；`debug_guide.md` §12 版本标题对齐 `v0.6.3` 并补全 N10、`--strict-vars` 与 `--fail-fast` 契约说明。
 - **`--only` 依赖工作流说明（#34）**：`debug_guide.md` §1.3 明确单跑依赖请求需配合 `--with-deps` 或 `--var-state`，避免前序 Login 被 skip 后误判 401。
-- **文档与帮助对齐当前契约（#50–#55、#34、#52）**：默认源码构建需 `--features full` 才含 TUI/Web/AI；复现包错误前缀、文件清单、重放比对、入门示例、测试命令、SSE/LLM/插件/WS 示例与 `SECURITY.md` 支持版本已按当前实现修正。`manifest.artifacts` 继续表示 schema 1.0 核心三文件，完整清单以 `artifact_digests` 为准。
+- **文档与帮助对齐当前契约（#50–#55、#34、#52）**：默认源码构建需 `--features full` 才含 TUI/Web/AI；调试指南、手动测试指引与 README 可选工作台已注明该差异。复现包错误前缀、文件清单、重放比对、入门示例、测试命令、SSE/LLM/插件/WS 示例与 `SECURITY.md` 支持版本已按当前实现修正。`manifest.artifacts` 继续表示 schema 1.0 核心三文件，完整清单以 `artifact_digests` 为准。
 
 ## [0.6.3] - 2026-12-15
 

@@ -213,6 +213,8 @@ GitHub Actions 可直接引用本仓库的 Composite Action（校验 Release SHA
 
 ### 可选工作台与扩展（非主楔子）
 
+源码默认构建不含下列命令。需要时使用 `cargo install --path . --features full`，或安装 GitHub Release / `install.sh` 的完整二进制。
+
 | 能力 | 命令 | 说明 |
 | :--- | :--- | :--- |
 | TUI（可选） | `rupost tui [file]` | 终端内编辑 / 时延瀑布 / 一键 Mock；CLI 帮助标注 optional |

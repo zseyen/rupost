@@ -10,7 +10,8 @@
 ## M0 环境准备与冒烟
 
 ```bash
-cargo build --release
+# 本指引覆盖 TUI / Web / AI，源码构建需 --features full。默认 cli-core 不含这些子命令。
+cargo build --release --features full
 export RUPOST=./target/release/rupost
 WS=$(mktemp -d "${TMPDIR:-/tmp}/manual_XXXXXX") && cd "$WS"
 export RUPOST_HISTORY_DIR="$WS/history" && mkdir -p "$RUPOST_HISTORY_DIR"

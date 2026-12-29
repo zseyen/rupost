@@ -228,6 +228,50 @@ fn test_spec_template_generation_markdown_and_env() {
     assert!(env_content.contains("auth_token="));
 }
 
+/// 生成物不得携带开发者本机 `file://` 路径（会随 `rupost init` 写给用户）。
+/// **如何变红**：把 `templates/sse/template.md` 或 `templates/llm/template.md` 的交叉引用改回 `file://`。
+#[test]
+fn test_generated_init_artifacts_do_not_contain_file_uri() {
+    let temp_dir = TempDir::new().unwrap();
+    let cases = [
+        ("config", "config/rupost.toml"),
+        ("smoke", "smoke-http/gate.http"),
+        ("smoke", "smoke-md/gate.md"),
+        ("sse", "sse-http/sse.http"),
+        ("sse", "sse-md/sse.md"),
+        ("llm", "llm-http/llm.http"),
+        ("llm", "llm-md/llm.md"),
+        ("spec", "spec-http/spec.http"),
+        ("spec", "spec-md/spec.md"),
+    ];
+
+    for (kind, rel) in cases {
+        let path = temp_dir.path().join(rel);
+        let res = run_template(kind, Some(path.to_str().unwrap()), false, false);
+        assert!(res.is_ok(), "init {kind} -> {rel} failed: {res:?}");
+
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(
+            !content.contains("file://"),
+            "generated {kind} artifact {rel} must not contain file://, got:\n{content}"
+        );
+
+        let parent = path.parent().unwrap();
+        for companion in [".env.example", "rupost.toml"] {
+            let companion_path = parent.join(companion);
+            if companion_path == path || !companion_path.exists() {
+                continue;
+            }
+            let companion_content = fs::read_to_string(&companion_path).unwrap();
+            assert!(
+                !companion_content.contains("file://"),
+                "generated companion {} must not contain file://, got:\n{companion_content}",
+                companion_path.display()
+            );
+        }
+    }
+}
+
 #[test]
 fn test_config_overwrite_protection() {
     let temp_dir = TempDir::new().unwrap();

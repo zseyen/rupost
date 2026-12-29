@@ -2,8 +2,7 @@
 
 本 Markdown 文件可以直接通过 `rupost test <本文件名>` 运行，也可以使用 `rupost mock <本文件名>` 启动 Mock 仿真。
 
-提示：如果需要测试或仿真标准大模型（如 OpenAI、DeepSeek 等 completions 规范）接口，请参考大模型专用模板：
-[templates/llm/template.md](file:///Users/zsyzzx/.gemini/antigravity/worktrees/rupost/sse-debug-test-first/templates/llm/template.md)
+提示：如果需要测试或仿真标准大模型（如 OpenAI、DeepSeek 等 completions 规范）接口，请运行 `rupost init llm` 生成大模型专用模板。
 
 ## 极速上手配置
 

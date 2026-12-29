@@ -6,8 +6,7 @@ base_path: /v1/chat/completions
 
 本 Markdown 文件可以直接通过 `rupost test <本文件名>` 运行，也可以使用 `rupost mock <本文件名>` 启动 Mock 仿真。
 
-提示：如果需要测试或仿真非 JSON 格式的通用事件推送（如构建日志流、实时状态推送），请参考通用 SSE 模板：
-[templates/sse/template.md](file:///Users/zsyzzx/.gemini/antigravity/worktrees/rupost/sse-debug-test-first/templates/sse/template.md)
+提示：如果需要测试或仿真非 JSON 格式的通用事件推送（如构建日志流、实时状态推送），请运行 `rupost init sse` 生成通用 SSE 模板。
 
 ## 极速上手配置
 

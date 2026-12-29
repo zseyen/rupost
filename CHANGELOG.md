@@ -10,7 +10,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 - **安装文档补齐 Docker 与 Windows**：README 与快速上手指南写明 `ghcr.io/zseyen/rupost` 的拉取、挂载与访问宿主机方式，以及 Windows 需手动下载 `rupost-x86_64-pc-windows-msvc.zip` 并校验 `.sha256`（`install.sh` 不覆盖 Windows）。
 - **README 顶部徽章改为 GitHub Release**：当前未发布 crates.io，顶部徽章改为 GitHub Release 版本并链到 Releases，避免继续指向返回 404 的 `crates.io/crates/rupost`。
-- **插件 TOFU CI 预信任步骤**：插件架构文档 §3.2 补齐与调试指南 §12 相同的 `~/.rupost/tofu-commands.txt` 行格式（`<插件可执行文件绝对路径> <SHA-256 十六进制>`）。
+- **插件 TOFU CI 预信任步骤**：插件架构文档 §3.2 与调试指南 §12 写明 `~/.rupost/tofu-commands.txt` 行格式（`<插件可执行文件 canonical 绝对路径> <SHA-256 十六进制>`），并注明 Unix 上该文件须为 `0600`。
 
 ### Fixed
 

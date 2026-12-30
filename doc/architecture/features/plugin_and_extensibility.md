@@ -121,7 +121,7 @@ rupost plugin schema --manifest-schema-only > .rupost/rupost-plugin-manifest.sch
 2. **写同名静态 manifest**（`manifest_version` 恒 "1.0"、description ≤80 字符、文件名必须 `rupost-plugin-*.json`——发现器按此约定扫描）；
 3. **放置**：`$PATH` / `~/.rupost/plugins` / 项目 `./.rupost/plugins`（`--allow-project-plugins` 放行；验证命令用此形态时旗标写法为 `rupost plugin --allow-project-plugins list`）；
 4. **验证**：`rupost plugin list`（✓ ready）；`rupost --help` Extensions 区块收录（PATH/home 安装形态；`--help` 在 clap 解析前短路、命令行旗标不可得——项目级插件经 `RUPOST_ALLOW_PROJECT_PLUGINS=1` 环境通道显示）；
-5. **首跑**：TOFU 交互确认一次（路径 + SHA-256 指纹入 `~/.rupost/tofu-commands.txt`）；CI/非 TTY 先在交互终端确认，否则 fail-closed。
+5. **首跑**：TOFU 交互确认一次（路径 + SHA-256 指纹入 `~/.rupost/tofu-commands.txt`）。首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 可预先向 `~/.rupost/tofu-commands.txt` 追加一行：`<插件可执行文件 canonical 绝对路径> <SHA-256 十六进制>`（路径与哈希之间一个空格）。发现器会先 `canonicalize` 插件可执行文件再比对指纹；词法绝对路径若与真实路径不同（符号链接，或 Windows `canonicalize` 的 `\\?\` 前缀），非 TTY 仍会 fail-closed。Unix 上该文件须为当前用户所有且权限 `0600`，否则不会被采信。项目内插件仍需显式传入 `--allow-project-plugins`。
 
 **进阶（解析零分叉）**：需要理解 `.http/.md` 的工具，经 `$RUPOST_BIN ast <file>` 消费核心 AST（§3.1）——不要自行实现解析。
 

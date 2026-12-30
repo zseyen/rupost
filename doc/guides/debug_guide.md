@@ -448,7 +448,7 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 * **多值响应头合并（G26）**：同名响应头按 RFC 7230 语义完整保留并通过统一入口暴露，不再仅取首值；非 UTF-8 响应头采用 `from_utf8_lossy` 安全降级，不再静默丢弃或中断断言。
 * **响应体硬上限（N6：1 MiB）**：单次响应体读取受有界上限保护，超长响应将按边界截断并在诊断/报告中标明，避免异常大包导致 OOM。
 * **`--only` 依赖上下文提示**：使用 `rupost t file.http --only <name|index>` 单独重跑某条请求时，默认不执行前置请求与 `@seed`；若该请求依赖上游捕获变量，请配合 `--with-deps` 或先通过 `--var-state <file>` 持久化变量上下文。
-* **插件 TOFU 非交互信任（CI / 自动化）**：首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 可预先向 `~/.rupost/tofu-commands.txt` 追加一行：`<插件可执行文件绝对路径> <SHA-256 十六进制>`（路径与哈希之间一个空格）。项目内插件仍需显式传入 `--allow-project-plugins`。
+* **插件 TOFU 非交互信任（CI / 自动化）**：首次加载未信任插件在非 TTY 环境下会拒绝交互确认并失败。CI 可预先向 `~/.rupost/tofu-commands.txt` 追加一行：`<插件可执行文件 canonical 绝对路径> <SHA-256 十六进制>`（路径与哈希之间一个空格）。发现器会先 `canonicalize` 插件可执行文件再比对指纹；词法绝对路径若与真实路径不同（符号链接，或 Windows `canonicalize` 的 `\\?\` 前缀），非 TTY 仍会 fail-closed。Unix 上该文件须为当前用户所有且权限 `0600`，否则不会被采信。项目内插件仍需显式传入 `--allow-project-plugins`。
 * **`rupost.toml` 祖先目录发现（H1）**：运行套件或独立命令时，引擎会从目标文件/工作目录向上级祖先目录逐层查找 `rupost.toml`（用于环境配置与 `[preflight]` 相对文件路径基点）。在隔离测试子目录中运行时，若不想继承上层仓库的 `rupost.toml`，请在子目录内放置独立的 `rupost.toml` 或移出仓库目录树。
 * **无独立 `rupost validate` 子命令**：语法与断言运算符静态校验已在 `rupost t` 载入阶段自动执行（非法语法直接 `exit 2` 零发包），部署前环境/变量/文件校验请使用 `rupost preflight`。
 

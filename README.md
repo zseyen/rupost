@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/zseyen/rupost/actions/workflows/ci.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/ci.yml)
 [![nightly 自证](https://github.com/zseyen/rupost/actions/workflows/nightly.yml/badge.svg)](https://github.com/zseyen/rupost/actions/workflows/nightly.yml)
-[![Crates.io](https://img.shields.io/crates/v/rupost.svg)](https://crates.io/crates/rupost)
+[![GitHub Release](https://img.shields.io/github/v/release/zseyen/rupost.svg)](https://github.com/zseyen/rupost/releases)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **面向代码库的、本地优先的 API 活文档验证与失败复现工具**——交付物是**文档**与**失败工件**，不是客户端。

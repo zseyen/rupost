@@ -35,7 +35,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Added
 
-- **信号中断契约与可读提示（N10 / #31）**：新增 `platform::signal` 监听 `SIGTERM` / `SIGINT`（Unix 同时捕获、非 Unix 监听 `ctrl_c`），在独立作用域内 drop 当前执行流并向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，按标准 POSIX 退出码 `143` / `130` 退出且不留半截复现包或快照工件。README 与调试指南同步写明：`130` / `143` 是中断惯例，业务成败仍只看 `0 / 1 / 2`。
+- **信号中断契约收口（N10 / #31）**：明确 `SIGINT` / `SIGTERM` 交由 OS 原生信号语义终止（POSIX Shell 惯例 `130` / `143`，保持 Shell 协作退出），并以原子落盘与集成测试锁死不留半截复现包或快照工件。README 与调试指南同步写明：`130` / `143` 是中断惯例，业务成败仍只看 `0 / 1 / 2`。
 - **官方 GitHub Action（C2）**：新增仓库根目录 `action.yml`，按 runner 架构下载并校验 Release 产物（或使用已有 `binary`），映射现有 `rupost t` 旗标，把 `--report json` 渲染进 Step Summary，并在失败且产出 `--incident-out` 时上传复现包。
 - **GitHub Action 上传控制（#47）**：新增 `retention-days`（默认 14）与 `upload-incident`（`bundle` / `report` / `false`）。`upload-incident` 大小写不敏感，无法识别的值在发请求前 exit 2，避免 `False` / `Report` 回落到整包上传。
 

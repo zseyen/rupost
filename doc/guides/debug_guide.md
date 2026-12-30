@@ -260,7 +260,7 @@ rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 | AST/解析错误（ParseError） | `[ERROR] 解析错误: ...` |
 | 复现包工件错误（IncidentBundleError） | `[ERROR] 故障复现包错误: ...` |
 
-CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时分别退出 `130` / `143`，stderr 含 `[INTERRUPTED]`，这是 POSIX 中断惯例，不属于测试成败判定。
+CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时交由 OS 原生信号终止（Shell 惯例为 `130` / `143`），不属于测试成败判定。
 
 完整生命周期见 [examples/incident_bundle/README.md](../../examples/incident_bundle/README.md)。
 
@@ -436,7 +436,7 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 * **复现包 `repro.http` 与 `replay` 分工（#32 / #26）**：`--incident-out` 自动生成可执行脱敏 `repro.http` 与 1-based `logs/`；验证修复统一走 `rupost t <DIR>/repro.http`，`rupost replay` 专注 `snapshot baseline` vs `target` 响应 Diff。
 * **`--save-snapshot` 对齐 `[history] mode`（#30）**：常规快照默认继承 `[history] mode`（支持 `--mask-secrets` / `--no-mask-secrets` 覆盖），明文落盘统一 `0600` 权限并向 `stderr` 告警。
 * **JSON 数组成员断言（#29）**：HTTP `@assert` 与 WebSocket `EXPECT` 的 `contains` / `!contains` 支持 JSON 数组精确元素成员匹配（如 `@assert body.roles contains "admin"`），标量按严格类型相等判定。
-* **信号中断契约（N10 / #31）**：收到 `SIGINT`（`130`）/ `SIGTERM`（`143`）时向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，并确保在 drop 清理后退出、不产生半截复现包或快照工件。
+* **信号中断契约（N10 / #31）**：收到 `SIGINT` / `SIGTERM` 时交由 OS 原生信号语义终止（POSIX Shell 惯例分别对应 `130` / `143`），依赖原子落盘确保不产生半截复现包或快照工件。
 * **未定义变量与 `--strict-vars`**：默认对未定义 `{{var}}` 发出警告并按字面量发送以兼容模板文本；涉及写操作或 CI 门禁时强烈建议显式开启 `--strict-vars` 拒绝外发。
 * **`--fail-fast` 早停粒度**：按文件粒度触发（首个失败文件完成后中止后续文件，该文件内剩余请求继续执行以保留完整单文件诊断）。
 

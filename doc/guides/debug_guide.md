@@ -152,6 +152,7 @@ rupost t suite/ --on-failure 'stern deploy/api --grep $RUPOST_FAILED_TRACE_ID'
 
 * 钩子的 stdout/stderr 一律透传到 rupost 的 **stderr**——`--report json` 的 stdout 保持机器可读纯净；
 * 10s 超时强制终结整个进程组（`sh -c 'a | b'` 管道钩子的子孙进程一并清理）；钩子超时/非零退出**不改写测试退出码**、不阻塞 Fail-Fast；
+* 上述超时清理只在 rupost 存活时生效：钩子执行期间中断 rupost，钩子进程可能残留（见 §12「信号中断契约」）；
 * 服务端日志聚合（stern/kubectl）完全委托用户管道，rupost 只提供锚点。
 
 ---
@@ -260,7 +261,7 @@ rupost ai triage --snapshot artifacts/payment-failure/snapshot.json
 | AST/解析错误（ParseError） | `[ERROR] 解析错误: ...` |
 | 复现包工件错误（IncidentBundleError） | `[ERROR] 故障复现包错误: ...` |
 
-CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时分别退出 `130` / `143`，stderr 含 `[INTERRUPTED]`，这是 POSIX 中断惯例，不属于测试成败判定。
+CI 判读规则：测试结果只看 0/1；exit 2 一律视为"配置/工具/工件 I/O 问题"——重跑无意义，先修命令行参数或检查目标路径。三值契约（0/1/2）为既定外部契约（01 §2.1），不扩展第四个业务退出码。进程被 `SIGINT` / `SIGTERM` 打断时交由 OS 原生信号终止（Shell 惯例为 `130` / `143`），不属于测试成败判定。
 
 完整生命周期见 [examples/incident_bundle/README.md](../../examples/incident_bundle/README.md)。
 
@@ -436,7 +437,9 @@ $ rupost t suite/ --on-failure 'stern deploy/api --since 5m --grep $RUPOST_FAILE
 * **复现包 `repro.http` 与 `replay` 分工（#32 / #26）**：`--incident-out` 自动生成可执行脱敏 `repro.http` 与 1-based `logs/`；验证修复统一走 `rupost t <DIR>/repro.http`，`rupost replay` 专注 `snapshot baseline` vs `target` 响应 Diff。
 * **`--save-snapshot` 对齐 `[history] mode`（#30）**：常规快照默认继承 `[history] mode`（支持 `--mask-secrets` / `--no-mask-secrets` 覆盖），明文落盘统一 `0600` 权限并向 `stderr` 告警。
 * **JSON 数组成员断言（#29）**：HTTP `@assert` 与 WebSocket `EXPECT` 的 `contains` / `!contains` 支持 JSON 数组精确元素成员匹配（如 `@assert body.roles contains "admin"`），标量按严格类型相等判定。
-* **信号中断契约（N10 / #31）**：收到 `SIGINT`（`130`）/ `SIGTERM`（`143`）时向 `stderr` 输出 `[INTERRUPTED] Received <SIG>; aborting without writing partial artifacts.`，并确保在 drop 清理后退出、不产生半截复现包或快照工件。
+* **信号中断契约（N10 / #31）**：收到 `SIGINT` / `SIGTERM` 时交由 OS 原生信号语义终止（POSIX Shell 惯例分别对应 `130` / `143`），依赖原子落盘确保不产生半截复现包或快照工件。进程被信号直接终止，不执行退出清理，因此有两条已知限制：
+  * **TUI 终端状态不恢复**：`rupost tui` 被外部 `SIGTERM` / `SIGINT`（如 `kill`、进程管理器停止）终止后，终端会停留在 raw mode、备用屏和鼠标捕获状态，可能出现输入不回显、移动鼠标产生乱码。此时输入 `reset` 并回车即可恢复。日常请按 `q` 退出，终端会正常恢复；TUI 内按 `Ctrl+C` 只作为普通按键处理，不会触发此问题。
+  * **`--on-failure` 钩子进程可能残留**：钩子在独立进程组中运行，终端 `Ctrl+C` 不会传给它。钩子执行期间若 rupost 被 `SIGINT` / `SIGTERM` 终止，钩子及其子进程不会被清理，10s 超时也随之失效，持续运行的命令会留在后台。建议使用能自行结束的命令（如 `stern --no-follow`），或由命令自身限制运行时长；已残留的进程需手动结束。
 * **未定义变量与 `--strict-vars`**：默认对未定义 `{{var}}` 发出警告并按字面量发送以兼容模板文本；涉及写操作或 CI 门禁时强烈建议显式开启 `--strict-vars` 拒绝外发。
 * **`--fail-fast` 早停粒度**：按文件粒度触发（首个失败文件完成后中止后续文件，该文件内剩余请求继续执行以保留完整单文件诊断）。
 

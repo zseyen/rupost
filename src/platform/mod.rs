@@ -4,7 +4,6 @@
 //! 或在 Windows 下因 `dirs::home_dir()` 忽略 `HOME` 环境变量而导致隔离失效。
 
 pub mod process;
-pub mod signal;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -12,10 +11,6 @@ use std::process::ExitStatus;
 pub use process::{
     ProcessGroupGuard, WaitOutcome, configure_process_group, kill_process_group_pid,
     wait_with_timeout_and_cancel,
-};
-pub use signal::{
-    SIGINT_EXIT_CODE, SIGTERM_EXIT_CODE, TerminationSignal, format_interrupted_notice,
-    wait_for_termination_signal,
 };
 
 /// 工作区与用户目录下的默认状态目录名（`.rupost`）。

@@ -276,7 +276,7 @@ rupost ai resolve demo.http --dry-run
 rupost ai bootstrap --from history --last 5 -o regression.http
 ```
 
-TUI 常用键：`Tab` 切换面板、`Enter`/`r` 发送、`#` 按序号/`@name` 选请求、`M` 启停 Mock、`Ctrl+S` 保存脱敏快照。Web 会话经 `rupost_session` Cookie 隔离变量与 Cookie。
+TUI 常用键：`Tab` 切换面板、`Enter`/`r` 发送、`#` 按序号/`@name` 选请求、`M` 启停 Mock、`Ctrl+S` 保存脱敏快照、`q` 退出。TUI 若被外部信号终止，终端状态不会恢复，可执行 `reset`（见[调试指南](debug_guide.md) §12）。Web 会话经 `rupost_session` Cookie 隔离变量与 Cookie。
 
 ---
 

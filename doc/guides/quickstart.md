@@ -6,7 +6,7 @@
 
 ## 1. 安装与验证
 
-不想装 Rust 工具链？按平台选官方产物。完整命令见 [README「安装」](../../README.md)。
+不想装 Rust 工具链？按平台选官方产物。完整命令见 [中文 README「安装」](../../README.zh-CN.md) 或 [English README](../../README.md)。
 
 **Linux / macOS** 用安装脚本（下载 + `.sha256` 强校验，失败拒装）：
 

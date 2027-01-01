@@ -127,7 +127,7 @@ test('packaging & assets: Cargo.toml excludes website and files contain zero Emo
   const cargoToml = fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf8');
   assert.match(cargoToml, /"website\/\*\*"/);
 
-  const files = ['index.html', 'style.css', 'app.js', '.nojekyll', 'robots.txt', 'sitemap.xml'];
+  const files = ['index.html', 'style.css', 'app.js', '.nojekyll', 'robots.txt', 'sitemap.xml', 'llms.txt'];
   const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
   for (const file of files) {
@@ -151,10 +151,19 @@ test('license & GitHub Pages config: metadata, dual-license links, SEO files, an
 
   const sitemap = fs.readFileSync(path.join(websiteDir, 'sitemap.xml'), 'utf8');
   assert.match(sitemap, /https:\/\/zseyen\.github\.io\/rupost\//);
+  assert.match(sitemap, /https:\/\/zseyen\.github\.io\/rupost\/llms\.txt/);
+
+  const rootLlms = fs.readFileSync(path.join(repoRoot, 'llms.txt'), 'utf8');
+  const websiteLlms = fs.readFileSync(path.join(websiteDir, 'llms.txt'), 'utf8');
+  assert.equal(websiteLlms, rootLlms);
+  assert.match(rootLlms, /README\.md/);
+  assert.match(rootLlms, /README\.zh-CN\.md/);
+  assert.equal(/README is mostly in Chinese|README being Chinese/.test(rootLlms), false);
 
   const pagesYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
   assert.match(pagesYml, /node --test tests\/website\/landing_test\.mjs/);
   assert.match(pagesYml, /actions\/deploy-pages@v4/);
+  assert.match(pagesYml, /cp llms\.txt website\/llms\.txt/);
 });
 
 test('index.html structure: includes quickstart, CI YAML, zero-migration, non-goals, and example links', () => {

@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ## [Unreleased]
 
+### Added
+
+- **英文 README 与 `llms.txt`**：`README.md` 改为完整英文项目说明，原中文 README 保留为 `README.zh-CN.md`，两份文件顶部提供 `English | 简体中文` 切换。仓库根目录与 GitHub Pages 同步提供 `llms.txt`，便于国际用户与文档索引器读取安装、工作流与限制说明。
+- **Cargo.toml 发布元数据**：补充 `homepage` 指向 `https://zseyen.github.io/rupost/`，并从 crate 打包中排除 `.zcode/`、`.vscode/` 与 `.config/` 等本地/开发产物。
+
 ### Changed
 
 - **安装文档补齐 Docker 与 Windows**：README 与快速上手指南写明 `ghcr.io/zseyen/rupost` 的拉取、挂载与访问宿主机方式，以及 Windows 需手动下载 `rupost-x86_64-pc-windows-msvc.zip` 并校验 `.sha256`（`install.sh` 不覆盖 Windows）。

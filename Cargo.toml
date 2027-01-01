@@ -7,18 +7,22 @@ description = "Local-first, document-driven API testing CLI: living .http/.md do
 authors = ["RuPost Contributors"]
 license = "MIT"
 repository = "https://github.com/zseyen/rupost"
+homepage = "https://zseyen.github.io/rupost/"
 keywords = ["api", "testing", "http", "websocket", "cli"]
 categories = ["development-tools", "command-line-utilities"]
 readme = "README.md"
 default-run = "rupost"
 # crates.io 打包范围：仅保留运行与使用所需（源码 / README / CHANGELOG / guides /
 # examples）；开发过程文档（plans / architecture / competition / dev）、走查
-# harness 与 CI 配置不入包
+# harness、本地编辑器/会话产物与 CI 配置不入包
 exclude = [
     ".github/**",
     ".agent/**",
     ".agents/**",
     ".jj/**",
+    ".zcode/**",
+    ".vscode/**",
+    ".config/**",
     "release-plz.toml",
     "doc/plans/**",
     "doc/architecture/**",

@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "website/**"
+      - "llms.txt"
       - "tests/website/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -42,6 +43,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      - name: Include root llms.txt in Pages artifact
+        run: cp llms.txt website/llms.txt
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

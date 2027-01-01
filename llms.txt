@@ -1,0 +1,235 @@
+# rupost
+
+> RuPost is a local-first, document-driven API testing CLI written in Rust and released under the MIT license. It runs `.http` files and Markdown `.md` documents as regression tests locally and in CI, and produces redacted, replayable incident bundles when tests fail.
+
+Source repository: https://github.com/zseyen/rupost. The command is `rupost`. Tests run deterministically without AI; the TUI, web workbench, and AI authoring assistance are optional.
+
+`README.md` is the English project overview. The Chinese overview is `README.zh-CN.md`. Topic guides under `doc/guides/` are currently written primarily in Chinese.
+
+### Key capabilities
+
+- **Executable documentation**: Keep API examples and their assertions in the same `.http` or `.md` files, and review both in pull requests. The core `.http` syntax is shared with VS Code REST Client and JetBrains HTTP Client.
+- **Declarative assertions and variable capture**: Use `@assert` to check responses and `@capture` to pass values between requests. Manage environments in `rupost.toml`.
+- **Contract baseline**: Record assertions and their pass/fail state with `--contract-baseline`; add `--contract-strict` in CI to fail when a recorded assertion is missing or starts failing. The baseline records assertions, not response field structures.
+- **Failure reproduction**: `--incident-out` writes a redacted bundle only when a test fails. It contains `manifest.json`, `report.json`, `snapshot.json`, an executable `repro.http`, and `logs/` when log collection is enabled, with SHA-256 digests for integrity checks.
+- **Batch execution and CI**: Run directories in parallel, order dependencies across files, and emit JSON or JUnit reports.
+- **Additional tools**: Import and export curl commands, diagnose network and TLS connections, run a local mock server, and test WebSocket and SSE streams.
+
+### Installation
+
+Official releases, `install.sh`, and the Docker image provide the full binary, including the TUI, web workbench, and AI features. RuPost is not yet published on crates.io.
+
+**Linux (x86_64, aarch64) and macOS (arm64, x86_64)**
+
+The script installs to `~/.local/bin` by default and verifies the downloaded archive against its `.sha256` file. Linux builds installed this way are statically linked musl binaries.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zseyen/rupost/main/install.sh -o /tmp/rupost-install.sh && sh /tmp/rupost-install.sh
+
+# Install a specific version
+sh /tmp/rupost-install.sh -v 0.6.4
+```
+
+**Windows (experimental)**
+
+`install.sh` does not support Windows. Download and verify the zip in PowerShell:
+
+```powershell
+# Replace 0.6.4 with the desired version
+$ver = "0.6.4"
+$base = "https://github.com/zseyen/rupost/releases/download/v$ver"
+Invoke-WebRequest "$base/rupost-x86_64-pc-windows-msvc.zip" -OutFile rupost.zip
+Invoke-WebRequest "$base/rupost-x86_64-pc-windows-msvc.zip.sha256" -OutFile rupost.zip.sha256
+$expected = ((Get-Content rupost.zip.sha256) -split "\s+")[0].ToLower()
+$actual = (Get-FileHash rupost.zip -Algorithm SHA256).Hash.ToLower()
+if ($expected -ne $actual) { throw "checksum mismatch" }
+Expand-Archive rupost.zip -DestinationPath . -Force
+.\rupost.exe --version
+```
+
+**Docker**
+
+The public image is based on Alpine. Its entrypoint is `rupost` and its working directory is `/workspace`.
+
+```bash
+docker pull ghcr.io/zseyen/rupost:0.6.4
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 --version
+docker run --rm ghcr.io/zseyen/rupost:0.6.4 GET https://httpbin.org/get
+
+# Mount the current directory to run local .http or .md files
+docker run --rm -v "$PWD:/workspace" -w /workspace \
+  ghcr.io/zseyen/rupost:0.6.4 t demo.http --no-history
+```
+
+To reach a service on the host, Docker Desktop generally supports `host.docker.internal`. On Linux, use `--network host` and request `http://127.0.0.1:<port>`, or add `--add-host=host.docker.internal:host-gateway`.
+
+**From source**
+
+A default source build enables only `cli-core`. Use `--features full` to include the TUI, web workbench, and AI features. Run from the repository root (Rust 1.89 or later):
+
+```bash
+cargo install --path . --features full
+```
+
+### Quick example
+
+Define an environment in `rupost.toml`:
+
+```toml
+default_env = "dev"
+
+[environments.dev]
+base_url = "http://127.0.0.1:8080"
+```
+
+Save the following as `demo.http`:
+
+```http
+### Log in and capture the token
+# @name = Login
+# @timeout = 3s
+POST {{base_url}}/login
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "{{password}}"
+}
+
+@assert status == 200
+@assert body.token exists
+@capture token from body.token
+
+### Use the captured token to get the user profile
+# @name = GetProfile
+GET {{base_url}}/me
+Authorization: Bearer {{token}}
+X-Request-Id: {{$uuid}}
+
+@assert status == 200
+@assert body.username == "alice"
+```
+
+Markdown files are also executable when requests are placed in fenced `http` blocks. Save as `api-doc.md`:
+
+````markdown
+# User API
+
+## List users
+
+```http
+GET {{base_url}}/users
+@assert status == 200
+```
+````
+
+Run either file (`t` is an alias for `test`):
+
+```bash
+rupost t demo.http --var password=example-password --strict-vars
+rupost t api-doc.md --var base_url=http://127.0.0.1:8080 --strict-vars --no-history
+```
+
+### Core CLI commands
+
+```bash
+rupost --version
+rupost --help
+
+# Send a single request without creating a file
+rupost GET https://httpbin.org/get
+rupost POST https://httpbin.org/post name=alice role=admin
+
+# Generate a smoke-test template (smoke_template.http and rupost.toml); existing files are not overwritten
+rupost init smoke
+rupost t smoke_template.http --var base_url=https://api.example.com --strict-vars --no-history
+
+# Convert a curl command into a .http file
+rupost import curl 'curl https://api.example.com/users' --templatize-host -o users.http
+
+# Select an environment, run one named request, or run a directory in parallel
+rupost t demo.http -e dev --var-state
+rupost t demo.http#GetProfile
+rupost t examples/batch/ --mode parallel --concurrency 4
+
+# Check the environment, variables, and files before running
+rupost preflight
+
+# Record an assertion baseline, then enforce it in CI
+rupost t api.http --contract-baseline baseline.json
+rupost t api.http --contract-baseline baseline.json --contract-strict
+
+# Create a redacted incident bundle on failure (the output directory must not exist)
+rupost t suite/ --incident-out ./incident-01
+
+# Compare the recorded snapshot with a target environment, or rerun the exported repro file
+rupost replay incident-01/snapshot.json --target http://staging.example.com
+rupost t incident-01/repro.http --strict-vars
+
+# Diagnose DNS, TCP, TLS, and HTTP timing, and check certificates
+rupost diagnose https://api.example.com
+
+# Start a local mock server
+rupost mock config.json --port 9000
+
+# Optional workbenches, included in official release binaries
+rupost tui demo.http
+rupost web --port 8080
+```
+
+In inline request mode, place global options directly after `rupost`, for example `rupost --debug GET https://httpbin.org/get`. Use `--strict-vars` in CI to stop requests that contain unresolved variables. Replaying a snapshot may also require redacted credentials through `--var`. Redacted values in `repro.http` are replaced by variables; the file header lists any values that must be supplied with `--var`, `.env`, or `rupost.toml`.
+
+Test exit codes: `0` means all tests passed, `1` means a test failed, and `2` means a usage, tooling, or artifact error.
+
+### GitHub Actions
+
+```yaml
+- uses: zseyen/rupost@main
+  with:
+    paths: api/
+    strict-vars: "true"
+    incident-out: incident
+```
+
+### Limitations
+
+- Windows builds are experimental.
+- Assertions use a declarative syntax; there is no general JavaScript or Python scripting extension for assertions.
+- GraphQL, gRPC, and HTTP/3 are not supported.
+- REST Client response references (`{{response...}}`) are not supported; use `@capture` and `--var-state` instead.
+- RuPost is not yet published on crates.io.
+
+## Docs
+
+- [README](https://github.com/zseyen/rupost/blob/main/README.md): English project overview, installation, and main workflow.
+- [Chinese README](https://github.com/zseyen/rupost/blob/main/README.zh-CN.md): Chinese project overview.
+- [Quickstart](https://github.com/zseyen/rupost/blob/main/doc/guides/quickstart.md): First requests, environments, and failure reproduction.
+- [User guide](https://github.com/zseyen/rupost/blob/main/doc/guides/user_guide.md): General usage and reference.
+- [Post-deploy gate](https://github.com/zseyen/rupost/blob/main/doc/guides/post_deploy_gate.md): Smoke tests after deployment.
+- [Variables and environments](https://github.com/zseyen/rupost/blob/main/doc/guides/variables_and_environments.md): Variable precedence and environment configuration.
+- [Batch testing](https://github.com/zseyen/rupost/blob/main/doc/guides/batch_testing.md): Directory scans, dependencies, and parallel execution.
+- [Test flags](https://github.com/zseyen/rupost/blob/main/doc/guides/cli_test_flags.md): Reference for `rupost test` flags.
+- [Debugging guide](https://github.com/zseyen/rupost/blob/main/doc/guides/debug_guide.md): Incident bundles, snapshots, and replay.
+- [Network diagnostics](https://github.com/zseyen/rupost/blob/main/doc/guides/network_diagnostics.md): Connection and certificate diagnostics.
+- [Mock server](https://github.com/zseyen/rupost/blob/main/doc/guides/mock_server.md): Local mock responses.
+- [WebSocket testing](https://github.com/zseyen/rupost/blob/main/doc/guides/websocket_testing.md): WebSocket test scripts.
+- [SSE testing](https://github.com/zseyen/rupost/blob/main/doc/guides/sse_testing.md): Server-Sent Events and streaming LLM responses.
+- [LLM templates](https://github.com/zseyen/rupost/blob/main/doc/guides/llm_templates.md): Templates for testing LLM endpoints.
+- [GitHub Action](https://github.com/zseyen/rupost/blob/main/doc/guides/github_action.md): Running RuPost in GitHub Actions.
+
+## Examples
+
+- [Examples index](https://github.com/zseyen/rupost/blob/main/examples/README.md): Overview of example test files.
+- [Live API showcase](https://github.com/zseyen/rupost/tree/main/examples/showcase): Markdown tests against public APIs.
+- [Incident bundle example](https://github.com/zseyen/rupost/blob/main/examples/incident_bundle/README.md): Local failure and reproduction walkthrough.
+- [Post-deploy gate example](https://github.com/zseyen/rupost/tree/main/examples/post_deploy_gate): Deployment check templates and CI workflow.
+
+## Optional
+
+- [Website](https://zseyen.github.io/rupost/): Project landing page.
+- [Website llms.txt](https://zseyen.github.io/rupost/llms.txt): Same machine-readable index, served from GitHub Pages after deploy.
+- [Releases](https://github.com/zseyen/rupost/releases): Prebuilt binaries and checksums.
+- [Changelog](https://github.com/zseyen/rupost/blob/main/CHANGELOG.md): Changes by version.
+- [Security policy](https://github.com/zseyen/rupost/blob/main/SECURITY.md): Supported platforms and known limitations.
+- [Contributing](https://github.com/zseyen/rupost/blob/main/CONTRIBUTING.md): Contribution guide.
+- [License](https://github.com/zseyen/rupost/blob/main/LICENSE): MIT license.

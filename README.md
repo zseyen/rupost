@@ -11,6 +11,8 @@ English | [简体中文](README.zh-CN.md)
 
 RuPost treats documentation as tests and tests as documentation: `.http` / `.md` living docs are both human-readable API notes and executable regression. A failure is more than a red line of output; it is a redacted, replayable, attributable **incident bundle**. Single binary, local-first, and the core execution path has zero AI dependency (AI is optional authoring assistance, constrained by redaction and a deterministic baseline).
 
+![RuPost CLI demo](https://raw.githubusercontent.com/zseyen/rupost/main/doc/assets/rupost-demo.gif)
+
 **Two core capabilities** (see the live dogfood suite in [examples/showcase/](examples/showcase/) — RuPost tests real APIs with its own living docs, emits an incident bundle on failure, and nightly CI keeps running it):
 
 1. **Living-doc acceptance**: `.md` docs are reviewed in a PR for both prose and assertions. `--contract-baseline` is a contract-drift gate that catches "implementation changed, docs did not".

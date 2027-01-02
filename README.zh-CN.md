@@ -11,6 +11,8 @@
 
 RuPost 基于"文档即测试，测试即文档"：`.http`/`.md` 活文档同时是给人读的 API 说明与可执行的回归；失败不只是一行红字，而是脱敏、可重放、可归因的**复现包**。单二进制、本地优先、核心链零 AI 依赖（AI 仅是受脱敏与确定性基线约束的创作辅助）。
 
+![RuPost 终端演示](https://raw.githubusercontent.com/zseyen/rupost/main/doc/assets/rupost-demo.gif)
+
 **两件核心能力**（自证实况见 [examples/showcase/](examples/showcase/)——RuPost 用自己的活文档测真实 API，失败即复现包，夜间 CI 持续跑）：
 
 1. **活文档验收**：`.md` 文档在 PR 里同时被审"文案与断言"；`--contract-baseline` 契约漂移门禁拦截"改了实现没改文档"。

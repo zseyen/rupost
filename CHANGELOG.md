@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/); versioning foll
 
 ### Added
 
+- **README 终端演示 GIF**：在 `README.md` 与 `README.zh-CN.md` 顶部嵌入 `doc/assets/rupost-demo.gif`，便于在 GitHub 与外部渲染器中直接看到 CLI 工作流。该资源从 crate 打包中排除。
 - **英文 README 与 `llms.txt`**：`README.md` 改为完整英文项目说明，原中文 README 保留为 `README.zh-CN.md`，两份文件顶部提供 `English | 简体中文` 切换。仓库根目录与 GitHub Pages 同步提供 `llms.txt`，便于国际用户与文档索引器读取安装、工作流与限制说明。
 - **Cargo.toml 发布元数据**：补充 `homepage` 指向 `https://zseyen.github.io/rupost/`，并从 crate 打包中排除 `.zcode/`、`.vscode/` 与 `.config/` 等本地/开发产物。
 

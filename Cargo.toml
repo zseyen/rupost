@@ -29,6 +29,7 @@ exclude = [
     "doc/competition/**",
     "doc/dev/**",
     "doc/tui/**",
+    "doc/assets/**",
     "tests_e2e/**",
     "website/**",
 ]
